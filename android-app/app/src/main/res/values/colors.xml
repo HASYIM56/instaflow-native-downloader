@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="h56_notif_title">#FF09090B</color>
+    <color name="h56_notif_body">#FF5A5A66</color>
+    <color name="h56_notif_percent">#FF09090B</color>
+    <color name="h56_notif_progress_track">#1F09090B</color>
+    <color name="h56_notif_progress_fill">#FF09090B</color>
+</resources>

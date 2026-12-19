@@ -1,0 +1,233 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: 'Fredoka';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/fredoka-400.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Fredoka';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/fredoka-500.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Fredoka';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/fredoka-600.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Fredoka';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/fredoka-700.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/plus-jakarta-sans-400.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/plus-jakarta-sans-500.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/plus-jakarta-sans-600.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/plus-jakarta-sans-700.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-400.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-500.ttf') format('truetype');
+}
+
+:root,
+html[data-surface="pitch"] {
+  --bg-obsidian: #080808;
+  --bg-midnight: #101012;
+  --surface-charcoal: #151518;
+  --surface-hover: #1b1b1f;
+  --surface-elevated: #1f1f24;
+  --bg-glass: rgba(16, 16, 18, 0.82);
+
+  --accent-sage: #ffffff;
+  --accent-soft: #f5f5f7;
+  --accent-moss: rgba(255, 255, 255, 0.72);
+  --accent-forest: #1f1f24;
+  --accent-fg: #09090b;
+
+  --text-primary: #f5f5f7;
+  --text-secondary: #9e9ea8;
+  --text-muted: #686873;
+  --border-sage: rgba(255, 255, 255, 0.08);
+  --border-medium: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.32);
+
+  --shadow-card: 0 14px 36px -10px rgba(0, 0, 0, 0.75);
+  --glow-soft: 0 0 24px rgba(255, 255, 255, 0.12);
+  --danger: #ea7e7e;
+  --success: #7fd193;
+  --blob-tint: rgba(255, 255, 255, 0.045);
+  --pastel-mint: #7fd193;
+  --pastel-lilac: #cbb4f5;
+  --pastel-peach: #e8b86d;
+  --pastel-sky: #a8d8f0;
+  --btn-pop-shadow: none;
+}
+
+html[data-surface="charcoal"] {
+  --bg-obsidian: #121215;
+  --bg-midnight: #18181c;
+  --surface-charcoal: #1e1e23;
+  --surface-hover: #25252b;
+  --surface-elevated: #2a2a32;
+  --bg-glass: rgba(24, 24, 28, 0.84);
+
+  --accent-sage: #ffffff;
+  --accent-soft: #f5f5f7;
+  --accent-moss: rgba(255, 255, 255, 0.75);
+  --accent-forest: #2a2a32;
+  --accent-fg: #09090b;
+
+  --text-primary: #f5f5f7;
+  --text-secondary: #a3a3ae;
+  --text-muted: #6e6e7a;
+  --border-sage: rgba(255, 255, 255, 0.11);
+  --border-medium: rgba(255, 255, 255, 0.20);
+  --border-strong: rgba(255, 255, 255, 0.34);
+
+  --shadow-card: 0 14px 36px -10px rgba(0, 0, 0, 0.55);
+  --glow-soft: 0 0 24px rgba(255, 255, 255, 0.12);
+  --danger: #ea7e7e;
+  --success: #7fd193;
+  --blob-tint: rgba(255, 255, 255, 0.05);
+  --pastel-mint: #7fd193;
+  --pastel-lilac: #cbb4f5;
+  --pastel-peach: #e8b86d;
+  --pastel-sky: #a8d8f0;
+  --btn-pop-shadow: none;
+}
+
+html[data-surface="light"] {
+  --bg-obsidian: #fafafb;
+  --bg-midnight: #f1f1f4;
+  --surface-charcoal: #ffffff;
+  --surface-hover: #f6f6f9;
+  --surface-elevated: #eaeaef;
+  --bg-glass: rgba(255, 255, 255, 0.86);
+
+  --accent-sage: #09090b;
+  --accent-soft: #1d1d22;
+  --accent-moss: rgba(9, 9, 11, 0.65);
+  --accent-forest: #eaeaef;
+  --accent-fg: #ffffff;
+
+  --text-primary: #09090b;
+  --text-secondary: #5a5a66;
+  --text-muted: #8a8a96;
+  --border-sage: rgba(9, 9, 11, 0.08);
+  --border-medium: rgba(9, 9, 11, 0.15);
+  --border-strong: rgba(9, 9, 11, 0.28);
+
+  --shadow-card: 0 14px 36px -14px rgba(9, 9, 11, 0.12);
+  --glow-soft: 0 0 24px rgba(9, 9, 11, 0.08);
+  --danger: #c53030;
+  --success: #247a4b;
+  --blob-tint: rgba(9, 9, 11, 0.04);
+  --pastel-mint: #247a4b;
+  --pastel-lilac: #6b4fbb;
+  --pastel-peach: #b4690e;
+  --pastel-sky: #1d6fa5;
+  --btn-pop-shadow: none;
+}
+
+html[data-surface="dark_silver"] {
+  --bg-obsidian: #0d0d10;
+  --bg-midnight: #1c1d22;
+  --surface-charcoal: #141418;
+  --surface-hover: #23252c;
+  --surface-elevated: #23252c;
+  --bg-glass: rgba(20, 20, 25, 0.86);
+
+  --accent-sage: #e6e8ed;
+  --accent-soft: #b8bcc8;
+  --accent-moss: rgba(200, 206, 220, 0.72);
+  --accent-forest: #23252c;
+  --accent-fg: #101115;
+
+  --text-primary: #e6e8ed;
+  --text-secondary: #7f8494;
+  --text-muted: #464a57;
+  --border-sage: rgba(200, 206, 220, 0.11);
+  --border-medium: rgba(220, 226, 240, 0.22);
+  --border-strong: rgba(230, 232, 237, 0.40);
+
+  --shadow-card: 0 12px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --glow-soft: 0 0 24px rgba(184, 188, 200, 0.14);
+  --danger: #ea7e7e;
+  --success: #a8e6cf;
+  --blob-tint: rgba(184, 188, 200, 0.06);
+  --pastel-mint: #a8e6cf;
+  --pastel-lilac: #cbb4f5;
+  --pastel-peach: #f7c5a8;
+  --pastel-sky: #a8d8f0;
+  --btn-pop-shadow: 0 4px 0 #5b606e;
+}
+
+body {
+  background-color: var(--bg-obsidian);
+  color: var(--text-primary);
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 280ms cubic-bezier(0.22, 1, 0.36, 1), color 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.font-display {
+  font-family: 'Fredoka', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="InstaFlow - Native Downloader">
+  <defs>
+    <!-- Radial background -->
+    <radialGradient id="bgRadial" cx="50%" cy="50%" r="65%">
+      <stop offset="0%" stop-color="#141414"/>
+      <stop offset="48%" stop-color="#090909"/>
+      <stop offset="100%" stop-color="#050505"/>
+    </radialGradient>
+
+    <!-- Metallic silver gradient (Insta) -->
+    <linearGradient id="silverGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F4F6F8"/>
+      <stop offset="18%" stop-color="#C8CDD3"/>
+      <stop offset="42%" stop-color="#FFFFFF"/>
+      <stop offset="62%" stop-color="#A6ADB6"/>
+      <stop offset="82%" stop-color="#E5E8EB"/>
+      <stop offset="100%" stop-color="#AEB4BC"/>
+    </linearGradient>
+
+    <!-- Green gradient (Flow) -->
+    <linearGradient id="greenGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#D8FBDD"/>
+      <stop offset="50%" stop-color="#A8E6B0"/>
+      <stop offset="100%" stop-color="#8BD99A"/>
+    </linearGradient>
+
+    <!-- Animated shine gradient -->
+    <linearGradient id="shineGradient" gradientUnits="userSpaceOnUse" x1="-1200" y1="0" x2="-620" y2="0">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="65%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <animate attributeName="x1" from="-1200" to="1200" dur="3.2s" repeatCount="indefinite"/>
+      <animate attributeName="x2" from="-620" to="1780" dur="3.2s" repeatCount="indefinite"/>
+    </linearGradient>
+
+    <!-- Text shine mask -->
+    <mask id="textMask">
+      <rect x="0" y="0" width="1200" height="630" fill="url(#shineGradient)"/>
+    </mask>
+
+    <!-- Subtle glow for green dot -->
+    <filter id="dotGlow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="630" fill="url(#bgRadial)"/>
+
+  <!-- Eyebrow: dot + NATIVE DOWNLOADER -->
+  <g transform="translate(600, 128)">
+    <circle cx="-168" cy="-6" r="6.5" fill="#A8E6B0" filter="url(#dotGlow)">
+      <animate attributeName="opacity" values="0.55;1;0.55" dur="2.4s" repeatCount="indefinite"/>
+    </circle>
+    <text x="8" y="0" text-anchor="middle" fill="#FFFFFF" fill-opacity="0.62"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
+          font-size="22" font-weight="700" letter-spacing="7">
+      NATIVE DOWNLOADER
+    </text>
+  </g>
+
+  <!-- Wordmark Base -->
+  <text x="600" y="315" text-anchor="middle"
+        font-family="'Arial Black', Arial, Helvetica, sans-serif"
+        font-size="168" font-weight="900" letter-spacing="-6">
+    <tspan fill="url(#silverGradient)">Insta</tspan><tspan fill="url(#greenGradient)">Flow</tspan>
+  </text>
+
+  <!-- Wordmark Moving Shine -->
+  <g mask="url(#textMask)">
+    <text x="600" y="315" text-anchor="middle"
+          font-family="'Arial Black', Arial, Helvetica, sans-serif"
+          font-size="168" font-weight="900" letter-spacing="-6"
+          fill="#FFFFFF" stroke="#FFFFFF" stroke-width="2" paint-order="stroke fill">
+      InstaFlow
+    </text>
+  </g>
+
+  <!-- Larger, clearer Description -->
+  <text x="600" y="408" text-anchor="middle" fill="#B5BAC0"
+        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
+        font-size="29" font-weight="400" letter-spacing="0.2">
+    Native app Instagram downloader video dengan dukungan
+  </text>
+  <text x="600" y="450" text-anchor="middle" fill="#B5BAC0"
+        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
+        font-size="29" font-weight="400" letter-spacing="0.2">
+    <tspan fill="#F4F6F8" font-weight="700">native Python engine</tspan>
+    <tspan> downloader </tspan>
+    <tspan fill="#F4F6F8" font-weight="700">yt-dlp + FFmpeg + Whisper native.</tspan>
+  </text>
+
+  <!-- Divider line -->
+  <line x1="566" y1="504" x2="634" y2="504" stroke="#FFFFFF" stroke-opacity="0.38" stroke-width="2"/>
+
+  <!-- Footer -->
+  <text x="600" y="566" text-anchor="middle" fill="#FFFFFF" fill-opacity="0.34"
+        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
+        font-size="18" font-weight="600" letter-spacing="6.5">
+    SIMPLE · FAST · NATIVE
+  </text>
+</svg>

@@ -1,0 +1,385 @@
+package com.instaflow.hasyim56
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.instaflow.hasyim56.domain.model.DownloadRecord
+import com.instaflow.hasyim56.domain.model.DownloadStatus
+import com.instaflow.hasyim56.domain.model.MediaType
+import com.instaflow.hasyim56.domain.model.UserPreferences
+import com.instaflow.hasyim56.subtitle.model.SubtitleFormat
+import com.instaflow.hasyim56.subtitle.model.SubtitleJobResult
+import com.instaflow.hasyim56.subtitle.model.SubtitleJobState
+import com.instaflow.hasyim56.subtitle.model.SubtitleLanguage
+import com.instaflow.hasyim56.subtitle.model.SubtitleMode
+import com.instaflow.hasyim56.subtitle.model.SubtitleOutputType
+import com.instaflow.hasyim56.subtitle.model.SubtitlePipelineStage
+import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
+import com.instaflow.hasyim56.ui.screens.DetailScreen
+import com.instaflow.hasyim56.ui.screens.HomeScreen
+import com.instaflow.hasyim56.ui.screens.NativeSplashScreen
+import com.instaflow.hasyim56.ui.screens.SettingsScreen
+import com.instaflow.hasyim56.ui.state.HomeUiState
+import com.instaflow.hasyim56.ui.theme.InstaFlowTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class InstaFlowUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun homeScreenDisplaysUrlInputAndTriggersInspect() {
+        var clicked = false
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true) {
+                HomeScreen(
+                    state = HomeUiState(urlInput = "https://www.instagram.com/reel/Demo01/"),
+                    autoPreview = true,
+                    onUrlChanged = {},
+                    onInspectClicked = { clicked = true },
+                    onFormatSelected = {},
+                    onDownloadClicked = {},
+                    onOpenDetails = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Instagram Downloader").assertIsDisplayed()
+        composeRule.onNodeWithText("Get Media Information").performClick()
+        assertTrue(clicked)
+    }
+
+    @Test
+    fun biometricGateScreenDisplaysMinimalistPromptAndRetriggersOnTap() {
+        var unlockClicks = 0
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true) {
+                BiometricGateScreen(
+                    error = "Verifikasi sidik jari dibatalkan",
+                    canUseDeviceCredentialFallback = true,
+                    onUnlock = { unlockClicks++ }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Verifikasi dengan sidik jari Anda").assertIsDisplayed()
+        composeRule.onNodeWithText("Verifikasi sidik jari dibatalkan").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Ketuk untuk verifikasi sidik jari").performClick()
+        assertEquals(1, unlockClicks)
+    }
+
+    @Test
+    fun settingsBiometricToggleEnableRequestsConfirmationWithoutSelfMutating() {
+        val requestedTargets = mutableListOf<Boolean>()
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true) {
+                SettingsScreen(
+                    preferences = UserPreferences(biometricLockEnabled = false),
+                    biometricAvailable = true,
+                    onDarkModeChanged = {},
+                    onAutoPreviewChanged = {},
+                    onHapticChanged = {},
+                    onBiometricLockChanged = { target -> requestedTargets.add(target) }
+                )
+            }
+        }
+
+        val toggle = composeRule.onNodeWithTag("biometric_lock_switch")
+        toggle.assertIsOff()
+        toggle.performClick()
+        assertEquals(listOf(true), requestedTargets)
+        toggle.assertIsOff()
+    }
+
+    @Test
+    fun settingsBiometricToggleDisableRequestsConfirmationWithoutSelfMutating() {
+        val requestedTargets = mutableListOf<Boolean>()
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true) {
+                SettingsScreen(
+                    preferences = UserPreferences(biometricLockEnabled = true),
+                    biometricAvailable = true,
+                    onDarkModeChanged = {},
+                    onAutoPreviewChanged = {},
+                    onHapticChanged = {},
+                    onBiometricLockChanged = { target -> requestedTargets.add(target) }
+                )
+            }
+        }
+
+        val toggle = composeRule.onNodeWithTag("biometric_lock_switch")
+        toggle.assertIsOn()
+        toggle.performClick()
+        assertEquals(listOf(false), requestedTargets)
+        toggle.assertIsOn()
+    }
+
+    @Test
+    fun settingsThemeSelectorSwitchesBetweenPitchCharcoalAndMinimalWhite() {
+        val selectedThemes = mutableListOf<com.instaflow.hasyim56.domain.model.AppTheme>()
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true, themeId = "pitch") {
+                SettingsScreen(
+                    preferences = UserPreferences(darkMode = true, themeId = "pitch"),
+                    biometricAvailable = true,
+                    onDarkModeChanged = {},
+                    onThemeChanged = { selectedThemes.add(it) },
+                    onAutoPreviewChanged = {},
+                    onHapticChanged = {},
+                    onBiometricLockChanged = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("theme_option_charcoal").performClick()
+        composeRule.onNodeWithTag("theme_option_light").performClick()
+        composeRule.onNodeWithTag("theme_option_dark_silver").performClick()
+        assertEquals(
+            listOf(
+                com.instaflow.hasyim56.domain.model.AppTheme.SOFT_CHARCOAL,
+                com.instaflow.hasyim56.domain.model.AppTheme.MINIMAL_WHITE,
+                com.instaflow.hasyim56.domain.model.AppTheme.DARK_SILVER
+            ),
+            selectedThemes
+        )
+    }
+
+    @Test
+    fun settingsAiSubtitleToggleDefaultsOffAndAllowsModeSwitchingWhenOn() {
+        val updates = mutableListOf<SubtitleSettings>()
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true) {
+                SettingsScreen(
+                    preferences = UserPreferences(
+                        aiSubtitleSettings = SubtitleSettings(enabled = true)
+                    ),
+                    biometricAvailable = true,
+                    onDarkModeChanged = {},
+                    onAutoPreviewChanged = {},
+                    onHapticChanged = {},
+                    onBiometricLockChanged = {},
+                    onAiSubtitleSettingsChanged = { updates.add(it) }
+                )
+            }
+        }
+
+        val toggle = composeRule.onNodeWithTag("ai_subtitle_switch")
+        toggle.assertIsOn()
+        composeRule.onNodeWithTag("subtitle_mode_en_to_id").performClick()
+        assertTrue(updates.any { it.mode == SubtitleMode.EN_TO_ID && it.sourceLanguage == SubtitleLanguage.ENGLISH })
+
+        composeRule.onNodeWithTag("subtitle_mode_id_to_en").performClick()
+        assertTrue(updates.any { it.mode == SubtitleMode.ID_TO_EN && it.sourceLanguage == SubtitleLanguage.INDONESIAN })
+
+        composeRule.onNodeWithTag("subtitle_output_type_soft_subtitle").performClick()
+        assertTrue(updates.any { it.outputType == SubtitleOutputType.SOFT_SUBTITLE })
+    }
+
+    @Test
+    fun detailScreenHidesAiSubtitleCardWhenFeatureDisabled() {
+        val completedRecord = DownloadRecord(
+            id = "rec_1",
+            postId = "Demo01",
+            normalizedUrl = "https://www.instagram.com/reel/Demo01/",
+            mediaType = MediaType.REEL,
+            formatId = "hd_1080p",
+            formatLabel = "1080p Full HD MP4",
+            container = "mp4",
+            authorHandle = "@creator",
+            caption = "Caption",
+            thumbnailUrl = null,
+            status = DownloadStatus.COMPLETED,
+            progress = 100,
+            bytesDownloaded = 1024L,
+            totalBytes = 1024L,
+            attempt = 1,
+            localUri = "content://media/external/video/media/99",
+            fileName = "instaflow_Demo01.mp4",
+            storageMode = "scoped_mediastore",
+            lifecycleStage = "Completed",
+            errorCode = null,
+            errorMessage = null,
+            createdAtEpochMs = 1L,
+            updatedAtEpochMs = 2L
+        )
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true) {
+                DetailScreen(
+                    record = completedRecord,
+                    onBack = {},
+                    aiSubtitleSettings = SubtitleSettings(enabled = false)
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Open Media").assertIsDisplayed()
+        composeRule.onNodeWithText("AI Subtitle (Whisper + FFmpeg)").assertDoesNotExist()
+    }
+
+    @Test
+    fun detailScreenAllowsOutputTypeSwitchAndDisplaysCompletedSubtitledVideo() {
+        val completedRecord = DownloadRecord(
+            id = "rec_2",
+            postId = "Demo02",
+            normalizedUrl = "https://www.instagram.com/reel/Demo02/",
+            mediaType = MediaType.REEL,
+            formatId = "hd_1080p",
+            formatLabel = "1080p Full HD MP4",
+            container = "mp4",
+            authorHandle = "@creator",
+            caption = "Caption",
+            thumbnailUrl = null,
+            status = DownloadStatus.COMPLETED,
+            progress = 100,
+            bytesDownloaded = 2048L,
+            totalBytes = 2048L,
+            attempt = 1,
+            localUri = "content://media/external/video/media/100",
+            fileName = "instaflow_Demo02.mp4",
+            storageMode = "scoped_mediastore",
+            lifecycleStage = "Completed",
+            errorCode = null,
+            errorMessage = null,
+            createdAtEpochMs = 1L,
+            updatedAtEpochMs = 2L
+        )
+        val pickedTypes = mutableListOf<SubtitleOutputType>()
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true) {
+                DetailScreen(
+                    record = completedRecord,
+                    onBack = {},
+                    aiSubtitleSettings = SubtitleSettings(
+                        enabled = true,
+                        outputType = SubtitleOutputType.HARD_SUBTITLE
+                    ),
+                    subtitleJobState = SubtitleJobState(
+                        jobId = "sub_123",
+                        mediaTitle = "instaflow_Demo02.mp4",
+                        sourceUri = "content://media/external/video/media/100",
+                        stage = SubtitlePipelineStage.COMPLETED,
+                        progressPercent = 100,
+                        result = SubtitleJobResult(
+                            jobId = "sub_123",
+                            outputUri = "content://media/external/video/media/200",
+                            fileName = "instaflow_Demo02_sub_en_id_hard.mp4",
+                            format = SubtitleFormat.SRT,
+                            detectedSourceLanguage = "en",
+                            languageConfidence = 0.94f,
+                            lowConfidenceWarning = null,
+                            targetLanguage = "id",
+                            segmentCount = 4,
+                            translationApplied = true,
+                            translationProvider = "Google ML Kit Offline",
+                            outputType = SubtitleOutputType.HARD_SUBTITLE,
+                            videoOutputUri = "content://media/external/video/media/200",
+                            videoFileName = "instaflow_Demo02_sub_en_id_hard.mp4",
+                            subtitleOutputUri = "content://media/external/downloads/201",
+                            subtitleFileName = "instaflow_Demo02_en_id.srt",
+                            outputSizeBytes = 2_097_152L,
+                            audioPreserved = true,
+                            ffmpegEncoderUsed = "h264_mediacodec"
+                        )
+                    ),
+                    onSelectSubtitleOutputType = { pickedTypes.add(it) }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("detail_output_soft_subtitle").performClick()
+        assertEquals(listOf(SubtitleOutputType.SOFT_SUBTITLE), pickedTypes)
+        composeRule.onNodeWithText("Putar Video").assertIsDisplayed()
+        composeRule.onNodeWithText("instaflow_Demo02_sub_en_id_hard.mp4").assertIsDisplayed()
+    }
+
+    @Test
+    fun nativeSplashScreenRendersLogoCreditAndAdaptsToLightAndDarkThemes() {
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = false, themeId = "light") {
+                NativeSplashScreen(
+                    isPreview = true,
+                    onFinished = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("native_splash_root").assertIsDisplayed()
+        composeRule.onNodeWithTag("splash_brand_logo").assertIsDisplayed()
+        composeRule.onNodeWithTag("splash_replay_button").assertIsDisplayed()
+        composeRule.onNodeWithText("BUILD BY").assertIsDisplayed()
+        composeRule.onNodeWithText("@hasyim56_modder").assertIsDisplayed()
+    }
+
+    @Test
+    fun nativeSplashScreenHidesReplayButtonOnColdLaunch() {
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true, themeId = "pitch") {
+                NativeSplashScreen(
+                    isPreview = false,
+                    autoDismissMillis = 3800L,
+                    onFinished = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("native_splash_root").assertIsDisplayed()
+        composeRule.onNodeWithTag("splash_brand_logo").assertIsDisplayed()
+        composeRule.onNodeWithTag("splash_replay_button").assertDoesNotExist()
+        composeRule.onNodeWithText("BUILD BY").assertIsDisplayed()
+        composeRule.onNodeWithText("@hasyim56_modder").assertIsDisplayed()
+    }
+
+    @Test
+    fun bottomNavBarAndTopAppBarRenderAllTabsAndDispatchSelection() {
+        val selectedTabs = mutableListOf<com.instaflow.hasyim56.ui.navigation.AppTab>()
+        var themeToggled = false
+        var settingsShortcutClicked = false
+
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true, themeId = "pitch") {
+                androidx.compose.foundation.layout.Column {
+                    com.instaflow.hasyim56.ui.navigation.InstaFlowTopAppBar(
+                        title = "Home",
+                        scrolled = false,
+                        onToggleTheme = { themeToggled = true },
+                        onOpenSettings = { settingsShortcutClicked = true }
+                    )
+                    com.instaflow.hasyim56.ui.navigation.InstaFlowBottomNavBar(
+                        currentTab = com.instaflow.hasyim56.ui.navigation.AppTab.HOME,
+                        activeDownloadCount = 2,
+                        onSelectTab = { selectedTabs.add(it) }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("instaflow_top_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("instaflow_bottom_nav").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_bar_theme_toggle").performClick()
+        assertTrue(themeToggled)
+        composeRule.onNodeWithTag("top_bar_brand_button").performClick()
+        assertTrue(settingsShortcutClicked)
+
+        composeRule.onNodeWithTag("nav_tab_history").performClick()
+        composeRule.onNodeWithTag("nav_tab_settings").performClick()
+        composeRule.onNodeWithTag("nav_tab_home").performClick()
+        assertEquals(
+            listOf(
+                com.instaflow.hasyim56.ui.navigation.AppTab.HISTORY,
+                com.instaflow.hasyim56.ui.navigation.AppTab.SETTINGS,
+                com.instaflow.hasyim56.ui.navigation.AppTab.HOME
+            ),
+            selectedTabs
+        )
+    }
+}
+

@@ -1,0 +1,170 @@
+package com.instaflow.hasyim56.domain.model
+
+import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
+
+enum class MediaPlatform(val id: String, val label: String) {
+    INSTAGRAM("instagram", "Instagram"),
+    YOUTUBE("youtube", "YouTube");
+
+    companion object {
+        fun fromId(raw: String?): MediaPlatform {
+            return if (raw.equals("youtube", ignoreCase = true)) YOUTUBE else INSTAGRAM
+        }
+    }
+}
+
+enum class MediaType {
+    POST,
+    REEL,
+    VIDEO,
+    CAROUSEL
+}
+
+enum class DownloadStatus {
+    QUEUED,
+    FETCHING,
+    PROCESSING,
+    COMPLETED,
+    FAILED,
+    CANCELLED
+}
+
+data class MediaFormat(
+    val id: String,
+    val label: String,
+    val container: String,
+    val resolution: String,
+    val codec: String,
+    val sizeBytes: Long,
+    val hasAudio: Boolean,
+    val isAudioOnly: Boolean,
+    val sizeEstimated: Boolean = false,
+    val sizeSource: String = "unknown",
+    val bitrateKbps: Int = 0,
+    val verifiedBitrate: Boolean = false,
+    val qualityTag: String = ""
+)
+
+data class MediaMetadata(
+    val postId: String,
+    val normalizedUrl: String,
+    val mediaType: MediaType,
+    val authorHandle: String,
+    val authorName: String,
+    val caption: String,
+    val thumbnailUrl: String?,
+    val durationSec: Double,
+    val publishedAt: String,
+    val sourceMode: String,
+    val requiresAuth: Boolean,
+    val formats: List<MediaFormat>,
+    val embedUrl: String? = null,
+    val availableMaxAudioKbps: Int = 0,
+    val platform: MediaPlatform = MediaPlatform.INSTAGRAM,
+    val targetFolder: String? = null
+)
+
+data class DownloadRecord(
+    val id: String,
+    val postId: String,
+    val normalizedUrl: String,
+    val mediaType: MediaType,
+    val formatId: String,
+    val formatLabel: String,
+    val container: String,
+    val authorHandle: String,
+    val caption: String,
+    val status: DownloadStatus,
+    val progress: Int,
+    val bytesDownloaded: Long,
+    val totalBytes: Long,
+    val attempt: Int,
+    val localUri: String?,
+    val fileName: String?,
+    val errorCode: String?,
+    val errorMessage: String?,
+    val createdAtEpochMs: Long,
+    val updatedAtEpochMs: Long,
+    val thumbnailUrl: String? = null,
+    val storageMode: String? = null,
+    val lifecycleStage: String = status.name
+) {
+    val platform: MediaPlatform
+        get() = if (
+            normalizedUrl.contains("youtube.com", ignoreCase = true) ||
+            normalizedUrl.contains("youtube-nocookie.com", ignoreCase = true) ||
+            normalizedUrl.contains("youtu.be", ignoreCase = true) ||
+            fileName?.startsWith("youtube_", ignoreCase = true) == true
+        ) {
+            MediaPlatform.YOUTUBE
+        } else {
+            MediaPlatform.INSTAGRAM
+        }
+
+    val subFolder: String?
+        get() = if (platform == MediaPlatform.YOUTUBE) "Youtube" else null
+}
+
+enum class AppTheme(
+    val id: String,
+    val label: String,
+    val description: String,
+    val isDark: Boolean
+) {
+    PITCH_BLACK(
+        id = "pitch",
+        label = "Pitch Black",
+        description = "Ultra-deep obsidian canvas with crisp white accents",
+        isDark = true
+    ),
+    SOFT_CHARCOAL(
+        id = "charcoal",
+        label = "Soft Charcoal",
+        description = "Cozy layered charcoal surfaces with balanced contrast",
+        isDark = true
+    ),
+    MINIMAL_WHITE(
+        id = "light",
+        label = "Minimal White",
+        description = "Clean porcelain surfaces with deep ink highlights",
+        isDark = false
+    ),
+    DARK_SILVER(
+        id = "dark_silver",
+        label = "Dark Silver",
+        description = "Modern cartoon dark silver surfaces with soft pastel accents",
+        isDark = true
+    );
+
+    companion object {
+        fun fromId(id: String?, fallbackDark: Boolean = true): AppTheme {
+            return entries.firstOrNull { it.id == id }
+                ?: if (fallbackDark) PITCH_BLACK else MINIMAL_WHITE
+        }
+    }
+}
+
+data class UserPreferences(
+    val darkMode: Boolean = true,
+    val themeId: String = AppTheme.PITCH_BLACK.id,
+    val autoPreview: Boolean = true,
+    val hapticFeedback: Boolean = true,
+    val biometricLockEnabled: Boolean = false,
+    val defaultFormatId: String = "hd_1080p",
+    val onboardingCompleted: Boolean = false,
+    val outputFormat: String = "auto",
+    val wifiOnlyDownloads: Boolean = false,
+    val notificationsEnabled: Boolean = true,
+    val vibrateOnComplete: Boolean = true,
+    val customStorageUri: String? = null,
+    val aiSubtitleSettings: SubtitleSettings = SubtitleSettings()
+)
+
+sealed interface AppResult<out T> {
+    data class Success<T>(val data: T) : AppResult<T>
+    data class Error(
+        val code: String,
+        val message: String,
+        val retryable: Boolean = false
+    ) : AppResult<Nothing>
+}

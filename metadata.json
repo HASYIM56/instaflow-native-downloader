@@ -1,0 +1,6 @@
+{
+  "name": "InstaFlow",
+  "description": "Production Instagram Video Downloader featuring Native Android Kotlin (Obsidian Sage Material 3), Golang backend service, and interactive web workbench.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

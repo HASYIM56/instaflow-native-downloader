@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">InstaFlow</string>
+    <string name="download_channel_name">Media Downloads</string>
+    <string name="download_channel_desc">Shows real-time media download progress and active background tasks</string>
+    <string name="download_status_channel_name">Download Status Alerts</string>
+    <string name="download_status_channel_desc">Notifies with completion or error details when downloads finish</string>
+    <string name="author_attribution">Instagram Author: @hasyim56_modder</string>
+</resources>

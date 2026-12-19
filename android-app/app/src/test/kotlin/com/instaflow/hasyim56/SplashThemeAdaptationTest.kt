@@ -1,0 +1,76 @@
+package com.instaflow.hasyim56
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.ui.graphics.Color
+import com.instaflow.hasyim56.domain.model.AppTheme
+import com.instaflow.hasyim56.ui.screens.resolveSplashPalette
+import com.instaflow.hasyim56.ui.theme.MochiPalettes
+import com.instaflow.hasyim56.ui.theme.ThemeSyncPrefs
+import io.mockk.every
+import io.mockk.mockk
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SplashThemeAdaptationTest {
+
+    @Test
+    fun `resolveSplashPalette adapts cleanly across all four InstaFlow themes`() {
+        val pitch = resolveSplashPalette(MochiPalettes.PitchBlack)
+        assertEquals(Color(0xFF080808), pitch.bgPure)
+        assertEquals(Color(0xFFFFFFFF), pitch.instaText)
+        assertTrue(pitch.flowGradient.size >= 4)
+
+        val charcoal = resolveSplashPalette(MochiPalettes.SoftCharcoal)
+        assertEquals(Color(0xFF121215), charcoal.bgPure)
+        assertEquals(Color(0xFFF5F5F7), charcoal.instaText)
+
+        val light = resolveSplashPalette(MochiPalettes.MinimalWhite)
+        assertEquals(Color(0xFFFAFAFB), light.bgPure)
+        assertEquals(Color(0xFF09090B), light.instaText)
+        assertEquals(Color(0xFF09090B), light.creditLink)
+        assertNotEquals(pitch.bgPure, light.bgPure)
+        assertNotEquals(pitch.instaText, light.instaText)
+
+        val silver = resolveSplashPalette(MochiPalettes.DarkSilver)
+        assertEquals(Color(0xFF0D0D10), silver.bgPure)
+        assertEquals(Color(0xFFE6E8ED), silver.instaText)
+        assertEquals(Color(0xFFA8E6CF), silver.widgetAccent)
+    }
+
+    @Test
+    fun `ThemeSyncPrefs persists and resolves every theme synchronously`() {
+        val map = mutableMapOf<String, Any?>()
+        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+        every { editor.putString(any(), any()) } answers {
+            map[firstArg()] = secondArg<String?>()
+            editor
+        }
+        every { editor.putBoolean(any(), any()) } answers {
+            map[firstArg()] = secondArg<Boolean>()
+            editor
+        }
+        every { editor.commit() } returns true
+
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { prefs.edit() } returns editor
+        every { prefs.getString(any(), any()) } answers {
+            (map[firstArg()] as? String) ?: secondArg()
+        }
+        every { prefs.getBoolean(any(), any()) } answers {
+            (map[firstArg()] as? Boolean) ?: secondArg()
+        }
+
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns context
+        every { context.getSharedPreferences("instaflow_theme_sync", Context.MODE_PRIVATE) } returns prefs
+
+        AppTheme.entries.forEach { theme ->
+            ThemeSyncPrefs.saveTheme(context, theme, commitSync = true)
+            val loaded = ThemeSyncPrefs.getSavedTheme(context)
+            assertEquals(theme, loaded)
+        }
+    }
+}

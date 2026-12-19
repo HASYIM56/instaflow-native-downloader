@@ -1,0 +1,310 @@
+package com.instaflow.hasyim56.ui.state
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56StorageManager
+import com.instaflow.hasyim56.core.datastore.UserPreferencesStore
+import com.instaflow.hasyim56.core.logging.InstaFlowLog
+import com.instaflow.hasyim56.domain.model.AppResult
+import com.instaflow.hasyim56.domain.model.AppTheme
+import com.instaflow.hasyim56.domain.model.DownloadRecord
+import com.instaflow.hasyim56.domain.model.MediaMetadata
+import com.instaflow.hasyim56.domain.model.MediaPlatform
+import com.instaflow.hasyim56.domain.model.UserPreferences
+import com.instaflow.hasyim56.domain.repository.MediaRepository
+import com.instaflow.hasyim56.domain.validator.YouTubeUrlValidator
+import com.instaflow.hasyim56.subtitle.SubtitleJobManager
+import com.instaflow.hasyim56.subtitle.model.ModelManager
+import com.instaflow.hasyim56.subtitle.model.ModelStatusInfo
+import com.instaflow.hasyim56.subtitle.model.SubtitleJobState
+import com.instaflow.hasyim56.subtitle.model.SubtitleOutputType
+import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
+import com.instaflow.hasyim56.subtitle.model.WhisperModelId
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class HomeUiState(
+    val urlInput: String = "",
+    val selectedPlatform: MediaPlatform = MediaPlatform.INSTAGRAM,
+    val isInspecting: Boolean = false,
+    val isStartingDownload: Boolean = false,
+    val metadata: MediaMetadata? = null,
+    val selectedFormatId: String = "hd_1080p",
+    val errorMessage: String? = null,
+    val statusMessage: String? = null
+)
+
+@HiltViewModel
+class MainViewModel @Inject constructor(
+    private val repository: MediaRepository,
+    private val preferencesStore: UserPreferencesStore,
+    private val storageManager: Hasyim56StorageManager,
+    private val modelManager: ModelManager,
+    private val subtitleJobManager: SubtitleJobManager
+) : ViewModel() {
+
+    private val _homeState = MutableStateFlow(HomeUiState())
+    val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()
+
+    val history: StateFlow<List<DownloadRecord>> = repository.observeHistory()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val initialTheme = preferencesStore.initialThemeSnapshot()
+
+    val preferences: StateFlow<UserPreferences> = preferencesStore.preferences
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            UserPreferences(
+                darkMode = initialTheme.isDark,
+                themeId = initialTheme.id
+            )
+        )
+
+    val subtitleJobState: StateFlow<SubtitleJobState> = subtitleJobManager.currentJob
+    val modelStatuses: StateFlow<Map<WhisperModelId, ModelStatusInfo>> = modelManager.statuses
+
+    private val _modelStorageBytes = MutableStateFlow(0L)
+    val modelStorageBytes: StateFlow<Long> = _modelStorageBytes.asStateFlow()
+
+    private var inspectJob: Job? = null
+    private val modelDownloadJobs = mutableMapOf<WhisperModelId, Job>()
+
+    init {
+        viewModelScope.launch {
+            runCatching { repository.recoverPendingDownloads() }
+                .onFailure { InstaFlowLog.e("MainViewModel", "Failed recovering pending downloads", it) }
+        }
+    }
+
+    fun onPlatformSelected(platform: MediaPlatform) {
+        _homeState.update { it.copy(selectedPlatform = platform, errorMessage = null) }
+    }
+
+    fun onUrlChanged(newUrl: String) {
+        val detected = when {
+            YouTubeUrlValidator.isYouTubeUrl(newUrl) -> MediaPlatform.YOUTUBE
+            newUrl.contains("instagram.com", ignoreCase = true) ||
+                newUrl.contains("instagr.am", ignoreCase = true) -> MediaPlatform.INSTAGRAM
+            else -> null
+        }
+        _homeState.update {
+            it.copy(
+                urlInput = newUrl,
+                selectedPlatform = detected ?: it.selectedPlatform,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun onFormatSelected(formatId: String) {
+        _homeState.update { it.copy(selectedFormatId = formatId) }
+    }
+
+    fun inspectCurrentUrl() {
+        inspectJob?.cancel()
+        val url = _homeState.value.urlInput
+        inspectJob = viewModelScope.launch {
+            _homeState.update { it.copy(isInspecting = true, errorMessage = null, statusMessage = null) }
+            when (val res = repository.inspectMedia(url)) {
+                is AppResult.Success -> {
+                    val prefs = preferences.value
+                    val defaultId = when {
+                        prefs.outputFormat == "m4a" ->
+                            res.data.formats.firstOrNull { it.isAudioOnly }?.id ?: prefs.defaultFormatId
+                        else -> prefs.defaultFormatId
+                    }
+                    val picked = res.data.formats.firstOrNull { it.id == defaultId }?.id
+                        ?: res.data.formats.firstOrNull()?.id
+                        ?: "hd_1080p"
+                    _homeState.update {
+                        it.copy(
+                            isInspecting = false,
+                            metadata = res.data,
+                            selectedFormatId = picked,
+                            statusMessage = "Media information loaded"
+                        )
+                    }
+                }
+                is AppResult.Error -> {
+                    _homeState.update {
+                        it.copy(
+                            isInspecting = false,
+                            errorMessage = res.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun startDownload() {
+        val meta = _homeState.value.metadata ?: return
+        val formatId = _homeState.value.selectedFormatId
+        viewModelScope.launch {
+            _homeState.update { it.copy(isStartingDownload = true, errorMessage = null) }
+            when (val res = repository.enqueueDownload(meta, formatId)) {
+                is AppResult.Success -> {
+                    _homeState.update {
+                        it.copy(
+                            isStartingDownload = false,
+                            statusMessage = "Queued ${res.data.fileName}"
+                        )
+                    }
+                }
+                is AppResult.Error -> {
+                    _homeState.update {
+                        it.copy(
+                            isStartingDownload = false,
+                            errorMessage = res.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun cancelDownload(jobId: String) {
+        viewModelScope.launch { repository.cancelDownload(jobId) }
+    }
+
+    fun retryDownload(jobId: String) {
+        viewModelScope.launch { repository.retryDownload(jobId) }
+    }
+
+    fun deleteHistoryItem(jobId: String) {
+        viewModelScope.launch { repository.deleteRecord(jobId) }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch { repository.clearHistory() }
+    }
+
+    fun setTheme(theme: AppTheme) {
+        viewModelScope.launch { preferencesStore.setTheme(theme) }
+    }
+
+    fun setDarkMode(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setDarkMode(enabled) }
+    }
+
+    fun setAutoPreview(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setAutoPreview(enabled) }
+    }
+
+    fun setHapticFeedback(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setHapticFeedback(enabled) }
+    }
+
+    fun setBiometricLock(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setBiometricLock(enabled) }
+    }
+
+    fun setDefaultFormat(formatId: String) {
+        viewModelScope.launch { preferencesStore.setDefaultFormat(formatId) }
+    }
+
+    fun setOutputFormat(format: String) {
+        viewModelScope.launch { preferencesStore.setOutputFormat(format) }
+    }
+
+    fun setWifiOnlyDownloads(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setWifiOnlyDownloads(enabled) }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setNotificationsEnabled(enabled) }
+    }
+
+    fun setVibrateOnComplete(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setVibrateOnComplete(enabled) }
+    }
+
+    fun setCustomStorageTreeUri(uri: Uri?) {
+        viewModelScope.launch {
+            if (uri != null) {
+                storageManager.persistTreeUri(uri)
+                preferencesStore.setCustomStorageUri(uri.toString())
+            } else {
+                storageManager.clearPersistedTreeUri()
+                preferencesStore.setCustomStorageUri(null)
+            }
+        }
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch { preferencesStore.setOnboardingCompleted(true) }
+    }
+
+    fun updateAiSubtitleSettings(settings: SubtitleSettings) {
+        viewModelScope.launch {
+            preferencesStore.updateAiSubtitleSettings(settings)
+            if (settings.enabled) {
+                refreshWhisperModels()
+            }
+        }
+    }
+
+    fun refreshWhisperModels() {
+        viewModelScope.launch {
+            modelManager.refreshAllStatuses(verifyHashes = false)
+            _modelStorageBytes.value = modelManager.getStorageUsageBytes()
+        }
+    }
+
+    fun downloadWhisperModel(model: WhisperModelId) {
+        if (modelDownloadJobs[model]?.isActive == true) return
+        modelDownloadJobs[model] = viewModelScope.launch {
+            try {
+                modelManager.downloadModel(model)
+            } finally {
+                _modelStorageBytes.value = modelManager.getStorageUsageBytes()
+            }
+        }
+    }
+
+    fun cancelWhisperModelDownload(model: WhisperModelId) {
+        modelManager.cancelDownload(model)
+        modelDownloadJobs.remove(model)?.cancel()
+        viewModelScope.launch {
+            _modelStorageBytes.value = modelManager.getStorageUsageBytes()
+        }
+    }
+
+    fun deleteWhisperModel(model: WhisperModelId) {
+        modelDownloadJobs.remove(model)?.cancel()
+        viewModelScope.launch {
+            modelManager.deleteModel(model)
+            _modelStorageBytes.value = modelManager.getStorageUsageBytes()
+        }
+    }
+
+    fun setSubtitleOutputType(outputType: SubtitleOutputType) {
+        val updated = preferences.value.aiSubtitleSettings.copy(outputType = outputType)
+        viewModelScope.launch {
+            preferencesStore.updateAiSubtitleSettings(updated)
+        }
+    }
+
+    fun startSubtitleForRecord(sourceUri: Uri, mediaTitle: String) {
+        val subtitleSettings = preferences.value.aiSubtitleSettings
+        subtitleJobManager.startSubtitleJob(
+            sourceUri = sourceUri,
+            mediaTitle = mediaTitle,
+            settings = subtitleSettings
+        )
+    }
+
+    fun cancelSubtitleJob(jobId: String) {
+        subtitleJobManager.cancelJob(jobId)
+    }
+}

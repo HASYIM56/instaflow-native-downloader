@@ -1,0 +1,189 @@
+package com.instaflow.hasyim56.di
+
+import android.content.Context
+import androidx.room.Room
+import androidx.work.WorkManager
+import com.instaflow.hasyim56.BuildConfig
+import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56ChaquopyRuntime
+import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56LocalMediaEngine
+import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56StorageManager
+import com.instaflow.hasyim56.core.database.DownloadHistoryDao
+import com.instaflow.hasyim56.core.database.InstaFlowDatabase
+import com.instaflow.hasyim56.core.network.InstaFlowApi
+import com.instaflow.hasyim56.data.repository.MediaRepositoryImpl
+import com.instaflow.hasyim56.domain.repository.MediaRepository
+import com.instaflow.hasyim56.subtitle.SubtitleJobManager
+import com.instaflow.hasyim56.subtitle.SubtitleManager
+import com.instaflow.hasyim56.subtitle.audio.AudioExtractor
+import com.instaflow.hasyim56.subtitle.export.SubtitleExporter
+import com.instaflow.hasyim56.subtitle.ffmpeg.FFmpegProcessor
+import com.instaflow.hasyim56.subtitle.model.ModelManager
+import com.instaflow.hasyim56.subtitle.translation.MlKitTranslationEngine
+import com.instaflow.hasyim56.subtitle.translation.TranslationEngine
+import com.instaflow.hasyim56.subtitle.whisper.WhisperEngine
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+import java.util.concurrent.TimeUnit
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object NetworkAndStorageModule {
+
+    @Provides
+    @Singleton
+    fun provideJson(): Json = Json {
+        ignoreUnknownKeys = true
+        isLenient = false
+        encodeDefaults = true
+    }
+
+    @Provides
+    @Singleton
+    fun provideOkHttpClient(): OkHttpClient {
+        val builder = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(180, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+
+        if (BuildConfig.DEBUG) {
+            builder.addInterceptor(
+                HttpLoggingInterceptor().apply {
+                    level = HttpLoggingInterceptor.Level.BASIC
+                    redactHeader("Authorization")
+                    redactHeader("Cookie")
+                }
+            )
+        }
+        return builder.build()
+    }
+
+    @Provides
+    @Singleton
+    fun provideRetrofit(client: OkHttpClient, json: Json): Retrofit =
+        Retrofit.Builder()
+            .baseUrl(BuildConfig.API_BASE_URL)
+            .client(client)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+
+    @Provides
+    @Singleton
+    fun provideInstaFlowApi(retrofit: Retrofit): InstaFlowApi =
+        retrofit.create(InstaFlowApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): InstaFlowDatabase =
+        Room.databaseBuilder(context, InstaFlowDatabase::class.java, "instaflow.db")
+            .addMigrations(InstaFlowDatabase.MIGRATION_1_2)
+            .fallbackToDestructiveMigration()
+            .build()
+
+    @Provides
+    fun provideHistoryDao(db: InstaFlowDatabase): DownloadHistoryDao = db.downloadHistoryDao()
+
+    @Provides
+    @Singleton
+    fun provideWorkManager(@ApplicationContext context: Context): WorkManager =
+        WorkManager.getInstance(context)
+
+    @Provides
+    @Singleton
+    fun provideHasyim56StorageManager(@ApplicationContext context: Context): Hasyim56StorageManager =
+        Hasyim56StorageManager(context)
+
+    @Provides
+    @Singleton
+    fun provideHasyim56LocalMediaEngine(@ApplicationContext context: Context): Hasyim56LocalMediaEngine =
+        Hasyim56LocalMediaEngine(
+            appContext = context,
+            pythonBridge = Hasyim56ChaquopyRuntime
+        )
+
+    @Provides
+    @Singleton
+    fun provideWhisperModelManager(
+        @ApplicationContext context: Context,
+        okHttpClient: OkHttpClient
+    ): ModelManager = ModelManager(context, okHttpClient)
+
+    @Provides
+    @Singleton
+    fun provideSubtitleAudioExtractor(@ApplicationContext context: Context): AudioExtractor =
+        AudioExtractor(context)
+
+    @Provides
+    @Singleton
+    fun provideWhisperEngine(): WhisperEngine = WhisperEngine()
+
+    @Provides
+    @Singleton
+    fun provideTranslationEngine(): TranslationEngine = MlKitTranslationEngine()
+
+    @Provides
+    @Singleton
+    fun provideSubtitleExporter(
+        @ApplicationContext context: Context,
+        storageManager: Hasyim56StorageManager
+    ): SubtitleExporter = SubtitleExporter(context, storageManager)
+
+    @Provides
+    @Singleton
+    fun provideFFmpegProcessor(@ApplicationContext context: Context): FFmpegProcessor =
+        FFmpegProcessor(context)
+
+    @Provides
+    @Singleton
+    fun provideSubtitleManager(
+        @ApplicationContext context: Context,
+        modelManager: ModelManager,
+        audioExtractor: AudioExtractor,
+        whisperEngine: WhisperEngine,
+        translationEngine: TranslationEngine,
+        subtitleExporter: SubtitleExporter,
+        ffmpegProcessor: FFmpegProcessor,
+        storageManager: Hasyim56StorageManager
+    ): SubtitleManager = SubtitleManager(
+        modelManager = modelManager,
+        audioExtractor = audioExtractor,
+        whisperEngine = whisperEngine,
+        translationEngine = translationEngine,
+        subtitleExporter = subtitleExporter,
+        ffmpegProcessor = ffmpegProcessor,
+        storageManager = storageManager,
+        appContext = context
+    )
+
+    @Provides
+    @Singleton
+    fun provideSubtitleJobManager(
+        workManager: WorkManager,
+        subtitleManager: SubtitleManager,
+        modelManager: ModelManager
+    ): SubtitleJobManager = SubtitleJobManager(
+        workManager = workManager,
+        subtitleManager = subtitleManager,
+        modelManager = modelManager
+    )
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class RepositoryModule {
+    @Binds
+    @Singleton
+    abstract fun bindMediaRepository(impl: MediaRepositoryImpl): MediaRepository
+}

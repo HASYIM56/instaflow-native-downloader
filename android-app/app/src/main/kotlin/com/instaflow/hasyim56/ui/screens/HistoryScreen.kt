@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.DownloadDone
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -376,7 +377,8 @@ fun HistoryScreen(
                                             MediaKindIcon(
                                                 isAudio = item.container.equals("m4a", ignoreCase = true) ||
                                                     item.container.equals("mp3", ignoreCase = true) ||
-                                                    item.container.equals("opus", ignoreCase = true)
+                                                    item.container.equals("opus", ignoreCase = true),
+                                                isImage = item.container.lowercase() in setOf("jpg", "jpeg", "png", "webp")
                                             )
                                         }
                                     )
@@ -384,7 +386,8 @@ fun HistoryScreen(
                                     MediaKindIcon(
                                         isAudio = item.container.equals("m4a", ignoreCase = true) ||
                                             item.container.equals("mp3", ignoreCase = true) ||
-                                            item.container.equals("opus", ignoreCase = true)
+                                            item.container.equals("opus", ignoreCase = true),
+                                        isImage = item.container.lowercase() in setOf("jpg", "jpeg", "png", "webp")
                                     )
                                 }
                             }
@@ -398,10 +401,10 @@ fun HistoryScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                val platformPrefix = if (item.platform == MediaPlatform.YOUTUBE) {
-                                    "YouTube · "
-                                } else {
-                                    ""
+                                val platformPrefix = when (item.platform) {
+                                    MediaPlatform.TIKTOK -> "TikTok · "
+                                    MediaPlatform.YOUTUBE -> "YouTube · "
+                                    MediaPlatform.INSTAGRAM -> ""
                                 }
                                 val sizeSummary = if (item.totalBytes > 0L) {
                                     " · ${formatMediaSize(item.totalBytes)}"
@@ -488,10 +491,15 @@ fun HistoryScreen(
 }
 
 @Composable
-private fun MediaKindIcon(isAudio: Boolean) {
+private fun MediaKindIcon(isAudio: Boolean, isImage: Boolean = false) {
     val tokens = AppThemeTokens.current
+    val icon = when {
+        isAudio -> Icons.Outlined.AudioFile
+        isImage -> Icons.Outlined.Image
+        else -> Icons.Outlined.Movie
+    }
     Icon(
-        imageVector = if (isAudio) Icons.Outlined.AudioFile else Icons.Outlined.Movie,
+        imageVector = icon,
         contentDescription = null,
         tint = tokens.accent,
         modifier = Modifier.size(22.dp)

@@ -34,6 +34,7 @@ interface SettingsViewProps {
   onUpdateSubtitleSettings?: (patch: Partial<SubtitleSettingsPayload>) => void;
   onDownloadWhisperModel?: (modelId: WhisperModelId) => void;
   onDeleteWhisperModel?: (modelId: WhisperModelId) => void;
+  instaloaderStatusSlot?: import('react').ReactNode;
 }
 
 const THEME_OPTIONS: Array<{
@@ -107,6 +108,7 @@ export function SettingsView({
   onUpdateSubtitleSettings,
   onDownloadWhisperModel,
   onDeleteWhisperModel,
+  instaloaderStatusSlot,
 }: SettingsViewProps) {
   const [versionChecked, setVersionChecked] = useState(false);
   const currentTheme: ThemeSurface =
@@ -261,8 +263,8 @@ export function SettingsView({
                   <img
                     src={
                       currentTheme === 'light'
-                        ? '/assets/aistudio/h56_logo_transparent.png'
-                        : '/assets/aistudio/h56_logo_light.png'
+                        ? '/assets/branding/h56_logo_transparent.png'
+                        : '/assets/branding/h56_logo_light.png'
                     }
                     alt="InstaFlow Icon"
                     className="w-full h-full object-contain"
@@ -683,6 +685,7 @@ export function SettingsView({
               </div>
             )}
           </section>
+          {instaloaderStatusSlot}
         </div>
       </div>
     </div>

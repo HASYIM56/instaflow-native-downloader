@@ -19,6 +19,7 @@ import {
   isYouTubeUrl,
   parseAndValidateYouTubeUrl,
 } from './src/utils/youtubeUrl.ts';
+import { createInstaloaderRouter } from './server/instaloaderEngine.ts';
 
 dotenv.config();
 
@@ -801,6 +802,9 @@ export function createApiApp(customConfig?: Partial<ServerConfig>) {
     jobs.delete(job.id);
     res.json({ deleted: req.params.id });
   });
+
+  // Isolated Instaloader image & carousel engine routes (additive; does not alter existing endpoints)
+  app.use('/api/v1/instaloader', createInstaloaderRouter());
 
   return { app, cfg };
 }

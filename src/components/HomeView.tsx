@@ -14,6 +14,7 @@ import {
 import type { DownloadJob, MediaMetadata, MediaPlatform } from '../types/media';
 import { formatBytes, formatDuration, formatMediaSize } from '../utils/instagramUrl';
 import { PlatformSwitcher } from './PlatformSwitcher';
+import { BrandHeadingBanner } from './BrandHeading';
 
 interface HomeViewProps {
   urlInput: string;
@@ -34,6 +35,7 @@ interface HomeViewProps {
   onCancelJob: (jobId: string) => void;
   onRetryJob: (jobId: string) => void;
   onNavigateHistory: () => void;
+  instaloaderSlot?: import('react').ReactNode;
 }
 
 const SAMPLE_IG_URL = 'https://www.instagram.com/reel/C8xYzDemo01/';
@@ -58,25 +60,25 @@ export function HomeView({
   onCancelJob,
   onRetryJob,
   onNavigateHistory,
+  instaloaderSlot,
 }: HomeViewProps) {
   const isYouTube = platform === 'YOUTUBE';
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       {/* Left column: Hero + URL Form + Highlights */}
       <div className="lg:col-span-6 space-y-6">
-        <div className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--surface-elevated)] border border-[var(--border-sage)] text-xs font-display text-[var(--accent-soft)]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--pastel-mint)]" />
-            Ready
+        <div className="space-y-4">
+          <BrandHeadingBanner variant="compact" subtext="Native Downloader" />
+          <div className="space-y-2 pt-1">
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)] text-balance">
+              Save your favorite moments.
+            </h1>
+            <p className="text-sm leading-relaxed text-[var(--text-secondary)] max-w-xl">
+              {isYouTube
+                ? 'Paste a YouTube video, Shorts, or music link to preview formats and save cleanly to Youtube.'
+                : 'Paste an Instagram post, reel, or video link to preview formats and download in your preferred quality.'}
+            </p>
           </div>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[var(--text-primary)] text-balance">
-            Save your favorite moments.
-          </h1>
-          <p className="text-sm sm:text-base leading-relaxed text-[var(--text-secondary)] max-w-xl">
-            {isYouTube
-              ? 'Paste a YouTube video, Shorts, or music link to preview formats and save cleanly to Youtube.'
-              : 'Paste an Instagram post, reel, or video link to preview formats and download in your preferred quality.'}
-          </p>
         </div>
 
         <form
@@ -420,6 +422,7 @@ export function HomeView({
           </div>
         )}
       </div>
+      {instaloaderSlot && <div className="lg:col-span-12">{instaloaderSlot}</div>}
     </div>
   );
 }

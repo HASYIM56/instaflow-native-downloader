@@ -4,5 +4,27 @@
     <string name="download_channel_desc">Shows real-time media download progress and active background tasks</string>
     <string name="download_status_channel_name">Download Status Alerts</string>
     <string name="download_status_channel_desc">Notifies with completion or error details when downloads finish</string>
+    <string name="download_complete_channel_name">Download Complete Alerts</string>
+    <string name="download_complete_channel_desc">Heads-up banner alerts with sound and vibration when downloads finish successfully</string>
+    <string name="download_complete_no_vib_channel_name">Download Complete (No Vibration)</string>
+    <string name="download_complete_no_vib_channel_desc">Heads-up banner alerts with sound and no vibration when downloads finish successfully</string>
+    <string name="notification_action_view_details">View Details</string>
+    <string name="notification_public_complete_text">Your media is ready in InstaFlow</string>
     <string name="author_attribution">Instagram Author: @hasyim56_modder</string>
+    <string name="floating_popup_detected">Link detected</string>
+    <string name="floating_popup_download">Download</string>
+    <string name="floating_popup_open_app">Open App</string>
+    <string name="floating_popup_open_file">Open File</string>
+    <string name="floating_popup_dismiss">Dismiss</string>
+    <string name="floating_popup_inspect">Inspect</string>
+    <string name="floating_popup_paste">Paste</string>
+    <string name="floating_popup_minimize">Minimize</string>
+    <string name="floating_popup_expand">Expand</string>
+    <string name="floating_popup_url_hint">Paste Instagram or YouTube HTTPS link</string>
+    <string name="floating_popup_quality_heading">Available Qualities</string>
+    <string name="floating_popup_cancel">Cancel</string>
+    <string name="floating_popup_retry">Retry</string>
+    <string name="floating_popup_done">Done</string>
+    <string name="floating_popup_launch_control">Open Floating Control Center</string>
 </resources>
+

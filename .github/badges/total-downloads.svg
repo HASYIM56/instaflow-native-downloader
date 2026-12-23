@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="219" height="84" viewBox="0 0 219 84" role="img" aria-label="Total App Downloads: 0 (0 cumulative debug.apk downloads)">
+  <title>Total App Downloads: 0 (0 cumulative debug.apk downloads)</title>
+  <desc>total=0; asset=debug.apk; matched_assets=0; releases=0; updated_at=2026-12-23T11:38:31.220712Z</desc>
+  <defs>
+    <filter id="badge-shadow" x="-20%" y="-25%" width="140%" height="180%">
+      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+    <filter id="dot-glow" x="-150%" y="-150%" width="400%" height="400%">
+      <feDropShadow dx="0" dy="0" stdDeviation="3.2" flood-color="#35d77b" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+  <g filter="url(#badge-shadow)">
+    <rect x="10.0" y="6.0" width="199" height="66" rx="33.0" ry="33.0" fill="#151515" stroke="#292929" stroke-width="1"/>
+  </g>
+  <circle cx="44.0" cy="39.0" r="20.5" fill="#252525" stroke="#383838" stroke-width="1"/>
+  <g transform="translate(33.00 28.00) scale(0.91667)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 3v12"/>
+    <path d="m7 10 5 5 5-5"/>
+    <path d="M5 17v3h14v-3"/>
+  </g>
+  <g font-family="Arial,Helvetica,sans-serif" text-rendering="geometricPrecision">
+    <text x="78.0" y="36.5" fill="#ffffff" font-size="16" font-weight="700" letter-spacing="-0.3">0</text>
+    <circle cx="97.2" cy="31.0" r="3.5" fill="#35d77b" filter="url(#dot-glow)"/>
+    <text x="78.0" y="53.0" fill="#999999" font-size="11" font-weight="500" letter-spacing="0.2">Total App Downloads</text>
+  </g>
+</svg>

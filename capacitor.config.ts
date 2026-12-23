@@ -15,6 +15,10 @@ const config: CapacitorConfig = {
       pluginSignature: 'hasyim56',
       embeddedMode: true,
     },
+    Hasyim56Instaloader: {
+      pluginSignature: 'hasyim56',
+      embeddedMode: true,
+    },
   },
 };
 

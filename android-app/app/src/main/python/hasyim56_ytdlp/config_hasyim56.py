@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import random
 import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
@@ -17,6 +18,8 @@ HASYIM56_FILE_ACCESS_RETRIES = 3
 HASYIM56_ENGINE_RESUME_RETRIES = 2
 HASYIM56_SOCKET_TIMEOUT_SEC = 30
 HASYIM56_INSPECT_SOCKET_TIMEOUT_SEC = 12
+HASYIM56_INSPECT_TOTAL_DEADLINE_SEC = 28.0
+HASYIM56_INSPECT_MAX_RETRIES = 1
 HASYIM56_INSPECT_PROBE_MAX_URLS = 4
 HASYIM56_INSPECT_PROBE_DEADLINE_SEC = 4.5
 HASYIM56_HTTP_CHUNK_SIZE_BYTES = 10 * 1024 * 1024
@@ -24,6 +27,8 @@ HASYIM56_CONCURRENT_FRAGMENT_DOWNLOADS = 2
 HASYIM56_STREAM_BUFFER_SIZE_BYTES = 64 * 1024
 HASYIM56_RETRY_BACKOFF_BASE_SEC = 1.5
 HASYIM56_RETRY_BACKOFF_MAX_SEC = 30.0
+HASYIM56_RETRY_JITTER_RATIO = 0.25
+HASYIM56_MAX_RETRY_AFTER_SEC = 15.0
 HASYIM56_MAX_FILESIZE_BYTES = 2 * 1024 * 1024 * 1024
 
 ALLOWED_INSTAGRAM_HOSTS = frozenset(
@@ -51,6 +56,19 @@ ALLOWED_YOUTUBE_HOSTS = frozenset(
 
 YOUTUBE_FOLDER_NAME = "Youtube"
 
+ALLOWED_TIKTOK_HOSTS = frozenset(
+    {
+        "tiktok.com",
+        "www.tiktok.com",
+        "m.tiktok.com",
+        "vm.tiktok.com",
+        "vt.tiktok.com",
+        "v.tiktok.com",
+    }
+)
+
+TIKTOK_FOLDER_NAME = "TikTok"
+
 VIDEO_QUALITY_HEIGHTS: Dict[str, int] = {
     "hd_1080p": 1080,
     "video_1080p": 1080,
@@ -64,13 +82,28 @@ VIDEO_QUALITY_HEIGHTS: Dict[str, int] = {
 AUDIO_QUALITY_TIERS_KBPS: Tuple[int, ...] = (320, 256, 192, 128, 96, 64)
 
 
-def compute_retry_backoff_sec_hasyim56(attempt: int) -> float:
+def compute_retry_backoff_sec_hasyim56(
+    attempt: int,
+    jitter: bool = False,
+    retry_after_sec: Optional[float] = None,
+    max_delay_sec: float = HASYIM56_RETRY_BACKOFF_MAX_SEC,
+) -> float:
     """Compute bounded exponential backoff delay in seconds for yt-dlp retries."""
+    cap = max(0.0, float(max_delay_sec))
     normalized = max(1, int(attempt))
-    return min(
-        HASYIM56_RETRY_BACKOFF_MAX_SEC,
+    delay = min(
+        cap,
         HASYIM56_RETRY_BACKOFF_BASE_SEC * (2.0 ** (normalized - 1)),
     )
+    if retry_after_sec is not None and retry_after_sec > 0:
+        effective_cap = max(cap, HASYIM56_MAX_RETRY_AFTER_SEC)
+        delay = min(effective_cap, max(delay, float(retry_after_sec)))
+    else:
+        effective_cap = cap
+    if jitter and delay > 0:
+        spread = delay * HASYIM56_RETRY_JITTER_RATIO
+        delay = max(0.05, delay + random.uniform(-spread, spread))
+    return min(effective_cap, delay)
 
 
 @dataclass(frozen=True)
@@ -98,8 +131,12 @@ def ensure_ssl_cert_env() -> Optional[str]:
     """Ensure OpenSSL/urllib on Android Chaquopy uses certifi CA roots before yt_dlp imports."""
     ca_bundle = resolve_ca_bundle()
     if ca_bundle:
-        os.environ["SSL_CERT_FILE"] = ca_bundle
-        os.environ["REQUESTS_CA_BUNDLE"] = ca_bundle
+        existing_ssl = os.environ.get("SSL_CERT_FILE", "")
+        if not existing_ssl or not os.path.isfile(existing_ssl):
+            os.environ["SSL_CERT_FILE"] = ca_bundle
+        existing_req = os.environ.get("REQUESTS_CA_BUNDLE", "")
+        if not existing_req or not os.path.isfile(existing_req):
+            os.environ["REQUESTS_CA_BUNDLE"] = ca_bundle
     return ca_bundle
 
 
@@ -302,6 +339,15 @@ def select_adaptive_format_candidates_hasyim56(
     compatible output can be produced safely (e.g. NATIVE_MUX_REQUIRED, FFMPEG_UNAVAILABLE,
     or FORMAT_UNAVAILABLE).
     """
+    if (platform or "instagram").strip().lower() == "tiktok":
+        from .tiktok_hasyim56 import select_tiktok_adaptive_candidates_hasyim56
+
+        return select_tiktok_adaptive_candidates_hasyim56(
+            available_formats=available_formats,
+            format_id=format_id,
+            has_ffmpeg=has_ffmpeg,
+            native_muxer_available=native_muxer_available,
+        )
     _ = platform
     fid = (format_id or "hd_1080p").strip().lower()
     progressive, video_only, audio_only = classify_available_formats_hasyim56(available_formats)
@@ -414,8 +460,13 @@ def build_format_selector_hasyim56(
     Build deterministic yt-dlp format selector strings with graceful fallback
     across 1080p, 720p, 480p, 360p, 240p, lowest video, and validated audio bitrates.
     """
+    plat = (platform or "instagram").strip().lower()
+    if plat == "tiktok":
+        from .tiktok_hasyim56 import build_tiktok_format_selector_hasyim56
+
+        return build_tiktok_format_selector_hasyim56(format_id, has_ffmpeg=has_ffmpeg)
     fid = (format_id or "hd_1080p").strip().lower()
-    is_youtube = (platform or "instagram").strip().lower() == "youtube"
+    is_youtube = plat == "youtube"
 
     if is_audio_format_id(fid):
         target_kbps = parse_audio_bitrate_from_format_id(fid)
@@ -506,6 +557,7 @@ def build_ydl_options_hasyim56(
     extract_only: bool = False,
     force_ipv4: bool = True,
     platform: str = "instagram",
+    extractor_args: Optional[Dict[str, Dict[str, List[str]]]] = None,
 ) -> Dict[str, object]:
     """Build deterministic, policy-compliant yt-dlp options for Android Chaquopy."""
     ensure_ssl_cert_env()
@@ -597,5 +649,8 @@ def build_ydl_options_hasyim56(
             ]
         else:
             opts["merge_output_format"] = "mp4"
+
+    if extractor_args:
+        opts["extractor_args"] = extractor_args
 
     return opts

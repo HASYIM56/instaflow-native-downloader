@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -67,7 +68,11 @@ fun PlatformSwitcher(
 ) {
     val tokens = AppThemeTokens.current
     val haptic = LocalHapticFeedback.current
-    val isYouTube = selectedPlatform == MediaPlatform.YOUTUBE
+    val selectedIndex = when (selectedPlatform) {
+        MediaPlatform.INSTAGRAM -> 0
+        MediaPlatform.YOUTUBE -> 1
+        MediaPlatform.TIKTOK -> 2
+    }
 
     val trackColor = if (tokens.isDark) Color(0xFF202027) else tokens.bgElevated
     val trackBorder = if (tokens.isDark) Color(0x14FFFFFF) else tokens.borderSubtle
@@ -83,9 +88,9 @@ fun PlatformSwitcher(
             .border(1.dp, trackBorder, RoundedCornerShape(28.dp))
             .padding(6.dp)
     ) {
-        val segmentWidth = maxWidth / 2
+        val segmentWidth = maxWidth / 3
         val indicatorOffset by animateDpAsState(
-            targetValue = if (isYouTube) segmentWidth else 0.dp,
+            targetValue = segmentWidth * selectedIndex,
             animationSpec = tween(durationMillis = 520, easing = SwitcherEasing),
             label = "platformSwitcherOffset"
         )
@@ -109,7 +114,7 @@ fun PlatformSwitcher(
         ) {
             PlatformSegmentButton(
                 label = "Instagram",
-                isSelected = !isYouTube,
+                isSelected = selectedPlatform == MediaPlatform.INSTAGRAM,
                 activeTextColor = if (tokens.isDark) Color(0xFFF4F1FF) else tokens.textPrimary,
                 inactiveTextColor = if (tokens.isDark) Color(0xFFAAA8BA) else tokens.textSecondary,
                 onClick = {
@@ -122,13 +127,13 @@ fun PlatformSwitcher(
                     .weight(1f)
                     .fillMaxHeight(),
                 icon = {
-                    InstagramBrandIcon(modifier = Modifier.size(22.dp))
+                    InstagramBrandIcon(modifier = Modifier.size(19.dp))
                 }
             )
 
             PlatformSegmentButton(
                 label = "YouTube",
-                isSelected = isYouTube,
+                isSelected = selectedPlatform == MediaPlatform.YOUTUBE,
                 activeTextColor = if (tokens.isDark) Color(0xFFF4F1FF) else tokens.textPrimary,
                 inactiveTextColor = if (tokens.isDark) Color(0xFFAAA8BA) else tokens.textSecondary,
                 onClick = {
@@ -141,7 +146,29 @@ fun PlatformSwitcher(
                     .weight(1f)
                     .fillMaxHeight(),
                 icon = {
-                    YouTubeBrandIcon(modifier = Modifier.size(width = 24.dp, height = 22.dp))
+                    YouTubeBrandIcon(modifier = Modifier.size(width = 21.dp, height = 19.dp))
+                }
+            )
+
+            PlatformSegmentButton(
+                label = "TikTok",
+                isSelected = selectedPlatform == MediaPlatform.TIKTOK,
+                activeTextColor = if (tokens.isDark) Color(0xFFF4F1FF) else tokens.textPrimary,
+                inactiveTextColor = if (tokens.isDark) Color(0xFFAAA8BA) else tokens.textSecondary,
+                onClick = {
+                    if (selectedPlatform != MediaPlatform.TIKTOK) {
+                        if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onPlatformSelected(MediaPlatform.TIKTOK)
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                icon = {
+                    TikTokBrandIcon(
+                        mainColor = if (tokens.isDark) Color.White else tokens.textPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             )
         }
@@ -185,14 +212,14 @@ private fun PlatformSegmentButton(
                 role = Role.Tab,
                 onClick = onClick
             ),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
         icon()
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                 letterSpacing = (-0.14).sp
             ),
@@ -272,5 +299,54 @@ private fun YouTubeBrandIcon(modifier: Modifier = Modifier) {
             close()
         }
         drawPath(path = playTriangle, color = Color.White)
+    }
+}
+
+/**
+ * TikTok glitch note icon modeled directly after tiktok_icon_content_83d51f35.html
+ * (viewBox 0 0 512 512, cyan #25F4EE offset (-2.5, 1.5), red #FE2C55 offset (2.5, -1.5)).
+ */
+@Composable
+private fun TikTokBrandIcon(
+    mainColor: Color = Color.White,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val sx = size.width / 512f
+        val sy = size.height / 512f
+        val notePath = Path().apply {
+            // Exact translation of SVG path (viewBox 0 0 512 512) from tiktok_icon_content_83d51f35.html
+            moveTo(448f * sx, 180.5f * sy)
+            relativeCubicTo(-38.7f * sx, 0f, -74.4f * sx, -12.4f * sy, -103.6f * sx, -33.5f * sy)
+            relativeLineTo(0f, 165.2f * sy)
+            relativeCubicTo(0f, 91.1f * sy, -73.9f * sx, 165f * sy, -165f * sx, 165f * sy)
+            // S 14.4 403.3 14.4 312.2 (reflected cp1 = (88.3, 477.2))
+            cubicTo(88.3f * sx, 477.2f * sy, 14.4f * sx, 403.3f * sy, 14.4f * sx, 312.2f * sy)
+            // s 73.9 -165 165 -165 (reflected cp1 = (14.4, 221.1))
+            cubicTo(14.4f * sx, 221.1f * sy, 88.3f * sx, 147.2f * sy, 179.4f * sx, 147.2f * sy)
+            relativeCubicTo(9.3f * sx, 0f, 18.4f * sx, 0.8f * sy, 27.3f * sx, 2.3f * sy)
+            relativeLineTo(0f, 89.1f * sy)
+            relativeCubicTo(-8.4f * sx, -3.3f * sy, -17.6f * sx, -5.1f * sy, -27.3f * sx, -5.1f * sy)
+            relativeCubicTo(-43.5f * sx, 0f, -78.7f * sx, 35.2f * sy, -78.7f * sx, 78.7f * sy)
+            // s 35.2 78.7 78.7 78.7 (reflected cp1 = (100.7, 355.7))
+            cubicTo(100.7f * sx, 355.7f * sy, 135.9f * sx, 390.9f * sy, 179.4f * sx, 390.9f * sy)
+            relativeCubicTo(43.5f * sx, 0f, 78.7f * sx, -35.2f * sy, 78.7f * sx, -78.7f * sy)
+            lineTo(258.1f * sx, 0f)
+            relativeLineTo(86.3f * sx, 0f)
+            relativeCubicTo(0f, 9.1f * sy, 0.9f * sx, 18.1f * sy, 2.7f * sx, 26.9f * sy)
+            relativeCubicTo(8.6f * sx, 41.9f * sy, 41.7f * sx, 75f * sy, 83.6f * sx, 83.6f * sy)
+            relativeCubicTo(5.6f * sx, 1.2f * sy, 11.3f * sx, 1.8f * sy, 17.3f * sx, 2f * sy)
+            relativeLineTo(0f, 68f * sy)
+            close()
+        }
+        val dx = 2.5f * (size.width / 65f)
+        val dy = 1.5f * (size.height / 65f)
+        withTransform({ translate(left = -dx, top = dy) }) {
+            drawPath(path = notePath, color = Color(0xFF25F4EE))
+        }
+        withTransform({ translate(left = dx, top = -dy) }) {
+            drawPath(path = notePath, color = Color(0xFFFE2C55))
+        }
+        drawPath(path = notePath, color = mainColor)
     }
 }

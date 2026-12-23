@@ -4,6 +4,8 @@ import { HistoryView } from './components/HistoryView';
 import { HomeView } from './components/HomeView';
 import { OnboardingView } from './components/OnboardingView';
 import { SettingsView } from './components/SettingsView';
+import { InstaloaderSection, InstaloaderSettingsCard } from './components/InstaloaderSection';
+import { BrandWordmark, GlossyOrb } from './components/BrandHeading';
 import { useHasyim56YtDlp } from './hooks/useHasyim56YtDlp';
 import { Hasyim56YtDlp, type Hasyim56JobEvent } from './plugins/hasyim56YtDlp';
 import {
@@ -599,10 +601,10 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('home')}
-            className="font-display text-lg font-semibold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 inline-flex items-center gap-2.5 cursor-pointer"
+            className="whitespace-nowrap shrink-0 inline-flex items-center gap-2.5 cursor-pointer"
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-sage)]" />
-            <span>InstaFlow</span>
+            <GlossyOrb size="xs" />
+            <BrandWordmark className="text-[1.2rem]" />
           </button>
 
           <nav className="hidden md:flex items-center gap-1.5" aria-label="Primary navigation">
@@ -707,6 +709,11 @@ export default function App() {
             onCancelJob={handleCancelJob}
             onRetryJob={handleRetryJob}
             onNavigateHistory={() => setActiveTab('history')}
+            instaloaderSlot={
+              platform === 'INSTAGRAM' ? (
+                <InstaloaderSection urlInput={urlInput} onToast={showToast} />
+              ) : undefined
+            }
           />
         )}
 
@@ -739,6 +746,7 @@ export default function App() {
             onUpdateSubtitleSettings={(patch) => void handleUpdateSubtitleSettings(patch)}
             onDownloadWhisperModel={(modelId) => void handleDownloadWhisperModel(modelId)}
             onDeleteWhisperModel={(modelId) => void handleDeleteWhisperModel(modelId)}
+            instaloaderStatusSlot={<InstaloaderSettingsCard />}
           />
         )}
       </main>

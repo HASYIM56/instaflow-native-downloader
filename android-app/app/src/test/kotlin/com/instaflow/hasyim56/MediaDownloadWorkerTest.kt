@@ -167,6 +167,18 @@ class MediaDownloadWorkerTest {
                 updatedAt = any()
             )
         }
+        coVerify(exactly = 1) {
+            notificationHelper.showCompletionNotification(
+                jobId = "h56_job_ok",
+                fileName = "instaflow_Test01.mp4",
+                storageLabel = any(),
+                notificationsEnabled = any(),
+                vibrateOnComplete = any()
+            )
+        }
+        coVerify(exactly = 0) {
+            notificationHelper.showFailureNotification(any(), any(), any(), any())
+        }
     }
 
     @Test
@@ -205,5 +217,8 @@ class MediaDownloadWorkerTest {
             )
         }
         coVerify(exactly = 0) { dao.markFailedOrCancelled(any(), "FAILED", any(), any(), any()) }
+        coVerify(exactly = 0) {
+            notificationHelper.showCompletionNotification(any(), any(), any(), any(), any())
+        }
     }
 }

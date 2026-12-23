@@ -17,7 +17,8 @@ android {
         applicationId = "com.instaflow.hasyim56"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        val ciVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull()?.takeIf { it > 0 }
+        versionCode = ciVersionCode ?: 1
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -38,8 +39,17 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+
     buildTypes {
         debug {
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8080/\"")
         }
@@ -73,6 +83,7 @@ android {
     }
     packaging {
         jniLibs {
+            useLegacyPackaging = false
             pickFirsts += listOf("lib/*/libc++_shared.so")
         }
         resources {
@@ -101,6 +112,7 @@ chaquopy {
             install("websockets")
             install("pycryptodomex")
             install("brotli")
+            install("instaloader")
         }
     }
 }

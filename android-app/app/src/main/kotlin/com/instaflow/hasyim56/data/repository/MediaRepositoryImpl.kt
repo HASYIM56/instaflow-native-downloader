@@ -14,6 +14,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56InstaloaderBridge
 import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56LocalMediaEngine
 import com.instaflow.hasyim56.core.database.DownloadHistoryDao
 import com.instaflow.hasyim56.core.database.DownloadHistoryEntity
@@ -34,6 +35,7 @@ import com.instaflow.hasyim56.domain.model.MediaPlatform
 import com.instaflow.hasyim56.domain.model.MediaType
 import com.instaflow.hasyim56.domain.repository.MediaRepository
 import com.instaflow.hasyim56.domain.validator.InstagramUrlValidator
+import com.instaflow.hasyim56.domain.validator.TikTokUrlValidator
 import com.instaflow.hasyim56.domain.validator.YouTubeUrlValidator
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -50,7 +52,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.IOException
+import java.net.ConnectException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import java.util.UUID
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -116,14 +121,22 @@ class MediaRepositoryImpl private constructor(
     ) : this(api, dao, workManager, json, localEngine, null, null, Unit)
 
     override suspend fun inspectMedia(url: String): AppResult<MediaMetadata> = withContext(Dispatchers.IO) {
-        val normalizedUrl = if (YouTubeUrlValidator.isYouTubeUrl(url)) {
-            YouTubeUrlValidator.validate(url).getOrElse { err ->
-                return@withContext AppResult.Error("INVALID_URL", err.message ?: "Invalid YouTube URL", false)
-            }.normalizedUrl
-        } else {
-            InstagramUrlValidator.validate(url).getOrElse { err ->
-                return@withContext AppResult.Error("INVALID_URL", err.message ?: "Invalid URL", false)
-            }.normalizedUrl
+        val normalizedUrl = when {
+            TikTokUrlValidator.isTikTokUrl(url) -> {
+                TikTokUrlValidator.validate(url).getOrElse { err ->
+                    return@withContext AppResult.Error("INVALID_URL", err.message ?: "URL TikTok tidak valid", false)
+                }.normalizedUrl
+            }
+            YouTubeUrlValidator.isYouTubeUrl(url) -> {
+                YouTubeUrlValidator.validate(url).getOrElse { err ->
+                    return@withContext AppResult.Error("INVALID_URL", err.message ?: "Invalid YouTube URL", false)
+                }.normalizedUrl
+            }
+            else -> {
+                InstagramUrlValidator.validate(url).getOrElse { err ->
+                    return@withContext AppResult.Error("INVALID_URL", err.message ?: "Invalid URL", false)
+                }.normalizedUrl
+            }
         }
         if (localEngine != null) {
             return@withContext localEngine.inspectMedia(normalizedUrl)
@@ -141,8 +154,14 @@ class MediaRepositoryImpl private constructor(
             throw ce
         } catch (_: SocketTimeoutException) {
             AppResult.Error("TIMEOUT", "Request timed out while inspecting media", true)
+        } catch (_: UnknownHostException) {
+            AppResult.Error("NETWORK_ERROR", "DNS lookup failed while resolving the media server host. Check Private DNS or VPN settings.", true)
+        } catch (_: ConnectException) {
+            AppResult.Error("NETWORK_ERROR", "Connection was refused or unreachable while contacting the media server.", true)
+        } catch (_: SSLException) {
+            AppResult.Error("NETWORK_ERROR", "SSL/TLS handshake failed while contacting the media server.", false)
         } catch (_: IOException) {
-            AppResult.Error("OFFLINE", "Network unavailable. Check your connection.", true)
+            AppResult.Error("NETWORK_ERROR", "Network I/O error while inspecting media. Check host connectivity and retry.", true)
         } catch (e: Exception) {
             AppResult.Error("INTERNAL_ERROR", e.message ?: "Unexpected error", true)
         }
@@ -160,11 +179,22 @@ class MediaRepositoryImpl private constructor(
             val formatLabel = chosenFormat?.label ?: formatId
             val jobId = "h56_${UUID.randomUUID().toString().replace("-", "").take(12)}"
             val now = System.currentTimeMillis()
-            val isYouTube = metadata.platform == MediaPlatform.YOUTUBE ||
-                YouTubeUrlValidator.isYouTubeUrl(metadata.normalizedUrl)
-            val filePrefix = if (isYouTube) "youtube" else "instaflow"
-            val subFolder = metadata.targetFolder
-                ?: if (isYouTube) YouTubeUrlValidator.YOUTUBE_FOLDER_NAME else null
+            val isTikTok = metadata.platform == MediaPlatform.TIKTOK ||
+                TikTokUrlValidator.isTikTokUrl(metadata.normalizedUrl)
+            val isYouTube = !isTikTok && (
+                metadata.platform == MediaPlatform.YOUTUBE ||
+                    YouTubeUrlValidator.isYouTubeUrl(metadata.normalizedUrl)
+                )
+            val filePrefix = when {
+                isTikTok -> "tiktok"
+                isYouTube -> "youtube"
+                else -> "instaflow"
+            }
+            val subFolder = metadata.targetFolder ?: when {
+                isTikTok -> TikTokUrlValidator.TIKTOK_FOLDER_NAME
+                isYouTube -> YouTubeUrlValidator.YOUTUBE_FOLDER_NAME
+                else -> null
+            }
             val fileName = "${filePrefix}_${metadata.postId}.$container"
 
             val entity = DownloadHistoryEntity(
@@ -223,11 +253,22 @@ class MediaRepositoryImpl private constructor(
                 ?: return@withContext AppResult.Error("EMPTY_RESPONSE", "Empty job payload", true)
 
             val now = System.currentTimeMillis()
-            val isYouTube = metadata.platform == MediaPlatform.YOUTUBE ||
-                YouTubeUrlValidator.isYouTubeUrl(job.normalizedUrl)
-            val filePrefix = if (isYouTube) "youtube" else "instaflow"
-            val subFolder = metadata.targetFolder
-                ?: if (isYouTube) YouTubeUrlValidator.YOUTUBE_FOLDER_NAME else null
+            val isTikTok = metadata.platform == MediaPlatform.TIKTOK ||
+                TikTokUrlValidator.isTikTokUrl(job.normalizedUrl)
+            val isYouTube = !isTikTok && (
+                metadata.platform == MediaPlatform.YOUTUBE ||
+                    YouTubeUrlValidator.isYouTubeUrl(job.normalizedUrl)
+                )
+            val filePrefix = when {
+                isTikTok -> "tiktok"
+                isYouTube -> "youtube"
+                else -> "instaflow"
+            }
+            val subFolder = metadata.targetFolder ?: when {
+                isTikTok -> TikTokUrlValidator.TIKTOK_FOLDER_NAME
+                isYouTube -> YouTubeUrlValidator.YOUTUBE_FOLDER_NAME
+                else -> null
+            }
             val resolvedName = "${filePrefix}_${job.postId}.${job.container}"
             val entity = DownloadHistoryEntity(
                 id = job.id,
@@ -315,8 +356,15 @@ class MediaRepositoryImpl private constructor(
                 updatedAtEpochMs = System.currentTimeMillis()
             )
             dao.upsert(updated)
-            val retrySubFolder = YouTubeUrlValidator.targetFolderFor(updated.normalizedUrl)
-            val retryPrefix = if (retrySubFolder != null) "youtube" else "instaflow"
+            val isImageJob = Hasyim56LocalMediaEngine.isInstaloaderFormatId(updated.formatId) ||
+                updated.container.lowercase() in setOf("jpg", "jpeg", "png", "webp")
+            val retrySubFolder = TikTokUrlValidator.targetFolderFor(updated.normalizedUrl)
+                ?: if (isImageJob) Hasyim56InstaloaderBridge.DEFAULT_SUBFOLDER else null
+            val retryPrefix = when {
+                TikTokUrlValidator.isTikTokUrl(updated.normalizedUrl) -> "tiktok"
+                YouTubeUrlValidator.isYouTubeUrl(updated.normalizedUrl) -> "youtube"
+                else -> "instaflow"
+            }
             val scheduleErr = scheduleWorker(
                 jobId = updated.id,
                 fileName = updated.fileName ?: "${retryPrefix}_${updated.postId}.${updated.container}",
@@ -471,8 +519,15 @@ class MediaRepositoryImpl private constructor(
                     } else {
                         MediaDownloadWorker.MODE_REMOTE_API
                     }
-                    val recoverSubFolder = YouTubeUrlValidator.targetFolderFor(row.normalizedUrl)
-                    val recoverPrefix = if (recoverSubFolder != null) "youtube" else "instaflow"
+                    val isImageJob = Hasyim56LocalMediaEngine.isInstaloaderFormatId(row.formatId) ||
+                        row.container.lowercase() in setOf("jpg", "jpeg", "png", "webp")
+                    val recoverSubFolder = TikTokUrlValidator.targetFolderFor(row.normalizedUrl)
+                        ?: if (isImageJob) Hasyim56InstaloaderBridge.DEFAULT_SUBFOLDER else null
+                    val recoverPrefix = when {
+                        TikTokUrlValidator.isTikTokUrl(row.normalizedUrl) -> "tiktok"
+                        YouTubeUrlValidator.isYouTubeUrl(row.normalizedUrl) -> "youtube"
+                        else -> "instaflow"
+                    }
                     val scheduleErr = scheduleWorker(
                         jobId = row.id,
                         fileName = row.fileName ?: "${recoverPrefix}_${row.postId}.${row.container}",
@@ -694,7 +749,7 @@ class MediaRepositoryImpl private constructor(
             .setRequiredNetworkType(networkType)
             .build()
 
-        val resolvedSubFolder = subFolder ?: YouTubeUrlValidator.targetFolderFor(url)
+        val resolvedSubFolder = subFolder ?: TikTokUrlValidator.targetFolderFor(url)
         val request = OneTimeWorkRequestBuilder<MediaDownloadWorker>()
             .setConstraints(constraints)
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -785,8 +840,8 @@ class MediaRepositoryImpl private constructor(
         },
         embedUrl = embedUrl,
         availableMaxAudioKbps = availableMaxAudioKbps,
-        platform = YouTubeUrlValidator.detectPlatform(normalizedUrl),
-        targetFolder = YouTubeUrlValidator.targetFolderFor(normalizedUrl)
+        platform = TikTokUrlValidator.detectPlatform(normalizedUrl),
+        targetFolder = TikTokUrlValidator.targetFolderFor(normalizedUrl)
     )
 
     private fun DownloadHistoryEntity.toDomain(): DownloadRecord {

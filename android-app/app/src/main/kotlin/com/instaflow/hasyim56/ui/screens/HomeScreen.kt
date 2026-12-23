@@ -70,10 +70,10 @@ import com.instaflow.hasyim56.domain.model.DownloadRecord
 import com.instaflow.hasyim56.domain.model.DownloadStatus
 import com.instaflow.hasyim56.domain.model.MediaFormat
 import com.instaflow.hasyim56.domain.model.MediaPlatform
+import com.instaflow.hasyim56.ui.components.InstaFlowBrandHeading
 import com.instaflow.hasyim56.ui.components.PlatformSwitcher
 import com.instaflow.hasyim56.ui.state.HomeUiState
 import com.instaflow.hasyim56.ui.theme.AppThemeTokens
-import com.instaflow.hasyim56.ui.theme.CartoonMascotBadge
 import com.instaflow.hasyim56.ui.theme.TactileActionButton
 import com.instaflow.hasyim56.ui.theme.TactileSurfaceCard
 import java.util.Locale
@@ -140,64 +140,34 @@ fun HomeScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Hero Showcase Card inspired by modern cartoon dark silver template
-            TactileSurfaceCard(
-                cornerRadius = 28.dp,
-                highlighted = true
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            // Official InstaFlow branding heading & expressive glossy orb
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                InstaFlowBrandHeading(subtext = "Native Downloader", isHero = false)
+                TactileSurfaceCard(
+                    cornerRadius = 24.dp,
+                    highlighted = false
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .background(tokens.bgPill, CircleShape)
-                                .border(1.dp, tokens.borderSubtle, CircleShape)
-                                .padding(horizontal = 12.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(tokens.pastelMint, CircleShape)
-                            )
-                            Text(
-                                text = "InstaFlow",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (tokens.isCartoonStyle) tokens.pastelMint else tokens.accentSoft
-                            )
-                        }
-
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "Save your favorite moments.",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = tokens.textPrimary
                         )
-                        val isYouTubeSelected = state.selectedPlatform == MediaPlatform.YOUTUBE
                         Text(
-                            text = if (isYouTubeSelected) {
-                                "Paste a YouTube video, Shorts, or music link to preview formats and download cleanly to Youtube."
-                            } else {
-                                "Paste an Instagram post, reel, or video link to preview formats and download cleanly."
+                            text = when (state.selectedPlatform) {
+                                MediaPlatform.TIKTOK -> "Paste a public TikTok video or short link (vm/vt.tiktok.com) to inspect formats and download cleanly to TikTok."
+                                MediaPlatform.YOUTUBE -> "Paste a YouTube video, Shorts, or music link to preview formats and download cleanly to Youtube."
+                                MediaPlatform.INSTAGRAM -> "Paste an Instagram post, reel, or video link to preview formats and download cleanly."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = tokens.textSecondary
                         )
                     }
-                    Spacer(modifier = Modifier.size(10.dp))
-                    CartoonMascotBadge(size = 86.dp, animate = true)
                 }
             }
 
             // URL Input Bento Card
-            val isYouTubeMode = state.selectedPlatform == MediaPlatform.YOUTUBE
             TactileSurfaceCard(cornerRadius = 28.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
@@ -206,7 +176,11 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isYouTubeMode) "YouTube Downloader" else "Instagram Downloader",
+                            text = when (state.selectedPlatform) {
+                                MediaPlatform.TIKTOK -> "TikTok Downloader"
+                                MediaPlatform.YOUTUBE -> "YouTube Downloader"
+                                MediaPlatform.INSTAGRAM -> "Instagram Downloader"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             color = tokens.textPrimary
                         )
@@ -221,10 +195,10 @@ fun HomeScreen(
                                 .clickable {
                                     if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onUrlChanged(
-                                        if (isYouTubeMode) {
-                                            "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-                                        } else {
-                                            "https://www.instagram.com/reel/C8xYzDemo01/"
+                                        when (state.selectedPlatform) {
+                                            MediaPlatform.TIKTOK -> "https://www.tiktok.com/@tiktok/video/7106594312292453675"
+                                            MediaPlatform.YOUTUBE -> "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+                                            MediaPlatform.INSTAGRAM -> "https://www.instagram.com/reel/C8xYzDemo01/"
                                         }
                                     )
                                 }
@@ -238,10 +212,10 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = {
                         Text(
-                            if (isYouTubeMode) {
-                                "https://www.youtube.com/watch?v=..."
-                            } else {
-                                "https://www.instagram.com/reel/..."
+                            when (state.selectedPlatform) {
+                                MediaPlatform.TIKTOK -> "https://www.tiktok.com/@user/video/..."
+                                MediaPlatform.YOUTUBE -> "https://www.youtube.com/watch?v=..."
+                                MediaPlatform.INSTAGRAM -> "https://www.instagram.com/reel/..."
                             },
                             color = tokens.textTertiary
                         )
@@ -424,10 +398,10 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val badgePrefix = if (meta.platform == MediaPlatform.YOUTUBE) {
-                                        "YOUTUBE · "
-                                    } else {
-                                        ""
+                                    val badgePrefix = when (meta.platform) {
+                                        MediaPlatform.TIKTOK -> "TIKTOK · "
+                                        MediaPlatform.YOUTUBE -> "YOUTUBE · "
+                                        MediaPlatform.INSTAGRAM -> ""
                                     }
                                     Text(
                                         text = "$badgePrefix${meta.mediaType.name} · ${formatDurationSec(meta.durationSec)}",
@@ -500,9 +474,60 @@ fun HomeScreen(
                             )
                         }
 
+                        meta.tikTokDetails?.let { tt ->
+                            val statsParts = buildList {
+                                tt.viewCount?.let { add("${it} views") }
+                                tt.likeCount?.let { add("${it} likes") }
+                                tt.commentCount?.let { add("${it} comments") }
+                                tt.repostCount?.let { add("${it} reposts") }
+                                tt.availability?.let { add(it) }
+                            }
+                            if (statsParts.isNotEmpty() || tt.tags.isNotEmpty() || !tt.track.isNullOrBlank()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(tokens.bgElevated, RoundedCornerShape(16.dp))
+                                        .border(1.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (statsParts.isNotEmpty()) {
+                                        Text(
+                                            text = statsParts.joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.textSecondary
+                                        )
+                                    }
+                                    if (!tt.track.isNullOrBlank()) {
+                                        val musicLine = listOfNotNull(tt.track, tt.artist).joinToString(" — ")
+                                        Text(
+                                            text = "Audio: $musicLine",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.textTertiary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (tt.tags.isNotEmpty()) {
+                                        Text(
+                                            text = tt.tags.take(6).joinToString(" ") { "#$it" },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.textTertiary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         if (videoFormats.isNotEmpty()) {
+                            val isImageSelection = videoFormats.all { fmt ->
+                                fmt.container.lowercase() in setOf("jpg", "jpeg", "png", "webp") ||
+                                    fmt.id.lowercase() in setOf("original_image", "carousel_images", "carousel_all")
+                            }
                             Text(
-                                text = "Video Quality",
+                                text = if (isImageSelection) "Image & Carousel" else "Video Quality",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = tokens.textPrimary
@@ -822,10 +847,15 @@ private fun FormatOptionRow(
                     }
                 }
                 val bitrateText = if (format.bitrateKbps > 0) " · ${format.bitrateKbps} kbps" else ""
+                val fpsText = format.fps?.takeIf { it > 0 }?.let { " · ${it.toInt()} fps" } ?: ""
+                val sampleRateText = format.audioSampleRate?.takeIf { it > 0 }?.let { " · ${it / 1000} kHz" } ?: ""
+                val codecExtra = if (format.rawFormatId != null && format.codec.isNotBlank()) " · ${format.codec}" else ""
                 Text(
-                    text = "${format.resolution}$bitrateText",
+                    text = "${format.resolution}$fpsText$bitrateText$sampleRateText$codecExtra",
                     style = MaterialTheme.typography.labelMedium,
-                    color = tokens.textSecondary
+                    color = tokens.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

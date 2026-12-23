@@ -1,0 +1,70 @@
+name: Update Download Counter Badge
+
+on:
+  release:
+    types:
+      - published
+      - edited
+      - deleted
+      - released
+      - prereleased
+      - unpublished
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: instaflow-download-badge
+  cancel-in-progress: false
+
+jobs:
+  update-badge:
+    name: Update Total debug.apk Downloads Badge
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v7.0.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          ref: main
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.11'
+
+      - name: Aggregate cumulative debug.apk downloads & render SVG
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_REPO: ${{ github.repository }}
+          BADGE_OUTPUT: .github/badges/total-downloads.svg
+          TARGET_ASSET: debug.apk
+        run: |
+          python3 tools/update_download_badge.py \
+            --repo "$TARGET_REPO" \
+            --asset "$TARGET_ASSET" \
+            --output "$BADGE_OUTPUT" \
+            --fallback-keep-existing
+
+      - name: Commit & push updated badge SVG
+        env:
+          BADGE_OUTPUT: .github/badges/total-downloads.svg
+        run: |
+          if [ ! -s "$BADGE_OUTPUT" ]; then
+            echo "Error: badge SVG is missing or empty."
+            exit 1
+          fi
+
+          if [ -n "$(git status --porcelain -- "$BADGE_OUTPUT")" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -- "$BADGE_OUTPUT"
+            git commit -m "chore(badge): update total debug.apk downloads badge [skip ci]"
+            git pull --rebase --autostash origin main
+            git push origin HEAD:main
+          else
+            echo "No changes to $BADGE_OUTPUT."
+          fi

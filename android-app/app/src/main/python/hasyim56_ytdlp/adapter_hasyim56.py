@@ -14,10 +14,19 @@ from urllib.parse import parse_qs, urlparse
 
 from .config_hasyim56 import (
     ALLOWED_INSTAGRAM_HOSTS,
+    ALLOWED_TIKTOK_HOSTS,
     ALLOWED_YOUTUBE_HOSTS,
     HASYIM56_PLUGIN_SIGNATURE,
 )
-from .errors_hasyim56 import Hasyim56CancelledError, Hasyim56EngineError
+from .errors_hasyim56 import (
+    Hasyim56CancelledError,
+    Hasyim56EngineError,
+    redact_sensitive_text_hasyim56,
+)
+from .tiktok_hasyim56 import (
+    redact_tiktok_sensitive_text_hasyim56,
+    validate_tiktok_url_hasyim56,
+)
 
 _POST_ID_RE = re.compile(r"^/(p|reel|reels|tv)/([A-Za-z0-9_-]{3,64})/?")
 _YT_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -44,7 +53,7 @@ def is_cancelled_hasyim56(job_id: str) -> bool:
 
 
 def detect_platform_from_url_hasyim56(raw_url: str) -> str:
-    """Detect whether a URL belongs to Instagram or YouTube without raising."""
+    """Detect whether a URL belongs to Instagram, YouTube, or TikTok without raising."""
     candidate = (raw_url or "").strip()
     if not candidate:
         return "instagram"
@@ -54,6 +63,8 @@ def detect_platform_from_url_hasyim56(raw_url: str) -> str:
         return "instagram"
     if host in ALLOWED_YOUTUBE_HOSTS:
         return "youtube"
+    if host in ALLOWED_TIKTOK_HOSTS:
+        return "tiktok"
     return "instagram"
 
 
@@ -183,11 +194,14 @@ def validate_youtube_url_hasyim56(raw_url: str) -> Tuple[str, str, str]:
 
 
 def validate_media_url_hasyim56(raw_url: str) -> Tuple[str, str, str, str]:
-    """Validate public Instagram or YouTube URL and return (platform, normalized_url, post_id, media_type)."""
+    """Validate public Instagram, YouTube, or TikTok URL and return (platform, normalized_url, post_id, media_type)."""
     platform = detect_platform_from_url_hasyim56(raw_url)
     if platform == "youtube":
         normalized_url, video_id, media_type = validate_youtube_url_hasyim56(raw_url)
         return "youtube", normalized_url, video_id, media_type
+    if platform == "tiktok":
+        normalized_url, video_id, media_type = validate_tiktok_url_hasyim56(raw_url)
+        return "tiktok", normalized_url, video_id, media_type
     normalized_url, post_id, media_type = validate_instagram_url_hasyim56(raw_url)
     return "instagram", normalized_url, post_id, media_type
 
@@ -291,19 +305,19 @@ class Hasyim56YdlLogger:
 
     def debug(self, msg: str) -> None:
         if self._on_log and msg and not msg.startswith("[debug] "):
-            self._on_log("DEBUG", msg)
+            self._on_log("DEBUG", redact_tiktok_sensitive_text_hasyim56(msg))
 
     def info(self, msg: str) -> None:
         if self._on_log and msg:
-            self._on_log("INFO", msg)
+            self._on_log("INFO", redact_tiktok_sensitive_text_hasyim56(msg))
 
     def warning(self, msg: str) -> None:
         if self._on_log and msg:
-            self._on_log("WARN", msg)
+            self._on_log("WARN", redact_tiktok_sensitive_text_hasyim56(msg))
 
     def error(self, msg: str) -> None:
         if self._on_log and msg:
-            self._on_log("ERROR", msg)
+            self._on_log("ERROR", redact_tiktok_sensitive_text_hasyim56(msg))
 
 
 def make_progress_hook_hasyim56(

@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.work.WorkManager
 import com.instaflow.hasyim56.BuildConfig
 import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56ChaquopyRuntime
+import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56InstaloaderBridge
 import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56LocalMediaEngine
 import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56StorageManager
 import com.instaflow.hasyim56.core.database.DownloadHistoryDao
@@ -12,6 +13,13 @@ import com.instaflow.hasyim56.core.database.InstaFlowDatabase
 import com.instaflow.hasyim56.core.network.InstaFlowApi
 import com.instaflow.hasyim56.data.repository.MediaRepositoryImpl
 import com.instaflow.hasyim56.domain.repository.MediaRepository
+import com.instaflow.hasyim56.floating.AndroidDownloadManagerGateway
+import com.instaflow.hasyim56.floating.ClipboardLinkHandler
+import com.instaflow.hasyim56.floating.DownloadGateway
+import com.instaflow.hasyim56.floating.DownloadStateManager
+import com.instaflow.hasyim56.floating.MediaDownloadHandler
+import com.instaflow.hasyim56.floating.OverlayPermissionManager
+import com.instaflow.hasyim56.floating.SocialLinkDetector
 import com.instaflow.hasyim56.subtitle.SubtitleJobManager
 import com.instaflow.hasyim56.subtitle.SubtitleManager
 import com.instaflow.hasyim56.subtitle.audio.AudioExtractor
@@ -110,7 +118,8 @@ object NetworkAndStorageModule {
     fun provideHasyim56LocalMediaEngine(@ApplicationContext context: Context): Hasyim56LocalMediaEngine =
         Hasyim56LocalMediaEngine(
             appContext = context,
-            pythonBridge = Hasyim56ChaquopyRuntime
+            pythonBridge = Hasyim56ChaquopyRuntime,
+            instaloaderBridge = Hasyim56InstaloaderBridge
         )
 
     @Provides
@@ -178,6 +187,60 @@ object NetworkAndStorageModule {
         subtitleManager = subtitleManager,
         modelManager = modelManager
     )
+
+    @Provides
+    @Singleton
+    fun provideSocialLinkDetector(): SocialLinkDetector = SocialLinkDetector()
+
+    @Provides
+    @Singleton
+    fun provideOverlayPermissionManager(
+        @ApplicationContext context: Context
+    ): OverlayPermissionManager = OverlayPermissionManager(context)
+
+    @Provides
+    @Singleton
+    fun provideClipboardLinkHandler(
+        @ApplicationContext context: Context,
+        detector: SocialLinkDetector
+    ): ClipboardLinkHandler = ClipboardLinkHandler(context, detector)
+
+    @Provides
+    @Singleton
+    fun provideDownloadStateManager(): DownloadStateManager = DownloadStateManager()
+
+    @Provides
+    @Singleton
+    fun provideDownloadGateway(
+        @ApplicationContext context: Context
+    ): DownloadGateway = AndroidDownloadManagerGateway(context)
+
+    @Provides
+    @Singleton
+    fun provideMediaDownloadHandler(
+        stateManager: DownloadStateManager,
+        gateway: DownloadGateway
+    ): MediaDownloadHandler = MediaDownloadHandler(
+        stateManager = stateManager,
+        gateway = gateway
+    )
+
+    @Provides
+    @Singleton
+    fun provideFloatingPopupMediaController(
+        repository: MediaRepository,
+        preferencesStore: com.instaflow.hasyim56.core.datastore.UserPreferencesStore,
+        stateManager: DownloadStateManager,
+        downloadHandler: MediaDownloadHandler,
+        detector: SocialLinkDetector
+    ): com.instaflow.hasyim56.floating.FloatingPopupMediaController =
+        com.instaflow.hasyim56.floating.FloatingPopupMediaController(
+            repository = repository,
+            preferencesStore = preferencesStore,
+            stateManager = stateManager,
+            directDownloadHandler = downloadHandler,
+            linkDetector = detector
+        )
 }
 
 @Module

@@ -4,8 +4,10 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -71,6 +73,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
@@ -83,6 +87,12 @@ import com.instaflow.hasyim56.core.security.BiometricAuthManager
 import com.instaflow.hasyim56.core.security.BiometricCapability
 import com.instaflow.hasyim56.domain.model.AppTheme
 import com.instaflow.hasyim56.domain.model.DownloadStatus
+import com.instaflow.hasyim56.floating.ClipboardLinkHandler
+import com.instaflow.hasyim56.floating.FloatingPopupManager
+import com.instaflow.hasyim56.floating.LinkDetectionResult
+import com.instaflow.hasyim56.floating.LinkSource
+import com.instaflow.hasyim56.floating.OverlayPermissionManager
+import com.instaflow.hasyim56.floating.SocialLinkDetector
 import com.instaflow.hasyim56.ui.navigation.AppDestination
 import com.instaflow.hasyim56.ui.navigation.AppTab
 import com.instaflow.hasyim56.ui.navigation.InstaFlowBottomNavBar
@@ -111,8 +121,21 @@ class MainActivity : FragmentActivity() {
     @Inject
     lateinit var biometricAuthManager: BiometricAuthManager
 
+    @Inject
+    lateinit var overlayPermissionManager: OverlayPermissionManager
+
+    @Inject
+    lateinit var socialLinkDetector: SocialLinkDetector
+
+    @Inject
+    lateinit var clipboardLinkHandler: ClipboardLinkHandler
+
+    @Inject
+    lateinit var floatingPopupManager: FloatingPopupManager
+
     private var pendingExternalTab by mutableStateOf<String?>(null)
     private var pendingExternalRecordId by mutableStateOf<String?>(null)
+    private var pendingSharedUrl by mutableStateOf<String?>(null)
     private var pendingIntentNonce by mutableIntStateOf(0)
 
     override fun onNewIntent(intent: Intent) {
@@ -120,9 +143,11 @@ class MainActivity : FragmentActivity() {
         setIntent(intent)
         val tab = intent.getStringExtra("navigate_tab")
         val recordId = intent.getStringExtra("record_id")
-        if (!tab.isNullOrBlank() || !recordId.isNullOrBlank()) {
-            pendingExternalTab = tab
+        val sharedUrl = intent.getStringExtra(FloatingPopupManager.EXTRA_SHARED_URL)
+        if (!tab.isNullOrBlank() || !recordId.isNullOrBlank() || !sharedUrl.isNullOrBlank()) {
+            pendingExternalTab = tab ?: if (!sharedUrl.isNullOrBlank()) AppTab.HOME.route else null
             pendingExternalRecordId = recordId
+            pendingSharedUrl = sharedUrl
             pendingIntentNonce++
         }
     }
@@ -157,9 +182,11 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) {
             val startTab = intent?.getStringExtra("navigate_tab")
             val startRecordId = intent?.getStringExtra("record_id")
-            if (!startTab.isNullOrBlank() || !startRecordId.isNullOrBlank()) {
-                pendingExternalTab = startTab
+            val startSharedUrl = intent?.getStringExtra(FloatingPopupManager.EXTRA_SHARED_URL)
+            if (!startTab.isNullOrBlank() || !startRecordId.isNullOrBlank() || !startSharedUrl.isNullOrBlank()) {
+                pendingExternalTab = startTab ?: if (!startSharedUrl.isNullOrBlank()) AppTab.HOME.route else null
                 pendingExternalRecordId = startRecordId
+                pendingSharedUrl = startSharedUrl
                 pendingIntentNonce = 1
             }
         }
@@ -262,10 +289,16 @@ class MainActivity : FragmentActivity() {
                             },
                             externalTab = pendingExternalTab,
                             externalRecordId = pendingExternalRecordId,
+                            externalSharedUrl = pendingSharedUrl,
                             externalIntentNonce = pendingIntentNonce,
+                            overlayPermissionManager = overlayPermissionManager,
+                            socialLinkDetector = socialLinkDetector,
+                            clipboardLinkHandler = clipboardLinkHandler,
+                            floatingPopupManager = floatingPopupManager,
                             onExternalIntentConsumed = {
                                 pendingExternalTab = null
                                 pendingExternalRecordId = null
+                                pendingSharedUrl = null
                             }
                         )
                     }
@@ -459,7 +492,12 @@ private fun InstaFlowRoot(
     onPreviewSplash: () -> Unit = {},
     externalTab: String? = null,
     externalRecordId: String? = null,
+    externalSharedUrl: String? = null,
     externalIntentNonce: Int = 0,
+    overlayPermissionManager: OverlayPermissionManager? = null,
+    socialLinkDetector: SocialLinkDetector? = null,
+    clipboardLinkHandler: ClipboardLinkHandler? = null,
+    floatingPopupManager: FloatingPopupManager? = null,
     onExternalIntentConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -488,23 +526,72 @@ private fun InstaFlowRoot(
         isContentScrolled = false
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val checkNotifPermissionState: () -> Boolean = {
+        val osEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val runtimeGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        osEnabled && runtimeGranted
+    }
+
     var hasNotifPermission by remember {
-        mutableStateOf(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-            } else {
-                true
+        mutableStateOf(checkNotifPermissionState())
+    }
+    var hasOverlayPermission by remember {
+        mutableStateOf(overlayPermissionManager?.canDrawOverlays() ?: false)
+    }
+    var notifPermissionRequestedOnce by rememberSaveable { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner, context, prefs.clipboardDetectionEnabled, prefs.onboardingCompleted) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotifPermission = checkNotifPermissionState()
+                hasOverlayPermission = overlayPermissionManager?.canDrawOverlays() ?: false
+                if (prefs.onboardingCompleted && prefs.clipboardDetectionEnabled) {
+                    when (val detected = clipboardLinkHandler?.checkClipboardOnce(skipIfPreviouslyHandled = true)) {
+                        is LinkDetectionResult.Detected -> {
+                            viewModel.applyDetectedSocialUrl(
+                                normalizedUrl = detected.link.normalizedUrl,
+                                statusNote = "${detected.link.platform.label} link detected from clipboard"
+                            )
+                            navigator.selectTab(AppTab.HOME)
+                        }
+                        else -> Unit
+                    }
+                }
             }
-        )
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasNotifPermission = granted
+    ) { _ ->
+        notifPermissionRequestedOnce = true
+        hasNotifPermission = checkNotifPermissionState()
+    }
+
+    val openNotificationSettings: () -> Unit = {
+        val settingsIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        val opened = runCatching { context.startActivity(settingsIntent) }.isSuccess
+        if (!opened) {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                    }
+                )
+            }
+        }
     }
 
     val legacyWritePermissionLauncher = rememberLauncherForActivityResult(
@@ -537,13 +624,26 @@ private fun InstaFlowRoot(
         }
     }
 
-    // Handle cold-launch and notification taps directly without pushing history entries.
+    // Handle cold-launch, notification taps, and shared URLs directly without pushing history entries.
     LaunchedEffect(externalIntentNonce, prefs.onboardingCompleted) {
-        if (prefs.onboardingCompleted && (!externalTab.isNullOrBlank() || !externalRecordId.isNullOrBlank())) {
-            navigator.applyExternalIntent(
-                tabRoute = externalTab ?: AppTab.HISTORY.route,
-                recordId = externalRecordId
-            )
+        if (prefs.onboardingCompleted &&
+            (!externalTab.isNullOrBlank() || !externalRecordId.isNullOrBlank() || !externalSharedUrl.isNullOrBlank())
+        ) {
+            if (!externalSharedUrl.isNullOrBlank()) {
+                val detection = socialLinkDetector?.validateSingleUrl(externalSharedUrl, LinkSource.SHARE_INTENT)
+                if (detection is LinkDetectionResult.Detected) {
+                    viewModel.applyDetectedSocialUrl(
+                        normalizedUrl = detection.link.normalizedUrl,
+                        statusNote = "${detection.link.platform.label} link received from Share"
+                    )
+                    navigator.selectTab(AppTab.HOME)
+                }
+            } else {
+                navigator.applyExternalIntent(
+                    tabRoute = externalTab ?: AppTab.HISTORY.route,
+                    recordId = externalRecordId
+                )
+            }
             onExternalIntentConsumed()
         }
     }
@@ -732,8 +832,28 @@ private fun InstaFlowRoot(
                             onPickStorageFolder = { safFolderLauncher.launch(null) },
                             onResetStorageFolder = { viewModel.setCustomStorageTreeUri(null) },
                             onRequestNotificationPermission = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                val runtimeGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                } else {
+                                    true
+                                }
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !runtimeGranted) {
+                                    val activity = context as? FragmentActivity
+                                    val shouldShowRationale = activity != null &&
+                                        ActivityCompat.shouldShowRequestPermissionRationale(
+                                            activity,
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        )
+                                    if (!notifPermissionRequestedOnce || shouldShowRationale) {
+                                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        openNotificationSettings()
+                                    }
+                                } else {
+                                    openNotificationSettings()
                                 }
                             },
                             modelStatuses = modelStatuses,
@@ -743,6 +863,40 @@ private fun InstaFlowRoot(
                             onCancelWhisperModelDownload = viewModel::cancelWhisperModelDownload,
                             onDeleteWhisperModel = viewModel::deleteWhisperModel,
                             onPreviewSplash = onPreviewSplash,
+                            hasOverlayPermission = hasOverlayPermission,
+                            onFloatingPopupEnabledChanged = viewModel::setFloatingPopupEnabled,
+                            onClipboardDetectionEnabledChanged = viewModel::setClipboardDetectionEnabled,
+                            onRequestOverlayPermission = {
+                                overlayPermissionManager?.openOverlayPermissionSettings()
+                            },
+                            onLaunchFloatingPopup = {
+                                val launched = floatingPopupManager?.showControlCenter(homeState.urlInput) ?: false
+                                if (!launched) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Allow Display Over Other Apps to launch the Floating Control Center.",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            onCheckClipboardNow = {
+                                when (val detected = clipboardLinkHandler?.checkClipboardOnce(skipIfPreviouslyHandled = false)) {
+                                    is LinkDetectionResult.Detected -> {
+                                        viewModel.applyDetectedSocialUrl(
+                                            normalizedUrl = detected.link.normalizedUrl,
+                                            statusNote = "${detected.link.platform.label} link detected from clipboard"
+                                        )
+                                        navigator.selectTab(AppTab.HOME)
+                                    }
+                                    is LinkDetectionResult.Invalid -> {
+                                        android.widget.Toast.makeText(context, detected.reason, android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                    is LinkDetectionResult.Empty -> {
+                                        android.widget.Toast.makeText(context, "Clipboard is empty.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                    else -> Unit
+                                }
+                            },
                             showInlineTitle = false,
                             scrollToTopTrigger = if (navState.currentTab == AppTab.SETTINGS) navState.tabReselectNonce else 0,
                             onScrolledChange = { isContentScrolled = it }

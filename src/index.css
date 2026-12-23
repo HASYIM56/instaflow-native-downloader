@@ -74,6 +74,36 @@
   src: url('/fonts/jetbrains-mono-500.ttf') format('truetype');
 }
 
+@font-face {
+  font-family: 'Pixelify Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/pixelify-sans-600.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Pixelify Sans';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/pixelify-sans-700.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/inter-400.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/inter-500.ttf') format('truetype');
+}
+
 :root,
 html[data-surface="pitch"] {
   --bg-obsidian: #080808;
@@ -223,6 +253,241 @@ body {
 .font-mono-tabular {
   font-family: 'JetBrains Mono', monospace;
   font-variant-numeric: tabular-nums;
+}
+
+.font-pixel {
+  font-family: 'Pixelify Sans', monospace;
+}
+
+.font-brand-sub {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+/* InstaFlow Branding Tokens (dark surfaces match instaflow_branding_heading reference) */
+:root,
+html[data-surface="pitch"],
+html[data-surface="charcoal"],
+html[data-surface="dark_silver"] {
+  --brand-white-top: #ffffff;
+  --brand-silver-mid: #eef1f6;
+  --brand-silver-bottom: #d4d8e0;
+  --brand-insta-stroke: rgba(255, 255, 255, 0.22);
+  --brand-glow-white: rgba(255, 255, 255, 0.12);
+  --brand-cyan-light: #7dd3fc;
+  --brand-cyan-deep: #38bdf8;
+  --brand-glow-cyan: rgba(125, 211, 252, 0.14);
+  --brand-sub-muted: #9ca3af;
+  --brand-ambient-core: rgba(125, 211, 252, 0.09);
+  --brand-ambient-mid: rgba(56, 189, 248, 0.03);
+  --brand-orb-border: rgba(255, 255, 255, 0.1);
+  --brand-orb-outer-shadow: 0 26px 52px rgba(0, 0, 0, 0.68), 0 0 38px rgba(125, 211, 252, 0.09);
+}
+
+html[data-surface="light"] {
+  --brand-white-top: #09090b;
+  --brand-silver-mid: #1f232b;
+  --brand-silver-bottom: #3f4552;
+  --brand-insta-stroke: rgba(9, 9, 11, 0.08);
+  --brand-glow-white: rgba(9, 9, 11, 0.06);
+  --brand-cyan-light: #0284c7;
+  --brand-cyan-deep: #0369a1;
+  --brand-glow-cyan: rgba(2, 132, 199, 0.16);
+  --brand-sub-muted: #5a5a66;
+  --brand-ambient-core: rgba(56, 189, 248, 0.14);
+  --brand-ambient-mid: rgba(125, 211, 252, 0.05);
+  --brand-orb-border: rgba(9, 9, 11, 0.16);
+  --brand-orb-outer-shadow: 0 18px 36px rgba(9, 9, 11, 0.22), 0 0 28px rgba(56, 189, 248, 0.16);
+}
+
+/* Wordmark Typography */
+.brand-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  line-height: 1;
+}
+
+.brand-wordmark-insta {
+  font-family: 'Fredoka', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  background: linear-gradient(
+    180deg,
+    var(--brand-white-top) 0%,
+    var(--brand-silver-mid) 58%,
+    var(--brand-silver-bottom) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 0.4px var(--brand-insta-stroke);
+  filter: drop-shadow(0 0 14px var(--brand-glow-white));
+  padding-right: 0.02em;
+}
+
+.brand-wordmark-flow {
+  font-family: 'Pixelify Sans', monospace;
+  font-weight: 700;
+  font-size: 1.03em;
+  letter-spacing: -0.01em;
+  margin-left: 0.04em;
+  background: linear-gradient(180deg, var(--brand-cyan-light) 0%, var(--brand-cyan-deep) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 22px var(--brand-glow-cyan));
+}
+
+.brand-subtext {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.35em;
+  text-transform: uppercase;
+  color: var(--brand-sub-muted);
+}
+
+.brand-ambient-glow {
+  background: radial-gradient(
+    ellipse at center,
+    var(--brand-ambient-core) 0%,
+    var(--brand-ambient-mid) 44%,
+    transparent 72%
+  );
+  filter: blur(56px);
+  animation: brandGlowPulse 9s ease-in-out infinite alternate;
+}
+
+/* Expressive Glossy Orb Character (isolated animation wrappers) */
+.brand-orb-float {
+  position: relative;
+  flex-shrink: 0;
+  animation: brandOrbFloat 6s ease-in-out infinite;
+}
+
+.brand-orb-sphere {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 28% 22%, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.03) 26%, transparent 52%),
+    radial-gradient(circle at 74% 82%, rgba(125, 211, 252, 0.22) 0%, rgba(56, 189, 248, 0.04) 44%, transparent 62%),
+    radial-gradient(circle at 50% 42%, #242830 0%, #14161b 60%, #090a0d 100%);
+  border: 1px solid var(--brand-orb-border);
+  box-shadow:
+    inset 0 2px 14px rgba(255, 255, 255, 0.14),
+    inset -2px -14px 28px rgba(0, 0, 0, 0.78),
+    inset 1px -3px 14px rgba(125, 211, 252, 0.16),
+    var(--brand-orb-outer-shadow);
+}
+
+.brand-orb-sphere::before {
+  content: '';
+  position: absolute;
+  top: 11%;
+  left: 19%;
+  width: 44%;
+  height: 21%;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.25) 0%, transparent 100%);
+  transform: rotate(-22deg);
+  filter: blur(4px);
+  pointer-events: none;
+}
+
+.brand-orb-eyes-track {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: brandEyeGaze 9.6s cubic-bezier(0.42, 0, 0.2, 1) infinite;
+}
+
+.brand-orb-eye {
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, #e0f2fe 78%, #7dd3fc 100%);
+  box-shadow:
+    0 0 14px rgba(125, 211, 252, 0.45),
+    0 0 4px rgba(255, 255, 255, 0.85);
+  transform-origin: center center;
+  animation: brandEyeBlink 7.4s ease-in-out infinite;
+}
+
+.brand-orb-eyes-track--sm {
+  animation-name: brandEyeGazeSm;
+}
+
+@keyframes brandGlowPulse {
+  0% {
+    opacity: 0.65;
+    transform: translate(-50%, -50%) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+}
+
+@keyframes brandOrbFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes brandEyeGaze {
+  0%, 14% {
+    transform: translate(0, 0);
+  }
+  22%, 34% {
+    transform: translate(-8px, 1.5px);
+  }
+  42%, 54% {
+    transform: translate(6.5px, -5px);
+  }
+  62%, 74% {
+    transform: translate(0, 0);
+  }
+  82%, 92% {
+    transform: translate(8px, 2px);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes brandEyeGazeSm {
+  0%, 14% {
+    transform: translate(0, 0);
+  }
+  22%, 34% {
+    transform: translate(-3px, 0.5px);
+  }
+  42%, 54% {
+    transform: translate(2.5px, -2px);
+  }
+  62%, 74% {
+    transform: translate(0, 0);
+  }
+  82%, 92% {
+    transform: translate(3px, 1px);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes brandEyeBlink {
+  0%, 26%, 30%, 64%, 67.5%, 70%, 73.5%, 100% {
+    transform: scaleY(1);
+  }
+  28%, 65.75%, 71.75% {
+    transform: scaleY(0.08);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

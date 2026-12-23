@@ -160,6 +160,10 @@ fun DetailScreen(
                         "mp3" -> "audio/mpeg"
                         "opus" -> "audio/opus"
                         "webm" -> "video/webm"
+                        "mov" -> "video/quicktime"
+                        "jpg", "jpeg" -> "image/jpeg"
+                        "png" -> "image/png"
+                        "webp" -> "image/webp"
                         else -> "video/mp4"
                     }
                     Row(
@@ -253,14 +257,12 @@ fun DetailScreen(
                 HorizontalDivider(color = tokens.borderSubtle)
                 DetailRow("Status", "${record.lifecycleStage} (${record.progress}%)")
                 HorizontalDivider(color = tokens.borderSubtle)
-                val baseSubdir = if (
+                val baseSubdir = when {
                     record.container.equals("m4a", ignoreCase = true) ||
-                    record.container.equals("mp3", ignoreCase = true) ||
-                    record.container.equals("opus", ignoreCase = true)
-                ) {
-                    "Music/InstaFlow"
-                } else {
-                    "Movies/InstaFlow"
+                        record.container.equals("mp3", ignoreCase = true) ||
+                        record.container.equals("opus", ignoreCase = true) -> "Music/InstaFlow"
+                    record.container.lowercase() in setOf("jpg", "jpeg", "png", "webp") -> "Pictures/InstaFlow"
+                    else -> "Movies/InstaFlow"
                 }
                 val folderSubdir = if (!record.subFolder.isNullOrBlank()) {
                     "$baseSubdir/${record.subFolder}"

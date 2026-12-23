@@ -3,6 +3,7 @@
 [![Latest Debug APK Release](.github/badges/release-debug-apk.svg)](https://github.com/HASYIM56/h56-instagram-downloader/releases/latest/download/debug.apk)
 [![Download debug.apk](https://img.shields.io/badge/Download-debug.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10)](https://github.com/HASYIM56/h56-instagram-downloader/releases/latest/download/debug.apk)
 [![Latest Release](https://img.shields.io/badge/GitHub-Latest%20Release-141418?style=flat-square&logo=github&logoColor=e6e8ed)](https://github.com/HASYIM56/h56-instagram-downloader/releases/latest)
+[![Total App Downloads](https://raw.githubusercontent.com/HASYIM56/h56-instagram-downloader/main/.github/badges/total-downloads.svg)](https://github.com/HASYIM56/h56-instagram-downloader/releases)
 
 
 <!-- ================= PLATFORM ================= -->
@@ -31,6 +32,7 @@
   <img src="https://img.shields.io/badge/yt--dlp-Media_Engine-222222?style=for-the-badge&logo=youtube&logoColor=FF0000" />
   <img src="https://img.shields.io/badge/YouTube-Integration-FF0033?style=for-the-badge&logo=youtube&logoColor=white" />
   <img src="https://img.shields.io/badge/Instagram-Integration-E1306C?style=for-the-badge&logo=instagram&logoColor=white" />
+  <img src="https://img.shields.io/badge/Instaloader-Integration-E1306C?style=for-the-badge&logo=instagram&logoColor=white" />
 </p>
 
 <!-- ================= DOWNLOAD FEATURES ================= -->

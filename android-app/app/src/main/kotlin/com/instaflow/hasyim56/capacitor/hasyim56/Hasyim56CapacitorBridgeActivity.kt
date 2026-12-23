@@ -11,6 +11,7 @@ class Hasyim56CapacitorBridgeActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(Hasyim56YtDlpPlugin::class.java)
         registerPlugin(Hasyim56SubtitlePlugin::class.java)
+        registerPlugin(Hasyim56InstaloaderPlugin::class.java)
         super.onCreate(savedInstanceState)
     }
 }

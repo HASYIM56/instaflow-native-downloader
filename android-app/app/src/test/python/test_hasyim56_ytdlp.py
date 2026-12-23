@@ -1454,6 +1454,510 @@ class TestHasyim56YtDlpPython(unittest.TestCase):
         leftovers = [f for f in os.listdir(self.tmp.name) if "job_cancel_backoff" in f]
         self.assertEqual(leftovers, [])
 
+    def test_no_video_in_post_classified_for_instaloader_fallback(self):
+        for msg in [
+            "ERROR: [Instagram] AbCdEf12: There is no video in this post",
+            "No video in this post",
+            "This post does not contain any video",
+        ]:
+            err = classify_ytdlp_exception_hasyim56(RuntimeError(msg))
+            self.assertEqual(err.code, "NO_VIDEO_MEDIA", f"Failed for: {msg}")
+            self.assertFalse(err.retryable, f"Expected retryable=False for: {msg}")
+
+    def test_granular_error_classification_redaction_and_jittered_backoff(self):
+        from hasyim56_ytdlp.adapter_hasyim56 import Hasyim56YdlLogger
+        from hasyim56_ytdlp.config_hasyim56 import compute_retry_backoff_sec_hasyim56
+        from hasyim56_ytdlp.errors_hasyim56 import redact_sensitive_text_hasyim56
+
+        conn_to = classify_ytdlp_exception_hasyim56(
+            RuntimeError("HTTPSConnection(host='www.instagram.com', port=443): Connection to www.instagram.com timed out.")
+        )
+        self.assertEqual(conn_to.code, "TIMEOUT")
+        self.assertEqual(conn_to.error_category, "CONNECTION_TIMEOUT")
+        self.assertTrue(conn_to.retryable)
+
+        webpage_err = classify_ytdlp_exception_hasyim56(RuntimeError("Unable to download webpage: Connection reset"))
+        self.assertEqual(webpage_err.code, "NETWORK_ERROR")
+        self.assertEqual(webpage_err.error_category, "CONNECTION_RESET")
+        self.assertTrue(webpage_err.retryable)
+
+        dns_err = classify_ytdlp_exception_hasyim56(RuntimeError("Unable to download webpage: Temporary failure in name resolution"))
+        self.assertEqual(dns_err.code, "NETWORK_ERROR")
+        self.assertEqual(dns_err.error_category, "DNS_FAILURE")
+        self.assertTrue(dns_err.retryable)
+
+        ssl_err = classify_ytdlp_exception_hasyim56(RuntimeError("Unable to download webpage: SSL certificate verify failed"))
+        self.assertEqual(ssl_err.code, "NETWORK_ERROR")
+        self.assertEqual(ssl_err.error_category, "SSL_ERROR")
+        self.assertFalse(ssl_err.retryable)
+
+        srv_err = classify_ytdlp_exception_hasyim56(RuntimeError("Unable to download webpage: HTTP Error 502: Bad Gateway"))
+        self.assertEqual(srv_err.code, "NETWORK_ERROR")
+        self.assertEqual(srv_err.error_category, "SERVER_ERROR")
+        self.assertEqual(srv_err.http_status, 502)
+        self.assertTrue(srv_err.retryable)
+
+        ext_err = classify_ytdlp_exception_hasyim56(RuntimeError("Unable to extract video data from extractor"))
+        self.assertEqual(ext_err.code, "EXTRACTION_FAILED")
+        self.assertEqual(ext_err.error_category, "EXTRACTOR_INCOMPATIBLE")
+
+        logs = []
+        logger = Hasyim56YdlLogger(lambda lvl, msg: logs.append((lvl, msg)))
+        logger.warning("Cookie: sessionid=supersecret; Authorization: Bearer tok123 password=pw999")
+        self.assertEqual(len(logs), 1)
+        self.assertNotIn("supersecret", logs[0][1])
+        self.assertNotIn("tok123", logs[0][1])
+        self.assertNotIn("pw999", logs[0][1])
+        self.assertIn("[REDACTED]", redact_sensitive_text_hasyim56("sessionid=abc123"))
+
+        self.assertEqual(compute_retry_backoff_sec_hasyim56(1, jitter=False), 1.5)
+        jittered = compute_retry_backoff_sec_hasyim56(1, jitter=True, retry_after_sec=4.0)
+        self.assertGreaterEqual(jittered, 3.0)
+        self.assertLessEqual(jittered, 5.0)
+
+    def test_inspect_ipv4_connect_timeout_falls_back_to_dual_stack_and_supports_cancel(self):
+        seen_source_addresses = []
+        fake_mod = types.ModuleType("yt_dlp")
+        fake_version = types.ModuleType("yt_dlp.version")
+        fake_version.__version__ = "2026.12.01-test"
+
+        class FallbackYoutubeDL:
+            def __init__(self, opts):
+                self.opts = opts
+                seen_source_addresses.append(opts.get("source_address"))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def extract_info(self, url, download=False):
+                if self.opts.get("source_address") == "0.0.0.0":
+                    raise RuntimeError(
+                        "HTTPSConnection(host='www.instagram.com', port=443): Connection to www.instagram.com timed out."
+                    )
+                return {
+                    "id": "Fallback01",
+                    "title": "Recovered over dual-stack",
+                    "uploader": "creator",
+                    "duration": 10,
+                    "formats": [
+                        {
+                            "format_id": "18",
+                            "ext": "mp4",
+                            "width": 720,
+                            "height": 1280,
+                            "vcodec": "avc1",
+                            "acodec": "mp4a",
+                            "filesize": 102400,
+                        }
+                    ],
+                }
+
+        fake_mod.YoutubeDL = FallbackYoutubeDL
+        sys.modules["yt_dlp"] = fake_mod
+        sys.modules["yt_dlp.version"] = fake_version
+
+        res = json.loads(
+            inspect_media_hasyim56(
+                "https://www.instagram.com/reel/Fallback01/",
+                self.tmp.name,
+                job_id="yt_inspect_fb",
+                timeout_sec=20.0,
+            )
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(seen_source_addresses, ["0.0.0.0", None])
+        self.assertIn("elapsedMs", res)
+
+        # Pre-cancelled inspect aborts cleanly before calling YoutubeDL
+        seen_source_addresses.clear()
+        cancel_job_hasyim56("yt_inspect_cancel")
+        cancelled = json.loads(
+            inspect_media_hasyim56(
+                "https://www.instagram.com/reel/Cancel01/",
+                self.tmp.name,
+                job_id="yt_inspect_cancel",
+            )
+        )
+        self.assertFalse(cancelled["ok"])
+        self.assertEqual(cancelled["errorCode"], "CANCELLED")
+        self.assertEqual(seen_source_addresses, [])
+
+    def test_error_classification_regression_aborted_404_and_cookies_wording(self):
+        conn_aborted = classify_ytdlp_exception_hasyim56(
+            RuntimeError("Connection aborted: Remote end closed connection without response")
+        )
+        self.assertEqual(conn_aborted.code, "NETWORK_ERROR")
+        self.assertEqual(conn_aborted.error_category, "CONNECTION_RESET")
+        self.assertTrue(conn_aborted.retryable)
+
+        webpage_404 = classify_ytdlp_exception_hasyim56(
+            RuntimeError("ERROR: Unable to download webpage: HTTP Error 404: Not Found")
+        )
+        self.assertEqual(webpage_404.code, "MEDIA_UNAVAILABLE")
+        self.assertEqual(webpage_404.http_status, 404)
+        self.assertFalse(webpage_404.retryable)
+
+        cookies_note = classify_ytdlp_exception_hasyim56(
+            RuntimeError("Browser cookies disabled in client preferences")
+        )
+        self.assertNotEqual(cookies_note.code, "ACCESS_DENIED")
+
+        for auth_msg in (
+            "Sign in to confirm your age",
+            "Use --cookies for authentication",
+            "Cookies are required to view this media",
+            "HTTP Error 401: Unauthorized",
+            "HTTP Error 403: Forbidden",
+        ):
+            err = classify_ytdlp_exception_hasyim56(RuntimeError(auth_msg))
+            self.assertEqual(err.code, "ACCESS_DENIED", msg=auth_msg)
+
+    def test_inspect_payload_includes_network_diagnostics_on_success_and_error(self):
+        fake_mod = types.ModuleType("yt_dlp")
+        fake_version = types.ModuleType("yt_dlp.version")
+        fake_version.__version__ = "2026.12.01-test"
+
+        class AlwaysTimeoutYoutubeDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def extract_info(self, url, download=False):
+                raise RuntimeError(
+                    "HTTPSConnection(host='www.instagram.com', port=443): Connection to www.instagram.com timed out."
+                )
+
+        fake_mod.YoutubeDL = AlwaysTimeoutYoutubeDL
+        sys.modules["yt_dlp"] = fake_mod
+        sys.modules["yt_dlp.version"] = fake_version
+
+        err_res = json.loads(
+            inspect_media_hasyim56(
+                "https://www.instagram.com/reel/ErrDiag01/",
+                self.tmp.name,
+                job_id="yt_inspect_err_diag",
+                timeout_sec=10.0,
+            )
+        )
+        self.assertFalse(err_res["ok"])
+        self.assertIn("elapsedMs", err_res)
+        self.assertIn("forceIpv4", err_res)
+        self.assertIsInstance(err_res.get("networkAttempts"), list)
+        self.assertGreaterEqual(len(err_res["networkAttempts"]), 1)
+        self.assertFalse(err_res["networkAttempts"][0]["ok"])
+
+        class OkYoutubeDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def extract_info(self, url, download=False):
+                return {
+                    "id": "OkDiag01",
+                    "title": "OK",
+                    "uploader": "creator",
+                    "duration": 5,
+                    "formats": [
+                        {
+                            "format_id": "18",
+                            "ext": "mp4",
+                            "width": 720,
+                            "height": 1280,
+                            "vcodec": "avc1",
+                            "acodec": "mp4a",
+                            "filesize": 12345,
+                        }
+                    ],
+                }
+
+        fake_mod.YoutubeDL = OkYoutubeDL
+        ok_res = json.loads(
+            inspect_media_hasyim56(
+                "https://www.instagram.com/reel/OkDiag01/",
+                self.tmp.name,
+                job_id="yt_inspect_ok_diag",
+                timeout_sec=10.0,
+            )
+        )
+        self.assertTrue(ok_res["ok"])
+        self.assertIn("elapsedMs", ok_res)
+        self.assertIn("forceIpv4", ok_res)
+        self.assertIsInstance(ok_res.get("networkAttempts"), list)
+        self.assertTrue(ok_res["networkAttempts"][-1]["ok"])
+
+    def test_start_download_ipv4_connect_timeout_falls_back_to_dual_stack(self):
+        seen_source_addresses = []
+        fake_mod = types.ModuleType("yt_dlp")
+        fake_version = types.ModuleType("yt_dlp.version")
+        fake_version.__version__ = "2026.12.01-test"
+
+        class DownloadFallbackYoutubeDL:
+            def __init__(self, opts):
+                self.opts = opts
+                seen_source_addresses.append(opts.get("source_address"))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def prepare_filename(self, info):
+                return self.opts.get("outtmpl", "")
+
+            def extract_info(self, url, download=False):
+                if self.opts.get("source_address") == "0.0.0.0":
+                    raise RuntimeError(
+                        "HTTPSConnection(host='www.instagram.com', port=443): Connection to www.instagram.com timed out."
+                    )
+                outtmpl = self.opts.get("outtmpl")
+                if download and outtmpl:
+                    with open(outtmpl, "wb") as fh:
+                        fh.write(b"\x00\x00\x00\x18ftypmp42" + b"0" * 64)
+                return {"id": "DlFallback01", "ext": "mp4", "title": "Recovered"}
+
+        fake_mod.YoutubeDL = DownloadFallbackYoutubeDL
+        sys.modules["yt_dlp"] = fake_mod
+        sys.modules["yt_dlp.version"] = fake_version
+
+        dl_res = json.loads(
+            start_download_hasyim56(
+                job_id="job_dl_v6_fb",
+                url="https://www.instagram.com/reel/DlFallback01/",
+                work_dir=self.tmp.name,
+            )
+        )
+        self.assertTrue(dl_res["ok"])
+        self.assertEqual(seen_source_addresses[0], "0.0.0.0")
+        self.assertIn(None, seen_source_addresses)
+        self.assertTrue(os.path.isfile(dl_res["filePath"]))
+
+    def test_prefer_ipv4_false_and_bounded_primary_socket_timeout(self):
+        seen_opts = []
+        fake_mod = types.ModuleType("yt_dlp")
+        fake_version = types.ModuleType("yt_dlp.version")
+        fake_version.__version__ = "2026.12.01-test"
+
+        class InspectOptsYoutubeDL:
+            def __init__(self, opts):
+                seen_opts.append(dict(opts))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def extract_info(self, url, download=False):
+                if len(seen_opts) == 1:
+                    raise RuntimeError("Connection to www.youtube.com timed out.")
+                return {
+                    "id": "ShortV6_012",
+                    "title": "Short OK",
+                    "uploader": "creator",
+                    "duration": 15,
+                    "formats": [
+                        {
+                            "format_id": "18",
+                            "ext": "mp4",
+                            "width": 360,
+                            "height": 640,
+                            "vcodec": "avc1",
+                            "acodec": "mp4a",
+                            "filesize": 12345,
+                        }
+                    ],
+                }
+
+        fake_mod.YoutubeDL = InspectOptsYoutubeDL
+        sys.modules["yt_dlp"] = fake_mod
+        sys.modules["yt_dlp.version"] = fake_version
+
+        # When prefer_ipv4=False (e.g., IPv6-only Android LinkProperties), try dual-stack first
+        res = json.loads(
+            inspect_media_hasyim56(
+                "https://www.youtube.com/shorts/ShortV6_012",
+                self.tmp.name,
+                job_id="yt_ipv6_first",
+                timeout_sec=35.0,
+                prefer_ipv4=False,
+            )
+        )
+        self.assertTrue(res["ok"], msg=res)
+        self.assertIsNone(seen_opts[0].get("source_address"))
+        self.assertEqual(seen_opts[1].get("source_address"), "0.0.0.0")
+        self.assertLessEqual(seen_opts[0]["socket_timeout"], 8)
+
+    def test_error_taxonomy_distinguishes_403_private_auth_and_avoids_false_cancel(self):
+        # Upstream network message containing bare 'cancel' must NOT become user CANCELLED
+        upstream_cancel = classify_ytdlp_exception_hasyim56(
+            RuntimeError("Connection reset: upstream request canceled by peer")
+        )
+        self.assertNotEqual(upstream_cancel.code, "CANCELLED")
+        self.assertEqual(upstream_cancel.code, "NETWORK_ERROR")
+
+        # Android Private DNS errors must NOT be misclassified as private media
+        private_dns = classify_ytdlp_exception_hasyim56(
+            RuntimeError("DNS lookup failed: Private DNS server unreachable")
+        )
+        self.assertEqual(private_dns.code, "NETWORK_ERROR")
+        self.assertEqual(private_dns.error_category, "DNS_FAILURE")
+
+        # Distinct categories for HTTP 403, private content, and HTTP 401 auth
+        err_403 = classify_ytdlp_exception_hasyim56(RuntimeError("HTTP Error 403: Forbidden"))
+        self.assertEqual(err_403.code, "ACCESS_DENIED")
+        self.assertEqual(err_403.error_category, "HTTP_403")
+        self.assertEqual(err_403.http_status, 403)
+        self.assertFalse(err_403.retryable)
+
+        err_priv = classify_ytdlp_exception_hasyim56(RuntimeError("This video is private"))
+        self.assertEqual(err_priv.code, "ACCESS_DENIED")
+        self.assertEqual(err_priv.error_category, "PRIVATE_CONTENT")
+        self.assertFalse(err_priv.retryable)
+
+        err_401 = classify_ytdlp_exception_hasyim56(RuntimeError("HTTP Error 401: Unauthorized"))
+        self.assertEqual(err_401.code, "ACCESS_DENIED")
+        self.assertEqual(err_401.error_category, "AUTH_REQUIRED")
+        self.assertEqual(err_401.http_status, 401)
+        self.assertFalse(err_401.retryable)
+
+    def test_ssl_env_preservation_and_optional_extractor_args(self):
+        from hasyim56_ytdlp.config_hasyim56 import ensure_ssl_cert_env
+
+        custom_ca = os.path.join(self.tmp.name, "custom_ca.pem")
+        with open(custom_ca, "w", encoding="utf-8") as fh:
+            fh.write("DUMMY")
+
+        prev_ssl = os.environ.get("SSL_CERT_FILE")
+        prev_req = os.environ.get("REQUESTS_CA_BUNDLE")
+        try:
+            os.environ["SSL_CERT_FILE"] = custom_ca
+            os.environ["REQUESTS_CA_BUNDLE"] = custom_ca
+            ensure_ssl_cert_env()
+            self.assertEqual(os.environ["SSL_CERT_FILE"], custom_ca)
+            self.assertEqual(os.environ["REQUESTS_CA_BUNDLE"], custom_ca)
+        finally:
+            if prev_ssl is None:
+                os.environ.pop("SSL_CERT_FILE", None)
+            else:
+                os.environ["SSL_CERT_FILE"] = prev_ssl
+            if prev_req is None:
+                os.environ.pop("REQUESTS_CA_BUNDLE", None)
+            else:
+                os.environ["REQUESTS_CA_BUNDLE"] = prev_req
+
+        default_opts = build_ydl_options_hasyim56(
+            config=Hasyim56RuntimeConfig(work_dir=self.tmp.name),
+            extract_only=True,
+            platform="youtube",
+        )
+        self.assertNotIn("extractor_args", default_opts)
+
+        custom_args = {"youtube": {"player_client": ["android", "web"]}}
+        opts_with_args = build_ydl_options_hasyim56(
+            config=Hasyim56RuntimeConfig(work_dir=self.tmp.name),
+            extract_only=True,
+            platform="youtube",
+            extractor_args=custom_args,
+        )
+        self.assertEqual(opts_with_args["extractor_args"], custom_args)
+
+    def test_errno7_dns_failure_classification_fallback_and_structured_attempts(self):
+        exact_err = (
+            "ERROR: [Instagram] DhKyrlFS-Ud: Unable to download webpage: "
+            "HTTPSConnection(host='www.instagram.com', port=443): "
+            "Failed to resolve 'www.instagram.com' ([Errno 7] No address associated with hostname)"
+        )
+        classified = classify_ytdlp_exception_hasyim56(RuntimeError(exact_err))
+        self.assertEqual(classified.code, "NETWORK_ERROR")
+        self.assertEqual(classified.error_category, "DNS_FAILURE")
+        self.assertTrue(classified.retryable)
+        self.assertNotIn("HTTPSConnection(", classified.message)
+        self.assertIn("DNS lookup failed", classified.message)
+
+        refused = classify_ytdlp_exception_hasyim56(ConnectionRefusedError("[Errno 111] Connection refused"))
+        self.assertEqual(refused.code, "NETWORK_ERROR")
+        self.assertEqual(refused.error_category, "CONNECTION_REFUSED")
+        self.assertTrue(refused.retryable)
+
+        empty_resp = classify_ytdlp_exception_hasyim56(RuntimeError("Empty reply from server"))
+        self.assertEqual(empty_resp.code, "NETWORK_ERROR")
+        self.assertEqual(empty_resp.error_category, "EMPTY_RESPONSE")
+        self.assertTrue(empty_resp.retryable)
+
+        seen_source_addresses = []
+        fake_mod = types.ModuleType("yt_dlp")
+        fake_version = types.ModuleType("yt_dlp.version")
+        fake_version.__version__ = "2026.12.22-test"
+
+        class DnsFallbackYoutubeDL:
+            def __init__(self, opts):
+                self.opts = opts
+                seen_source_addresses.append(opts.get("source_address"))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def extract_info(self, url, download=False):
+                if self.opts.get("source_address") == "0.0.0.0":
+                    raise RuntimeError(exact_err)
+                return {
+                    "id": "DhKyrlFS-Ud",
+                    "title": "Recovered over dual-stack DNS",
+                    "uploader": "creator",
+                    "duration": 12,
+                    "formats": [
+                        {
+                            "format_id": "18",
+                            "ext": "mp4",
+                            "width": 720,
+                            "height": 1280,
+                            "vcodec": "avc1",
+                            "acodec": "mp4a",
+                            "filesize": 65536,
+                        }
+                    ],
+                }
+
+        fake_mod.YoutubeDL = DnsFallbackYoutubeDL
+        sys.modules["yt_dlp"] = fake_mod
+        sys.modules["yt_dlp.version"] = fake_version
+
+        res = json.loads(
+            inspect_media_hasyim56(
+                "https://www.instagram.com/reel/DhKyrlFS-Ud/?utm_source=ig_web_copy_link",
+                self.tmp.name,
+                job_id="yt_dns_errno7_fb",
+                timeout_sec=20.0,
+            )
+        )
+        self.assertTrue(res["ok"], msg=res)
+        self.assertEqual(seen_source_addresses, ["0.0.0.0", None])
+        attempts = res["networkAttempts"]
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(attempts[0]["errorCategory"], "DNS_FAILURE")
+        self.assertEqual(attempts[0]["host"], "www.instagram.com")
+        self.assertIn("startedAt", attempts[0])
+        self.assertIn("exceptionType", attempts[0])
+        self.assertNotIn("utm_source", json.dumps(attempts))
+        self.assertTrue(attempts[1]["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

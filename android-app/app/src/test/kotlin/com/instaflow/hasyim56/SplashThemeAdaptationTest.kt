@@ -73,4 +73,15 @@ class SplashThemeAdaptationTest {
             assertEquals(theme, loaded)
         }
     }
+
+    @Test
+    fun `resolveBrandPalette matches cyan branding on dark themes and adapts cleanly on light theme`() {
+        val pitch = com.instaflow.hasyim56.ui.components.resolveBrandPalette(MochiPalettes.PitchBlack)
+        val light = com.instaflow.hasyim56.ui.components.resolveBrandPalette(MochiPalettes.MinimalWhite)
+        assertEquals(Color(0xFF7DD3FC), pitch.flowGradient.first())
+        assertEquals(Color(0xFF38BDF8), pitch.flowGradient.last())
+        assertEquals(Color(0xFFFFFFFF), pitch.instaGradient.first())
+        assertNotEquals(pitch.instaGradient.first(), light.instaGradient.first())
+        assertNotEquals(pitch.flowGradient.first(), light.flowGradient.first())
+    }
 }

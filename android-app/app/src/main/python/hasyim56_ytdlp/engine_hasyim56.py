@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 from .adapter_hasyim56 import (
     Hasyim56YdlLogger,
@@ -27,8 +28,10 @@ from .config_hasyim56 import (
     AUDIO_QUALITY_TIERS_KBPS,
     HASYIM56_ENGINE_ID,
     HASYIM56_ENGINE_RESUME_RETRIES,
+    HASYIM56_INSPECT_MAX_RETRIES,
     HASYIM56_INSPECT_PROBE_DEADLINE_SEC,
     HASYIM56_INSPECT_PROBE_MAX_URLS,
+    HASYIM56_INSPECT_TOTAL_DEADLINE_SEC,
     HASYIM56_PLUGIN_SIGNATURE,
     Hasyim56RuntimeConfig,
     YOUTUBE_FOLDER_NAME,
@@ -46,6 +49,17 @@ from .errors_hasyim56 import (
     Hasyim56CancelledError,
     Hasyim56EngineError,
     classify_ytdlp_exception_hasyim56,
+    redact_sensitive_text_hasyim56,
+)
+from .tiktok_hasyim56 import (
+    TIKTOK_FOLDER_NAME,
+    build_tiktok_final_file_info_hasyim56,
+    build_tiktok_inspection_metadata_hasyim56,
+    classify_tiktok_exception_hasyim56,
+    inspect_tiktok_formats_hasyim56,
+    is_temp_download_file_hasyim56,
+    redact_tiktok_sensitive_text_hasyim56,
+    sanitize_tiktok_filename_hasyim56,
 )
 
 _INITIALIZED = False
@@ -366,16 +380,22 @@ def _normalize_formats(
     ydl: Any = None,
     has_ffmpeg: bool = False,
     native_muxer_available: bool = False,
+    probe_deadline_sec: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
     raw_formats = [f for f in (info.get("formats") or []) if isinstance(f, dict)]
     video_results: List[Dict[str, Any]] = []
     audio_results: List[Dict[str, Any]] = []
     seen_ids = set()
     size_cache: Dict[str, Tuple[int, bool, str]] = {}
+    effective_probe_window = (
+        max(0.0, min(HASYIM56_INSPECT_PROBE_DEADLINE_SEC, float(probe_deadline_sec)))
+        if probe_deadline_sec is not None
+        else HASYIM56_INSPECT_PROBE_DEADLINE_SEC
+    )
     probe_budget: Dict[str, Any] = {
         "used": 0,
-        "max_probes": HASYIM56_INSPECT_PROBE_MAX_URLS,
-        "deadline": time.monotonic() + HASYIM56_INSPECT_PROBE_DEADLINE_SEC,
+        "max_probes": HASYIM56_INSPECT_PROBE_MAX_URLS if effective_probe_window >= 0.5 else 0,
+        "deadline": time.monotonic() + effective_probe_window,
     }
 
     audio_candidates: List[Dict[str, Any]] = []
@@ -673,6 +693,13 @@ def _unwrap_primary_entry(info: Dict[str, Any]) -> Dict[str, Any]:
     return info
 
 
+def _extract_safe_host(url: str) -> str:
+    try:
+        return (urlparse(url).hostname or "").strip().lower()
+    except Exception:
+        return ""
+
+
 def _is_ipv4_unavailable_error(exc: BaseException) -> bool:
     msg = (str(exc) or "").lower()
     return (
@@ -682,6 +709,14 @@ def _is_ipv4_unavailable_error(exc: BaseException) -> bool:
         or "enetunreach" in msg
         or "network is unreachable" in msg
     )
+
+
+def _should_fallback_from_ipv4(exc: BaseException) -> bool:
+    """Fallback to dual-stack/IPv6 when IPv4 is unavailable, DNS fails, or connect stalls."""
+    if _is_ipv4_unavailable_error(exc):
+        return True
+    classified = classify_ytdlp_exception_hasyim56(exc, stage="INSPECTING")
+    return classified.error_category in ("CONNECTION_TIMEOUT", "DNS_FAILURE")
 
 
 def _is_format_not_available_error(exc: BaseException) -> bool:
@@ -780,11 +815,16 @@ def inspect_media_hasyim56(
     work_dir: str = "",
     ffmpeg_location: Optional[str] = None,
     native_muxer_available: bool = False,
+    job_id: str = "",
+    timeout_sec: Optional[float] = None,
+    prefer_ipv4: Optional[bool] = None,
 ) -> str:
     """Extract metadata only (no download, no auth/DRM bypass) via embedded yt-dlp."""
+    started_at = time.monotonic()
     try:
         platform, normalized_url, post_id, media_type = validate_media_url_hasyim56(url)
         is_youtube = platform == "youtube"
+        is_tiktok = platform == "tiktok"
         ensure_ssl_cert_env()
         try:
             import yt_dlp  # type: ignore
@@ -798,46 +838,139 @@ def inspect_media_hasyim56(
 
         resolved_work = os.path.realpath(work_dir) if work_dir else tempfile.gettempdir()
         os.makedirs(resolved_work, exist_ok=True)
+        budget_sec = max(
+            5.0,
+            float(HASYIM56_INSPECT_TOTAL_DEADLINE_SEC if timeout_sec is None else timeout_sec),
+        )
+        deadline = started_at + budget_sec
+        per_socket_timeout = max(4, min(12, int(round(budget_sec * 0.45))))
         cfg = Hasyim56RuntimeConfig(
             work_dir=resolved_work,
             ffmpeg_location=ffmpeg_location,
+            socket_timeout_sec=per_socket_timeout,
         )
         has_ffmpeg = bool(ffmpeg_location and os.path.isfile(ffmpeg_location))
 
         raw_info = None
         used_ydl = None
-        for force_ipv4 in (True, False):
+        attempts_plan: List[bool] = [False, True] if prefer_ipv4 is False else [True, False]
+        last_exc: Optional[BaseException] = None
+        max_transient_retries = HASYIM56_INSPECT_MAX_RETRIES
+        used_force_ipv4: bool = attempts_plan[0]
+        network_attempts: List[Dict[str, Any]] = []
+
+        def _extract_with_opts(opts: Dict[str, Any]) -> Tuple[Dict[str, Any], Any, List[Dict[str, Any]]]:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                extracted = ydl.extract_info(normalized_url, download=False)
+                if not isinstance(extracted, dict):
+                    raise Hasyim56EngineError(
+                        "MEDIA_UNAVAILABLE",
+                        "No extractable media metadata returned.",
+                        retryable=False,
+                        stage="INSPECTING",
+                        error_category="MEDIA_UNAVAILABLE",
+                    )
+                _cache_extracted_info(normalized_url, extracted)
+                unwrapped = _unwrap_primary_entry(extracted)
+                remaining_for_probe = max(0.0, deadline - time.monotonic() - 1.5)
+                if is_tiktok:
+                    _, fmts = inspect_tiktok_formats_hasyim56(
+                        unwrapped,
+                        has_ffmpeg=has_ffmpeg,
+                        native_muxer_available=bool(native_muxer_available),
+                    )
+                else:
+                    fmts = _normalize_formats(
+                        unwrapped,
+                        media_type,
+                        ydl=ydl,
+                        has_ffmpeg=has_ffmpeg,
+                        native_muxer_available=bool(native_muxer_available),
+                        probe_deadline_sec=remaining_for_probe,
+                    )
+                return extracted, ydl, fmts
+
+        idx = 0
+        transient_retries_used = 0
+        while idx < len(attempts_plan):
+            if is_cancelled_hasyim56(job_id):
+                raise Hasyim56CancelledError("Media inspection cancelled by user.")
+            remaining_sec = deadline - time.monotonic()
+            if remaining_sec <= 0.5:
+                raise Hasyim56EngineError(
+                    "TIMEOUT",
+                    f"Embedded media inspection timed out after {int(round(budget_sec))}s.",
+                    retryable=True,
+                    stage="INSPECTING",
+                    error_category="CONNECTION_TIMEOUT",
+                )
+
+            force_ipv4 = attempts_plan[idx]
+            used_force_ipv4 = force_ipv4
+            attempt_started_at = time.monotonic()
+            attempt_started_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            safe_host = _extract_safe_host(normalized_url)
             opts = build_ydl_options_hasyim56(
                 config=cfg,
                 extract_only=True,
                 force_ipv4=force_ipv4,
                 platform=platform,
             )
+            # Keep yt-dlp's internal retries minimal during inspection so outer deadline + jitter owns retries.
+            # When an alternate address-family attempt remains, reserve time so a stalled primary route cannot
+            # consume the entire inspection deadline before dual-stack/IPv6 fallback runs.
+            base_socket_to = int(opts.get("socket_timeout") or 12)
+            has_fallback_attempt = (idx + 1) < len(attempts_plan)
+            if has_fallback_attempt and remaining_sec > 8.0:
+                bounded_socket_to = min(base_socket_to, 8, max(4, int(remaining_sec * 0.35)))
+            else:
+                bounded_socket_to = min(base_socket_to, int(remaining_sec * 0.85) if remaining_sec > 5.0 else int(remaining_sec))
+            opts["socket_timeout"] = max(4, bounded_socket_to)
+            opts["retries"] = 0
+            opts["extractor_retries"] = 0
+            opts["fragment_retries"] = 0
             opts["logger"] = Hasyim56YdlLogger()
             try:
-                with yt_dlp.YoutubeDL(opts) as ydl:
-                    raw_info = ydl.extract_info(normalized_url, download=False)
-                    used_ydl = ydl
-                    if not isinstance(raw_info, dict):
-                        raise Hasyim56EngineError(
-                            "MEDIA_UNAVAILABLE",
-                            "No extractable media metadata returned.",
-                            retryable=False,
-                            stage="INSPECTING",
-                        )
-                    _cache_extracted_info(normalized_url, raw_info)
-                    info = _unwrap_primary_entry(raw_info)
-                    formats = _normalize_formats(
-                        info,
-                        media_type,
-                        ydl=used_ydl,
-                        has_ffmpeg=has_ffmpeg,
-                        native_muxer_available=bool(native_muxer_available),
-                    )
+                raw_info, used_ydl, formats = _extract_with_opts(opts)
+                network_attempts.append(
+                    {
+                        "startedAt": attempt_started_iso,
+                        "host": safe_host,
+                        "forceIpv4": force_ipv4,
+                        "retryCount": transient_retries_used,
+                        "ok": True,
+                        "elapsedMs": int(round((time.monotonic() - attempt_started_at) * 1000)),
+                    }
+                )
                 break
             except Exception as exc:
-                if force_ipv4 and _is_ipv4_unavailable_error(exc):
-                    continue
+                last_exc = exc
+                attempt_elapsed_ms = int(round((time.monotonic() - attempt_started_at) * 1000))
+                attempt_classified = classify_ytdlp_exception_hasyim56(exc, stage="INSPECTING")
+                network_attempts.append(
+                    {
+                        "startedAt": attempt_started_iso,
+                        "host": safe_host,
+                        "forceIpv4": force_ipv4,
+                        "retryCount": transient_retries_used,
+                        "ok": False,
+                        "exceptionType": exc.__class__.__name__,
+                        "errorCategory": attempt_classified.error_category,
+                        "httpStatus": attempt_classified.http_status,
+                        "elapsedMs": attempt_elapsed_ms,
+                    }
+                )
+                if is_cancelled_hasyim56(job_id):
+                    raise Hasyim56CancelledError("Media inspection cancelled by user.") from exc
+                if force_ipv4 and _should_fallback_from_ipv4(exc):
+                    # Try dual-stack/IPv6 immediately if IPv4 is unavailable or timed out on connect.
+                    if _is_ipv4_unavailable_error(exc):
+                        idx += 1
+                        continue
+                    remaining_after = deadline - time.monotonic()
+                    if remaining_after >= 3.0:
+                        idx += 1
+                        continue
                 if _is_format_not_available_error(exc):
                     probe_opts = dict(opts)
                     probe_opts.pop("format", None)
@@ -863,28 +996,88 @@ def inspect_media_hasyim56(
                                 stage="INSPECTING",
                             ) from exc
                         _cache_extracted_info(normalized_url, raw_info)
+                        remaining_for_probe = max(0.0, deadline - time.monotonic() - 1.5)
                         formats = _normalize_formats(
                             info,
                             media_type,
                             ydl=used_ydl,
                             has_ffmpeg=has_ffmpeg,
                             native_muxer_available=bool(native_muxer_available),
+                            probe_deadline_sec=remaining_for_probe,
                         )
                     break
+
+                classified = classify_ytdlp_exception_hasyim56(exc, stage="INSPECTING")
+                can_retry = (
+                    classified.retryable
+                    and classified.error_category not in ("RATE_LIMITED", "SSL_ERROR", "AUTH_REQUIRED", "MEDIA_UNAVAILABLE", "NO_VIDEO_MEDIA", "FORMAT_UNAVAILABLE")
+                    and transient_retries_used < max_transient_retries
+                )
+                if can_retry:
+                    delay = compute_retry_backoff_sec_hasyim56(
+                        transient_retries_used + 1,
+                        jitter=True,
+                        retry_after_sec=classified.retry_after_sec,
+                        max_delay_sec=2.0,
+                    )
+                    if time.monotonic() + delay < deadline - 4.0:
+                        transient_retries_used += 1
+                        if not _sleep_cancellable(job_id, delay):
+                            raise Hasyim56CancelledError("Media inspection cancelled by user.") from exc
+                        idx += 1 if idx + 1 < len(attempts_plan) else 0
+                        continue
                 raise
 
-        assert isinstance(raw_info, dict)
+        if not isinstance(raw_info, dict):
+            raise last_exc or Hasyim56EngineError(
+                "TIMEOUT",
+                f"Embedded media inspection timed out after {int(round(budget_sec))}s.",
+                retryable=True,
+                stage="INSPECTING",
+                error_category="CONNECTION_TIMEOUT",
+            )
         info = _unwrap_primary_entry(raw_info)
-        default_handle = "youtube_creator" if is_youtube else "instagram_creator"
-        default_name = "YouTube Creator" if is_youtube else "Instagram Creator"
-        author_handle = str(info.get("channel") or info.get("uploader_id") or default_handle)
+        resolved_post_id = str(info.get("id") or post_id) if is_tiktok else post_id
+        default_handle = (
+            "tiktok_creator"
+            if is_tiktok
+            else ("youtube_creator" if is_youtube else "instagram_creator")
+        )
+        default_name = (
+            "TikTok Creator"
+            if is_tiktok
+            else ("YouTube Creator" if is_youtube else "Instagram Creator")
+        )
+        author_handle = str(
+            (info.get("uploader_id") or info.get("uploader") or info.get("channel") or default_handle)
+            if is_tiktok
+            else (info.get("channel") or info.get("uploader_id") or default_handle)
+        )
         if not author_handle.startswith("@"):
             author_handle = "@" + author_handle.lstrip("@")
-        author_name = str(info.get("uploader") or info.get("channel") or default_name)
-        if is_youtube:
+        author_name = str(info.get("uploader") or info.get("creator") or info.get("channel") or default_name)
+        tik_tok_meta: Optional[Dict[str, Any]] = None
+        tik_tok_raw_formats: Optional[List[Dict[str, Any]]] = None
+        if is_tiktok:
+            caption = str(info.get("description") or info.get("title") or f"TikTok video ({resolved_post_id})")
+            embed_url = f"https://www.tiktok.com/embed/v2/{resolved_post_id}"
+            target_folder: Optional[str] = TIKTOK_FOLDER_NAME
+            tik_tok_meta = build_tiktok_inspection_metadata_hasyim56(
+                info=info,
+                raw_info=raw_info,
+                original_url=url,
+                normalized_url=normalized_url,
+                fallback_video_id=resolved_post_id,
+            )
+            tik_tok_raw_formats, _ = inspect_tiktok_formats_hasyim56(
+                info=info,
+                has_ffmpeg=has_ffmpeg,
+                native_muxer_available=bool(native_muxer_available),
+            )
+        elif is_youtube:
             caption = str(info.get("title") or info.get("description") or f"YouTube video ({post_id})")
             embed_url = f"https://www.youtube.com/embed/{post_id}"
-            target_folder: Optional[str] = YOUTUBE_FOLDER_NAME
+            target_folder = YOUTUBE_FOLDER_NAME
         else:
             caption = str(info.get("description") or info.get("title") or f"Instagram {media_type.lower()} ({post_id})")
             canon_segment = "reel" if media_type == "REEL" else ("tv" if media_type == "VIDEO" else "p")
@@ -901,32 +1094,53 @@ def inspect_media_hasyim56(
         else:
             published_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
-        return json.dumps(
-            {
-                "ok": True,
-                "pluginSignature": HASYIM56_PLUGIN_SIGNATURE,
-                "engineId": HASYIM56_ENGINE_ID,
-                "platform": platform.upper(),
-                "targetFolder": target_folder,
-                "postId": post_id,
-                "normalizedUrl": normalized_url,
-                "embedUrl": embed_url,
-                "mediaType": media_type,
-                "authorHandle": author_handle,
-                "authorName": author_name,
-                "caption": caption,
-                "thumbnailUrl": best_thumb,
-                "durationSec": float(info.get("duration") or 0),
-                "publishedAt": published_at,
-                "sourceMode": "embedded_ytdlp_chaquopy",
-                "requiresAuth": False,
-                "availableMaxAudioKbps": max_audio_kbps,
-                "formats": formats,
-            },
-            ensure_ascii=False,
-        )
+        elapsed_ms = int(round((time.monotonic() - started_at) * 1000))
+        response_payload: Dict[str, Any] = {
+            "ok": True,
+            "pluginSignature": HASYIM56_PLUGIN_SIGNATURE,
+            "engineId": HASYIM56_ENGINE_ID,
+            "platform": platform.upper(),
+            "targetFolder": target_folder,
+            "postId": resolved_post_id,
+            "normalizedUrl": normalized_url,
+            "embedUrl": embed_url,
+            "mediaType": media_type,
+            "authorHandle": author_handle,
+            "authorName": author_name,
+            "caption": caption,
+            "thumbnailUrl": best_thumb,
+            "durationSec": float(info.get("duration") or 0),
+            "publishedAt": published_at,
+            "sourceMode": "embedded_ytdlp_chaquopy",
+            "requiresAuth": False,
+            "availableMaxAudioKbps": max_audio_kbps,
+            "elapsedMs": elapsed_ms,
+            "forceIpv4": used_force_ipv4,
+            "networkAttempts": network_attempts,
+            "formats": formats,
+        }
+        if is_tiktok and tik_tok_meta is not None:
+            response_payload["tikTokMetadata"] = tik_tok_meta
+            response_payload["rawFormats"] = tik_tok_raw_formats or []
+            response_payload["qualityOptions"] = formats
+        return json.dumps(response_payload, ensure_ascii=False)
     except BaseException as exc:
-        return classify_ytdlp_exception_hasyim56(exc, stage="INSPECTING").to_json()
+        if "platform" in locals() and platform == "tiktok":
+            classified = classify_tiktok_exception_hasyim56(exc, stage="INSPECTING")
+            classified.message = redact_tiktok_sensitive_text_hasyim56(classified.message)
+        else:
+            classified = classify_ytdlp_exception_hasyim56(exc, stage="INSPECTING")
+            classified.message = redact_sensitive_text_hasyim56(classified.message)
+        err_payload = classified.to_dict()
+        err_payload["elapsedMs"] = int(round((time.monotonic() - started_at) * 1000))
+        if "used_force_ipv4" in locals():
+            err_payload["forceIpv4"] = used_force_ipv4
+        if "network_attempts" in locals() and network_attempts:
+            err_payload["networkAttempts"] = network_attempts
+        return json.dumps(err_payload, ensure_ascii=False)
+    finally:
+        if job_id:
+            clear_cancel_hasyim56(job_id)
 
 
 def start_download_hasyim56(
@@ -966,6 +1180,7 @@ def start_download_hasyim56(
 
         platform, normalized_url, post_id, media_type = validate_media_url_hasyim56(url)
         is_youtube = platform == "youtube"
+        is_tiktok = platform == "tiktok"
         emit(
             {
                 "pluginSignature": HASYIM56_PLUGIN_SIGNATURE,
@@ -990,8 +1205,16 @@ def start_download_hasyim56(
             ) from exc
 
         ext = "m4a" if is_audio_format_id(format_id) else "mp4"
-        file_prefix = "hasyim56_youtube" if is_youtube else "hasyim56_instaflow"
-        target_folder: Optional[str] = YOUTUBE_FOLDER_NAME if is_youtube else None
+        file_prefix = (
+            "hasyim56_tiktok"
+            if is_tiktok
+            else ("hasyim56_youtube" if is_youtube else "hasyim56_instaflow")
+        )
+        target_folder: Optional[str] = (
+            TIKTOK_FOLDER_NAME
+            if is_tiktok
+            else (YOUTUBE_FOLDER_NAME if is_youtube else None)
+        )
         target_name = f"{file_prefix}_{post_id}_{job_id}.{ext}"
         output_path = safe_output_path_hasyim56(work_dir, target_name)
 
@@ -1134,7 +1357,12 @@ def start_download_hasyim56(
                             break
                         if attempt < HASYIM56_ENGINE_RESUME_RETRIES and _is_retryable_download_error(s_exc):
                             last_exc = s_exc
-                            delay_sec = compute_retry_backoff_sec_hasyim56(attempt + 1)
+                            s_classified = classify_ytdlp_exception_hasyim56(s_exc, stage="DOWNLOADING")
+                            delay_sec = compute_retry_backoff_sec_hasyim56(
+                                attempt + 1,
+                                jitter=True,
+                                retry_after_sec=s_classified.retry_after_sec,
+                            )
                             emit(
                                 {
                                     "pluginSignature": HASYIM56_PLUGIN_SIGNATURE,
@@ -1433,7 +1661,7 @@ def start_download_hasyim56(
                         )
                         return json.dumps(separate_pair_result, ensure_ascii=False)
                     except Exception as fast_exc:
-                        if fast_ipv4 and _is_ipv4_unavailable_error(fast_exc) and not is_cancelled_hasyim56(job_id):
+                        if fast_ipv4 and _should_fallback_from_ipv4(fast_exc) and not is_cancelled_hasyim56(job_id):
                             continue
                         raise
 
@@ -1452,7 +1680,9 @@ def start_download_hasyim56(
             emit(data)
 
         download_completed = False
+        successful_force_ipv4 = True
         for force_ipv4 in (True, False):
+            successful_force_ipv4 = force_ipv4
             opts = build_ydl_options_hasyim56(
                 config=cfg,
                 format_id=format_id,
@@ -1547,7 +1777,7 @@ def start_download_hasyim56(
                     if is_cancelled_hasyim56(job_id) or isinstance(exc, Hasyim56CancelledError):
                         _cleanup_prefix_temp_files(main_prefix)
                         raise
-                    if force_ipv4 and _is_ipv4_unavailable_error(exc):
+                    if force_ipv4 and _should_fallback_from_ipv4(exc):
                         ipv4_unavailable = True
                         break
                     if _is_format_not_available_error(exc) or (can_native_mux and _is_ffmpeg_merge_error(exc)):
@@ -1559,7 +1789,12 @@ def start_download_hasyim56(
                     if resume_attempt < HASYIM56_ENGINE_RESUME_RETRIES and _is_retryable_download_error(exc):
                         _invalidate_cached_info(normalized_url)
                         cached_info = None
-                        delay_sec = compute_retry_backoff_sec_hasyim56(resume_attempt + 1)
+                        dl_classified = classify_ytdlp_exception_hasyim56(exc, stage="DOWNLOADING")
+                        delay_sec = compute_retry_backoff_sec_hasyim56(
+                            resume_attempt + 1,
+                            jitter=True,
+                            retry_after_sec=dl_classified.retry_after_sec,
+                        )
                         emit(
                             {
                                 "pluginSignature": HASYIM56_PLUGIN_SIGNATURE,
@@ -1609,7 +1844,7 @@ def start_download_hasyim56(
                     format_id=format_id,
                     output_template=output_path,
                     extract_only=False,
-                    force_ipv4=True,
+                    force_ipv4=successful_force_ipv4,
                     platform=platform,
                 )
                 fallback_mux_opts["logger"] = Hasyim56YdlLogger()
@@ -1623,10 +1858,24 @@ def start_download_hasyim56(
                 return json.dumps(mux_payload, ensure_ascii=False)
 
         actual_ext = os.path.splitext(final_path)[1].lstrip(".").lower() or ext
-        fallback_handle = "@youtube_creator" if is_youtube else "@instagram_creator"
-        raw_handle = str(info.get("channel") or info.get("uploader_id") or fallback_handle)
+        fallback_handle = (
+            "@tiktok_creator"
+            if is_tiktok
+            else ("@youtube_creator" if is_youtube else "@instagram_creator")
+        )
+        raw_handle = str(
+            (info.get("uploader_id") or info.get("uploader") or info.get("channel") or fallback_handle)
+            if is_tiktok
+            else (info.get("channel") or info.get("uploader_id") or fallback_handle)
+        )
         if not raw_handle.startswith("@"):
             raw_handle = "@" + raw_handle.lstrip("@")
+        resolved_post_id = str(info.get("id") or post_id) if is_tiktok else post_id
+        suggested_file_name = (
+            sanitize_tiktok_filename_hasyim56(info.get("title"), resolved_post_id, actual_ext)
+            if is_tiktok
+            else os.path.basename(final_path)
+        )
 
         payload: Dict[str, Any] = {
             "ok": True,
@@ -1635,21 +1884,44 @@ def start_download_hasyim56(
             "platform": platform.upper(),
             "targetFolder": target_folder,
             "jobId": job_id,
-            "postId": post_id,
+            "postId": resolved_post_id,
             "mediaType": media_type,
             "formatId": format_id,
             "container": actual_ext,
             "filePath": final_path,
-            "fileName": os.path.basename(final_path),
+            "fileName": suggested_file_name if is_tiktok else os.path.basename(final_path),
             "sizeBytes": file_size,
-            "title": str(info.get("title") or post_id),
+            "title": str(info.get("title") or resolved_post_id),
             "authorHandle": raw_handle,
         }
+        if is_tiktok:
+            if is_temp_download_file_hasyim56(final_path):
+                raise Hasyim56EngineError(
+                    "EXTRACTION_FAILED",
+                    "File unduhan TikTok belum selesai (.part/.ytdl/.tmp).",
+                    retryable=True,
+                    stage="FINALIZING",
+                )
+            payload["finalFileInfo"] = build_tiktok_final_file_info_hasyim56(
+                file_path=final_path,
+                info=info,
+                actual_ext=actual_ext,
+            )
+            payload["tikTokMetadata"] = build_tiktok_inspection_metadata_hasyim56(
+                info=info,
+                raw_info=raw_info,
+                original_url=url,
+                normalized_url=normalized_url,
+                fallback_video_id=resolved_post_id,
+            )
         if resolved_format_selector:
             payload["resolvedFormatSelector"] = resolved_format_selector
         return json.dumps(payload, ensure_ascii=False)
     except BaseException as exc:
-        err = classify_ytdlp_exception_hasyim56(exc, stage="PROCESSING")
+        if "platform" in locals() and platform == "tiktok":
+            err = classify_tiktok_exception_hasyim56(exc, stage="PROCESSING")
+        else:
+            err = classify_ytdlp_exception_hasyim56(exc, stage="PROCESSING")
         return err.to_json()
     finally:
         clear_cancel_hasyim56(job_id)

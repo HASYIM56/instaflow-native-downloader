@@ -49,6 +49,8 @@ class UserPreferencesStore @Inject constructor(
         val AI_SUBTITLE_AUTO_TRANSLATE = booleanPreferencesKey("ai_subtitle_auto_translate")
         val AI_SUBTITLE_FORMAT = stringPreferencesKey("ai_subtitle_format")
         val AI_SUBTITLE_OUTPUT_TYPE = stringPreferencesKey("ai_subtitle_output_type")
+        val FLOATING_POPUP_ENABLED = booleanPreferencesKey("floating_popup_enabled")
+        val CLIPBOARD_DETECTION_ENABLED = booleanPreferencesKey("clipboard_detection_enabled")
     }
 
     fun initialThemeSnapshot(): AppTheme = ThemeSyncPrefs.getSavedTheme(context)
@@ -82,7 +84,9 @@ class UserPreferencesStore @Inject constructor(
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             vibrateOnComplete = prefs[Keys.VIBRATE_ON_COMPLETE] ?: true,
             customStorageUri = prefs[Keys.CUSTOM_STORAGE_URI],
-            aiSubtitleSettings = subtitleSettings
+            aiSubtitleSettings = subtitleSettings,
+            floatingPopupEnabled = prefs[Keys.FLOATING_POPUP_ENABLED] ?: true,
+            clipboardDetectionEnabled = prefs[Keys.CLIPBOARD_DETECTION_ENABLED] ?: false
         )
     }
 
@@ -162,5 +166,13 @@ class UserPreferencesStore @Inject constructor(
             it[Keys.AI_SUBTITLE_FORMAT] = settings.format.ext
             it[Keys.AI_SUBTITLE_OUTPUT_TYPE] = settings.outputType.id
         }
+    }
+
+    suspend fun setFloatingPopupEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.FLOATING_POPUP_ENABLED] = enabled }
+    }
+
+    suspend fun setClipboardDetectionEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.CLIPBOARD_DETECTION_ENABLED] = enabled }
     }
 }

@@ -81,11 +81,18 @@ class MediaStoreSaver @Inject constructor(
         "mp3" -> "audio/mpeg"
         "opus" -> "audio/ogg"
         "webm" -> "video/webm"
+        "mov" -> "video/quicktime"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
         else -> "video/mp4"
     }
 
     private fun isAudioContainer(container: String): Boolean =
         container.lowercase() in setOf("m4a", "mp3", "aac", "opus", "ogg", "flac")
+
+    private fun isImageContainer(container: String): Boolean =
+        container.lowercase() in setOf("jpg", "jpeg", "png", "webp")
 
     private suspend fun saveStreamInternal(
         inputStream: InputStream,
@@ -97,6 +104,7 @@ class MediaStoreSaver @Inject constructor(
     ): Uri = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val isAudio = isAudioContainer(container)
+        val isImage = isImageContainer(container)
         val mimeType = resolveMimeType(container)
         val safeSub = sanitizeSubFolder(subFolder)
 
@@ -105,6 +113,7 @@ class MediaStoreSaver @Inject constructor(
                 inputStream = inputStream,
                 fileName = fileName,
                 isAudio = isAudio,
+                isImage = isImage,
                 mimeType = mimeType,
                 totalBytes = totalBytes,
                 subFolder = safeSub,
@@ -112,16 +121,16 @@ class MediaStoreSaver @Inject constructor(
             )
         }
 
-        val collection = if (isAudio) {
-            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        } else {
-            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val collection = when {
+            isAudio -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            isImage -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            else -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         }
 
-        val baseDir = if (isAudio) {
-            Environment.DIRECTORY_MUSIC + "/InstaFlow"
-        } else {
-            Environment.DIRECTORY_MOVIES + "/InstaFlow"
+        val baseDir = when {
+            isAudio -> Environment.DIRECTORY_MUSIC + "/InstaFlow"
+            isImage -> Environment.DIRECTORY_PICTURES + "/InstaFlow"
+            else -> Environment.DIRECTORY_MOVIES + "/InstaFlow"
         }
         val relativeDir = if (safeSub != null) "$baseDir/$safeSub" else baseDir
 
@@ -194,12 +203,17 @@ class MediaStoreSaver @Inject constructor(
         inputStream: InputStream,
         fileName: String,
         isAudio: Boolean,
+        isImage: Boolean,
         mimeType: String,
         totalBytes: Long,
         subFolder: String? = null,
         onProgress: suspend (bytesWritten: Long, percent: Int) -> Unit
     ): Uri {
-        val dirType = if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
+        val dirType = when {
+            isAudio -> Environment.DIRECTORY_MUSIC
+            isImage -> Environment.DIRECTORY_PICTURES
+            else -> Environment.DIRECTORY_MOVIES
+        }
         val hasLegacyWritePerm = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.WRITE_EXTERNAL_STORAGE
@@ -260,10 +274,10 @@ class MediaStoreSaver @Inject constructor(
             }
 
             if (hasLegacyWritePerm) {
-                val collection = if (isAudio) {
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                } else {
-                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                val collection = when {
+                    isAudio -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                    isImage -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    else -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
                 }
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)

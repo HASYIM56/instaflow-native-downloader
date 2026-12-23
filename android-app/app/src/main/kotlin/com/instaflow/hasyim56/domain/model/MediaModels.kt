@@ -4,11 +4,16 @@ import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
 
 enum class MediaPlatform(val id: String, val label: String) {
     INSTAGRAM("instagram", "Instagram"),
-    YOUTUBE("youtube", "YouTube");
+    YOUTUBE("youtube", "YouTube"),
+    TIKTOK("tiktok", "TikTok");
 
     companion object {
         fun fromId(raw: String?): MediaPlatform {
-            return if (raw.equals("youtube", ignoreCase = true)) YOUTUBE else INSTAGRAM
+            return when {
+                raw.equals("youtube", ignoreCase = true) -> YOUTUBE
+                raw.equals("tiktok", ignoreCase = true) -> TIKTOK
+                else -> INSTAGRAM
+            }
         }
     }
 }
@@ -42,7 +47,16 @@ data class MediaFormat(
     val sizeSource: String = "unknown",
     val bitrateKbps: Int = 0,
     val verifiedBitrate: Boolean = false,
-    val qualityTag: String = ""
+    val qualityTag: String = "",
+    val fps: Double? = null,
+    val dynamicRange: String? = null,
+    val aspectRatio: String? = null,
+    val rawFormatId: String? = null,
+    val formatNote: String? = null,
+    val protocol: String? = null,
+    val audioSampleRate: Int? = null,
+    val audioChannels: Int? = null,
+    val watermarked: Boolean? = null
 )
 
 data class MediaMetadata(
@@ -61,7 +75,8 @@ data class MediaMetadata(
     val embedUrl: String? = null,
     val availableMaxAudioKbps: Int = 0,
     val platform: MediaPlatform = MediaPlatform.INSTAGRAM,
-    val targetFolder: String? = null
+    val targetFolder: String? = null,
+    val tikTokDetails: TikTokInspectionMetadata? = null
 )
 
 data class DownloadRecord(
@@ -90,19 +105,24 @@ data class DownloadRecord(
     val lifecycleStage: String = status.name
 ) {
     val platform: MediaPlatform
-        get() = if (
+        get() = when {
+            normalizedUrl.contains("tiktok.com", ignoreCase = true) ||
+                fileName?.startsWith("tiktok_", ignoreCase = true) == true -> MediaPlatform.TIKTOK
             normalizedUrl.contains("youtube.com", ignoreCase = true) ||
-            normalizedUrl.contains("youtube-nocookie.com", ignoreCase = true) ||
-            normalizedUrl.contains("youtu.be", ignoreCase = true) ||
-            fileName?.startsWith("youtube_", ignoreCase = true) == true
-        ) {
-            MediaPlatform.YOUTUBE
-        } else {
-            MediaPlatform.INSTAGRAM
+                normalizedUrl.contains("youtube-nocookie.com", ignoreCase = true) ||
+                normalizedUrl.contains("youtu.be", ignoreCase = true) ||
+                fileName?.startsWith("youtube_", ignoreCase = true) == true -> MediaPlatform.YOUTUBE
+            else -> MediaPlatform.INSTAGRAM
         }
 
     val subFolder: String?
-        get() = if (platform == MediaPlatform.YOUTUBE) "Youtube" else null
+        get() = when {
+            platform == MediaPlatform.TIKTOK -> "TikTok"
+            platform == MediaPlatform.YOUTUBE -> "Youtube"
+            container.lowercase() in setOf("jpg", "jpeg", "png", "webp") ||
+                formatId.lowercase() in setOf("original_image", "carousel_images", "carousel_all") -> "InstaFlow_Images"
+            else -> null
+        }
 }
 
 enum class AppTheme(
@@ -157,7 +177,9 @@ data class UserPreferences(
     val notificationsEnabled: Boolean = true,
     val vibrateOnComplete: Boolean = true,
     val customStorageUri: String? = null,
-    val aiSubtitleSettings: SubtitleSettings = SubtitleSettings()
+    val aiSubtitleSettings: SubtitleSettings = SubtitleSettings(),
+    val floatingPopupEnabled: Boolean = true,
+    val clipboardDetectionEnabled: Boolean = false
 )
 
 sealed interface AppResult<out T> {

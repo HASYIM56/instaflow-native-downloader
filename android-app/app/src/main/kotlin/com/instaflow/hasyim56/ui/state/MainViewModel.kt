@@ -13,6 +13,7 @@ import com.instaflow.hasyim56.domain.model.MediaMetadata
 import com.instaflow.hasyim56.domain.model.MediaPlatform
 import com.instaflow.hasyim56.domain.model.UserPreferences
 import com.instaflow.hasyim56.domain.repository.MediaRepository
+import com.instaflow.hasyim56.domain.validator.TikTokUrlValidator
 import com.instaflow.hasyim56.domain.validator.YouTubeUrlValidator
 import com.instaflow.hasyim56.subtitle.SubtitleJobManager
 import com.instaflow.hasyim56.subtitle.model.ModelManager
@@ -92,6 +93,7 @@ class MainViewModel @Inject constructor(
 
     fun onUrlChanged(newUrl: String) {
         val detected = when {
+            TikTokUrlValidator.isTikTokUrl(newUrl) -> MediaPlatform.TIKTOK
             YouTubeUrlValidator.isYouTubeUrl(newUrl) -> MediaPlatform.YOUTUBE
             newUrl.contains("instagram.com", ignoreCase = true) ||
                 newUrl.contains("instagr.am", ignoreCase = true) -> MediaPlatform.INSTAGRAM
@@ -306,5 +308,31 @@ class MainViewModel @Inject constructor(
 
     fun cancelSubtitleJob(jobId: String) {
         subtitleJobManager.cancelJob(jobId)
+    }
+
+    fun setFloatingPopupEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setFloatingPopupEnabled(enabled) }
+    }
+
+    fun setClipboardDetectionEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setClipboardDetectionEnabled(enabled) }
+    }
+
+    fun applyDetectedSocialUrl(normalizedUrl: String, statusNote: String = "Link detected and ready to inspect") {
+        val detected = when {
+            TikTokUrlValidator.isTikTokUrl(normalizedUrl) -> MediaPlatform.TIKTOK
+            YouTubeUrlValidator.isYouTubeUrl(normalizedUrl) -> MediaPlatform.YOUTUBE
+            normalizedUrl.contains("instagram.com", ignoreCase = true) ||
+                normalizedUrl.contains("instagr.am", ignoreCase = true) -> MediaPlatform.INSTAGRAM
+            else -> return
+        }
+        _homeState.update {
+            it.copy(
+                urlInput = normalizedUrl,
+                selectedPlatform = detected,
+                errorMessage = null,
+                statusMessage = statusNote
+            )
+        }
     }
 }

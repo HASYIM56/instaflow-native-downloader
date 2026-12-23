@@ -19,6 +19,7 @@ import com.instaflow.hasyim56.core.logging.InstaFlowLog
 import com.instaflow.hasyim56.core.media.MediaStoreSaver
 import com.instaflow.hasyim56.core.network.InstaFlowApi
 import com.instaflow.hasyim56.core.notification.DownloadNotificationHelper
+import com.instaflow.hasyim56.domain.validator.TikTokUrlValidator
 import com.instaflow.hasyim56.domain.validator.YouTubeUrlValidator
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -328,7 +329,7 @@ class MediaDownloadWorker @AssistedInject constructor(
             dao.updateProgress(jobId, "SAVING", 60, 0L, contentLen, System.currentTimeMillis())
 
             val subFolder = inputData.getString(KEY_SUBFOLDER)?.takeIf { it.isNotBlank() }
-                ?: inputData.getString(KEY_URL)?.let { YouTubeUrlValidator.targetFolderFor(it) }
+                ?: inputData.getString(KEY_URL)?.let { TikTokUrlValidator.targetFolderFor(it) }
             val savedUri = body.byteStream().use { stream ->
                 val onSaveProgress: suspend (Long, Int) -> Unit = { written, streamPct ->
                     writtenTotal = written
@@ -378,12 +379,15 @@ class MediaDownloadWorker @AssistedInject constructor(
                 throw IllegalStateException("OUTPUT_INVALID: MediaStore save produced empty file or blank URI")
             }
 
-            val baseStorageLabel = if (container.equals("m4a", ignoreCase = true)) {
-                "Music/InstaFlow"
-            } else {
-                "Movies/InstaFlow"
+            val baseStorageLabel = when {
+                container.lowercase() in setOf("m4a", "mp3", "aac", "opus", "ogg", "flac") -> "Music/InstaFlow"
+                container.lowercase() in setOf("jpg", "jpeg", "png", "webp") -> "Pictures/InstaFlow"
+                else -> "Movies/InstaFlow"
             }
             val storageLabel = if (subFolder != null) "$baseStorageLabel/$subFolder" else baseStorageLabel
+            if (isStopped) {
+                throw CancellationException("Worker stopped before completion")
+            }
             dao.markCompletedWithDetails(
                 id = jobId,
                 status = "COMPLETED",
@@ -608,27 +612,33 @@ class MediaDownloadWorker @AssistedInject constructor(
                 return Result.failure()
             }
 
+            val isMultiItem = downloaded.additionalFiles.isNotEmpty()
             val actualContainer = downloaded.container.ifBlank { container }
-            val finalFileName = if (fallbackFileName.endsWith(".$actualContainer", ignoreCase = true)) {
-                fallbackFileName
-            } else {
-                fallbackFileName.substringBeforeLast('.') + ".$actualContainer"
+            val finalFileName = when {
+                isMultiItem && downloaded.fileName.isNotBlank() -> downloaded.fileName
+                fallbackFileName.endsWith(".$actualContainer", ignoreCase = true) -> fallbackFileName
+                else -> fallbackFileName.substringBeforeLast('.') + ".$actualContainer"
             }
 
             dao.updateProgress(jobId, "SAVING", 76, 0L, actualFileSize, System.currentTimeMillis())
             publishProgressNotification(
                 jobId = jobId,
                 fileName = finalFileName,
-                statusText = "Saving to device storage (76%)",
+                statusText = if (isMultiItem) {
+                    "Saving ${downloaded.additionalFiles.size + 1} items to device (76%)"
+                } else {
+                    "Saving to device storage (76%)"
+                },
                 progress = 76,
                 notificationsEnabled = notificationsEnabled
             )
 
             val resolvedSubFolder = inputData.getString(KEY_SUBFOLDER)?.takeIf { it.isNotBlank() }
                 ?: downloaded.targetFolder?.takeIf { it.isNotBlank() }
-                ?: YouTubeUrlValidator.targetFolderFor(url)
+                ?: TikTokUrlValidator.targetFolderFor(url)
             var lastSaveNotifPct = -1
             var lastDbPct = -1
+            val totalItemCount = 1 + downloaded.additionalFiles.size
             val onArtifactProgress: suspend (Long, Int) -> Unit = { written, streamPct ->
                 val combinedPct = (76 + (streamPct * 0.23)).toInt().coerceIn(76, 99)
                 if (combinedPct > lastDbPct) {
@@ -654,21 +664,27 @@ class MediaDownloadWorker @AssistedInject constructor(
                     )
                 }
             }
-            // Save via Hasyim56StorageManager (supports custom SAF Folder & Scoped MediaStore, plus Youtube subfolder)
+            // Save primary artifact via Hasyim56StorageManager (supports SAF & Scoped MediaStore)
             val saved = if (resolvedSubFolder != null) {
                 storageManager.saveArtifactToSubFolder(
                     sourceFile = downloaded.file,
                     desiredFileName = finalFileName,
                     container = actualContainer,
                     subFolder = resolvedSubFolder,
-                    onProgress = onArtifactProgress
+                    onProgress = { written, pct ->
+                        val scaled = if (isMultiItem) (pct / totalItemCount) else pct
+                        onArtifactProgress(written, scaled)
+                    }
                 )
             } else {
                 storageManager.saveArtifact(
                     sourceFile = downloaded.file,
                     desiredFileName = finalFileName,
                     container = actualContainer,
-                    onProgress = onArtifactProgress
+                    onProgress = { written, pct ->
+                        val scaled = if (isMultiItem) (pct / totalItemCount) else pct
+                        onArtifactProgress(written, scaled)
+                    }
                 )
             }
 
@@ -676,26 +692,67 @@ class MediaDownloadWorker @AssistedInject constructor(
                 throw IllegalStateException("Storage save returned invalid URI or 0-byte artifact")
             }
 
-            val storageLabel = when (saved.storageMode) {
-                "storage_access_framework" -> if (resolvedSubFolder != null) "Selected Folder/$resolvedSubFolder" else "Selected Folder"
-                else -> {
-                    val base = if (actualContainer.equals("m4a", ignoreCase = true)) "Music/InstaFlow" else "Movies/InstaFlow"
-                    if (resolvedSubFolder != null) "$base/$resolvedSubFolder" else base
+            var totalSavedBytes = saved.sizeBytes
+            if (isMultiItem) {
+                downloaded.additionalFiles.forEachIndexed { idx, extra ->
+                    if (!extra.file.isFile || extra.file.length() <= 0L) return@forEachIndexed
+                    val itemNumber = idx + 1
+                    val extraProgress: suspend (Long, Int) -> Unit = { _, pct ->
+                        val overallPct = (((itemNumber * 100) + pct) / totalItemCount).coerceIn(0, 100)
+                        onArtifactProgress(totalSavedBytes, overallPct)
+                    }
+                    val savedExtra = if (resolvedSubFolder != null) {
+                        storageManager.saveArtifactToSubFolder(
+                            sourceFile = extra.file,
+                            desiredFileName = extra.fileName,
+                            container = extra.container,
+                            subFolder = resolvedSubFolder,
+                            onProgress = extraProgress
+                        )
+                    } else {
+                        storageManager.saveArtifact(
+                            sourceFile = extra.file,
+                            desiredFileName = extra.fileName,
+                            container = extra.container,
+                            onProgress = extraProgress
+                        )
+                    }
+                    totalSavedBytes += savedExtra.sizeBytes
                 }
             }
 
+            val storageLabel = when (saved.storageMode) {
+                "storage_access_framework" -> if (resolvedSubFolder != null) "Selected Folder/$resolvedSubFolder" else "Selected Folder"
+                else -> {
+                    val base = when {
+                        actualContainer.lowercase() in setOf("m4a", "mp3", "aac", "opus", "ogg", "flac") -> "Music/InstaFlow"
+                        actualContainer.lowercase() in setOf("jpg", "jpeg", "png", "webp") -> "Pictures/InstaFlow"
+                        else -> "Movies/InstaFlow"
+                    }
+                    if (resolvedSubFolder != null) "$base/$resolvedSubFolder" else base
+                }
+            }
+            val displayFileName = if (isMultiItem) {
+                "${saved.fileName} (+${downloaded.additionalFiles.size} more)"
+            } else {
+                saved.fileName
+            }
+
+            if (isStopped) {
+                throw CancellationException("Worker stopped before completion")
+            }
             dao.markCompletedWithDetails(
                 id = jobId,
                 status = "COMPLETED",
                 localUri = saved.uriString,
-                fileName = saved.fileName,
+                fileName = displayFileName,
                 storageMode = saved.storageMode,
-                bytesDownloaded = saved.sizeBytes,
-                totalBytes = saved.sizeBytes,
+                bytesDownloaded = totalSavedBytes,
+                totalBytes = totalSavedBytes,
                 updatedAt = System.currentTimeMillis()
             )
-            InstaFlowLog.i(TAG, "jobId=$jobId COMPLETED mode=${saved.storageMode} uri=${saved.uriString} bytes=${saved.sizeBytes}")
-            notifyCompletion(jobId, saved.fileName, storageLabel)
+            InstaFlowLog.i(TAG, "jobId=$jobId COMPLETED mode=${saved.storageMode} uri=${saved.uriString} items=$totalItemCount bytes=$totalSavedBytes")
+            notifyCompletion(jobId, displayFileName, storageLabel)
             Result.success(Data.Builder().putString("local_uri", saved.uriString).build())
         } catch (ce: CancellationException) {
             progressChannel.close()
@@ -824,6 +881,12 @@ class MediaDownloadWorker @AssistedInject constructor(
     }
 
     private suspend fun notifyCompletion(jobId: String, fileName: String, storageLabel: String) {
+        if (isStopped) return
+        val current = runCatching { dao.getById(jobId) }.getOrNull()
+        if (current?.status?.uppercase() == "CANCELLED" || current?.status?.uppercase() == "FAILED") {
+            notificationHelper.cancelProgressNotification(jobId)
+            return
+        }
         val prefs = runCatching { preferencesStore.preferences.first() }.getOrNull()
         notificationHelper.showCompletionNotification(
             jobId = jobId,

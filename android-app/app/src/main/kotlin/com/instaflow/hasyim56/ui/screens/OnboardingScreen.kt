@@ -42,8 +42,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.instaflow.hasyim56.ui.components.InstaFlowBrandHeading
 import com.instaflow.hasyim56.ui.theme.AppThemeTokens
-import com.instaflow.hasyim56.ui.theme.CartoonMascotBadge
 import com.instaflow.hasyim56.ui.theme.TactileActionButton
 import com.instaflow.hasyim56.ui.theme.TactileSurfaceCard
 
@@ -94,13 +94,13 @@ fun OnboardingScreen(
                 .alpha(contentAlpha),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Showcase Window Card matching reference hero card
+            // Official InstaFlow Hero Showcase Card
             TactileSurfaceCard(
                 cornerRadius = 32.dp,
                 highlighted = true,
                 modifier = Modifier.scale(heroScale)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -134,33 +134,10 @@ fun OnboardingScreen(
                         )
                     }
 
-                    // Companion Card with Modern Cartoon Mascot
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(tokens.bgElevated, RoundedCornerShape(24.dp))
-                            .border(1.dp, tokens.borderSubtle, RoundedCornerShape(24.dp))
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CartoonMascotBadge(size = 64.dp, animate = true)
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text(
-                                text = "Clean & Effortless",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = tokens.textPrimary
-                            )
-                            Text(
-                                text = "Save public Instagram reels, posts, and audio cleanly to your device.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary
-                            )
-                        }
-                    }
+                    InstaFlowBrandHeading(
+                        subtext = "Native Downloader",
+                        isHero = true
+                    )
                 }
             }
 

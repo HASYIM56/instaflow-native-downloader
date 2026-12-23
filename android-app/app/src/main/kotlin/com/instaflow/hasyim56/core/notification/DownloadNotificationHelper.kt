@@ -9,6 +9,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -32,6 +34,47 @@ class DownloadNotificationHelper @Inject constructor(
     companion object {
         const val CHANNEL_PROGRESS = "instaflow_downloads"
         const val CHANNEL_STATUS = "instaflow_download_status"
+        const val CHANNEL_COMPLETION = "instaflow_download_complete_v2"
+        const val CHANNEL_COMPLETION_NO_VIBRATE = "instaflow_download_complete_no_vib_v2"
+        const val MAX_DEDUP_ENTRIES = 256
+        val COMPLETION_VIBRATION_PATTERN = longArrayOf(0L, 60L, 70L, 90L)
+
+        fun completionChannelId(vibrateOnComplete: Boolean): String {
+            return if (vibrateOnComplete) CHANNEL_COMPLETION else CHANNEL_COMPLETION_NO_VIBRATE
+        }
+
+        fun stableRequestCode(jobId: String, suffix: String): Int {
+            return ("$jobId::$suffix").hashCode() and 0x7FFFFFFF
+        }
+    }
+
+    private val notifiedCompletedLock = Any()
+    private val notifiedCompletedJobIds = LinkedHashSet<String>()
+
+    internal fun markCompletedOnce(jobId: String): Boolean {
+        val cleanId = jobId.trim()
+        if (cleanId.isEmpty()) return true
+        synchronized(notifiedCompletedLock) {
+            if (!notifiedCompletedJobIds.add(cleanId)) {
+                return false
+            }
+            while (notifiedCompletedJobIds.size > MAX_DEDUP_ENTRIES) {
+                val oldest = notifiedCompletedJobIds.iterator()
+                if (oldest.hasNext()) {
+                    oldest.next()
+                    oldest.remove()
+                }
+            }
+            return true
+        }
+    }
+
+    fun clearCompletionGuard(jobId: String) {
+        val cleanId = jobId.trim()
+        if (cleanId.isEmpty()) return
+        synchronized(notifiedCompletedLock) {
+            notifiedCompletedJobIds.remove(cleanId)
+        }
     }
 
     fun ensureChannels() {
@@ -55,8 +98,52 @@ class DownloadNotificationHelper @Inject constructor(
             enableVibration(true)
         }
 
-        manager.createNotificationChannel(progressChannel)
-        manager.createNotificationChannel(statusChannel)
+        val defaultSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val soundAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        val completionChannel = NotificationChannel(
+            CHANNEL_COMPLETION,
+            context.getString(R.string.download_complete_channel_name),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = context.getString(R.string.download_complete_channel_desc)
+            setShowBadge(true)
+            enableVibration(true)
+            vibrationPattern = COMPLETION_VIBRATION_PATTERN
+            enableLights(true)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            if (defaultSoundUri != null) {
+                setSound(defaultSoundUri, soundAttributes)
+            }
+        }
+
+        val completionNoVibrateChannel = NotificationChannel(
+            CHANNEL_COMPLETION_NO_VIBRATE,
+            context.getString(R.string.download_complete_no_vib_channel_name),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = context.getString(R.string.download_complete_no_vib_channel_desc)
+            setShowBadge(true)
+            enableVibration(false)
+            vibrationPattern = null
+            enableLights(true)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            if (defaultSoundUri != null) {
+                setSound(defaultSoundUri, soundAttributes)
+            }
+        }
+
+        manager.createNotificationChannels(
+            listOf(
+                progressChannel,
+                statusChannel,
+                completionChannel,
+                completionNoVibrateChannel
+            )
+        )
     }
 
     fun canPostNotifications(): Boolean {
@@ -73,6 +160,13 @@ class DownloadNotificationHelper @Inject constructor(
         }
     }
 
+    private fun isChannelEnabled(channelId: String): Boolean {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return true
+        val channel = manager.getNotificationChannel(channelId) ?: return true
+        return channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
     fun buildProgressNotification(
         jobId: String,
         workId: UUID,
@@ -83,7 +177,7 @@ class DownloadNotificationHelper @Inject constructor(
         ensureChannels()
         val openAppIntent = PendingIntent.getActivity(
             context,
-            jobId.hashCode(),
+            stableRequestCode(jobId, "progress"),
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("navigate_tab", "history")
@@ -169,15 +263,27 @@ class DownloadNotificationHelper @Inject constructor(
         vibrateOnComplete: Boolean
     ) {
         cancelProgressNotification(jobId)
-        if (vibrateOnComplete) {
+        if (!markCompletedOnce(jobId)) {
+            return
+        }
+
+        val canPost = notificationsEnabled && canPostNotifications()
+        if (canPost) {
+            ensureChannels()
+        }
+        val targetChannel = completionChannelId(vibrateOnComplete)
+        val channelActive = canPost && isChannelEnabled(targetChannel)
+
+        // Avoid double vibration on Android 8+ when the HIGH-importance vibrating channel will alert.
+        if (vibrateOnComplete && (!channelActive || Build.VERSION.SDK_INT < Build.VERSION_CODES.O)) {
             triggerCompletionVibration()
         }
-        if (!notificationsEnabled || !canPostNotifications()) return
+        if (!canPost || !channelActive) return
 
-        ensureChannels()
+        val timestampMs = System.currentTimeMillis()
         val openAppIntent = PendingIntent.getActivity(
             context,
-            (jobId + "_done").hashCode(),
+            stableRequestCode(jobId, "done"),
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("navigate_tab", "history")
@@ -186,26 +292,66 @@ class DownloadNotificationHelper @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val titleText = "Download complete"
         val completionText = "$fileName · Saved to $storageLabel"
+        val defaultSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+        val publicVersion = NotificationCompat.Builder(context, targetChannel)
+            .setContentTitle(titleText)
+            .setContentText(context.getString(R.string.notification_public_complete_text))
+            .setSmallIcon(R.drawable.ic_stat_h56_download_done)
+            .setWhen(timestampMs)
+            .setShowWhen(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+
         val statusViews = RemoteViews(context.packageName, R.layout.notification_h56_status).apply {
-            setTextViewText(R.id.h56_notif_title, "Download complete")
+            setTextViewText(R.id.h56_notif_title, titleText)
             setTextViewText(R.id.h56_notif_status, completionText)
         }
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_STATUS)
-            .setContentTitle("Download complete")
+        val builder = NotificationCompat.Builder(context, targetChannel)
+            .setContentTitle(titleText)
             .setContentText(completionText)
+            .setTicker("$titleText: $fileName")
             .setSmallIcon(R.drawable.ic_stat_h56_download_done)
+            .setWhen(timestampMs)
+            .setShowWhen(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(statusViews)
             .setCustomBigContentView(statusViews)
             .setAutoCancel(true)
+            .setOngoing(false)
+            .setOnlyAlertOnce(true)
             .setContentIntent(openAppIntent)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .build()
+            .addAction(
+                0,
+                context.getString(R.string.notification_action_view_details),
+                openAppIntent
+            )
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            var defaults = NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_LIGHTS
+            if (vibrateOnComplete) {
+                defaults = defaults or NotificationCompat.DEFAULT_VIBRATE
+                builder.setVibrate(COMPLETION_VIBRATION_PATTERN)
+            }
+            builder.setDefaults(defaults)
+            if (defaultSoundUri != null) {
+                builder.setSound(defaultSoundUri)
+            }
+        }
 
         runCatching {
-            NotificationManagerCompat.from(context).notify((jobId + "_status").hashCode(), notification)
+            NotificationManagerCompat.from(context).notify(
+                (jobId + "_status").hashCode(),
+                builder.build()
+            )
         }
     }
 
@@ -222,10 +368,11 @@ class DownloadNotificationHelper @Inject constructor(
         ensureChannels()
         val openAppIntent = PendingIntent.getActivity(
             context,
-            (jobId + "_fail").hashCode(),
+            stableRequestCode(jobId, "fail"),
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("navigate_tab", "history")
+                putExtra("record_id", jobId)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -235,7 +382,12 @@ class DownloadNotificationHelper @Inject constructor(
             .setContentText(reason)
             .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
             .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setAutoCancel(true)
+            .setOngoing(false)
+            .setOnlyAlertOnce(true)
             .setContentIntent(openAppIntent)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
@@ -253,7 +405,7 @@ class DownloadNotificationHelper @Inject constructor(
                 val vibrator = vm?.defaultVibrator
                 if (vibrator?.hasVibrator() == true) {
                     vibrator.vibrate(
-                        VibrationEffect.createWaveform(longArrayOf(0L, 45L, 65L, 70L), -1)
+                        VibrationEffect.createWaveform(COMPLETION_VIBRATION_PATTERN, -1)
                     )
                 }
             } else {

@@ -100,6 +100,12 @@ class Hasyim56StorageManager(
         "mp3" -> "audio/mpeg"
         "opus" -> "audio/ogg"
         "webm" -> "video/webm"
+        "mov" -> "video/quicktime"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "txt" -> "text/plain"
+        "json" -> "application/json"
         else -> "video/mp4"
     }
 

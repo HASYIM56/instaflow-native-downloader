@@ -161,7 +161,7 @@ class SubtitleWorker @AssistedInject constructor(
                     }
                 }
             )
-            notificationHelper.cancelProgressNotification(jobId)
+            notificationHelper.cancelProgressNotification("sub_$jobId")
             InstaFlowLog.i(
                 TAG,
                 "SubtitleWorker success jobId=$jobId outputUri=${result.outputUri} elapsedMs=${System.currentTimeMillis() - startedAtMs}"
@@ -178,13 +178,13 @@ class SubtitleWorker @AssistedInject constructor(
         } catch (_: CancellationException) {
             InstaFlowLog.w(TAG, "SubtitleWorker cancelled jobId=$jobId elapsedMs=${System.currentTimeMillis() - startedAtMs}")
             subtitleJobManager.markJobCancelledIfStillRunning(jobId, rawUri)
-            notificationHelper.cancelProgressNotification(jobId)
+            notificationHelper.cancelProgressNotification("sub_$jobId")
             Result.failure()
         } catch (t: Throwable) {
             val errMsg = t.message ?: "Proses AI Subtitle gagal."
             InstaFlowLog.e(TAG, "SubtitleWorker failed jobId=$jobId elapsedMs=${System.currentTimeMillis() - startedAtMs}", t)
             subtitleJobManager.markJobFailedIfStillRunning(jobId, rawUri, errMsg)
-            notificationHelper.cancelProgressNotification(jobId)
+            notificationHelper.cancelProgressNotification("sub_$jobId")
             Result.failure(workDataOf("error" to errMsg))
         } finally {
             cancelHook?.dispose()
@@ -205,7 +205,7 @@ class SubtitleWorker @AssistedInject constructor(
         }
         if (fgResult.isFailure) {
             notificationHelper.showOrUpdateProgressNotification(
-                jobId = jobId,
+                jobId = "sub_$jobId",
                 workId = id,
                 title = "AI Subtitle · $title",
                 statusText = statusText,

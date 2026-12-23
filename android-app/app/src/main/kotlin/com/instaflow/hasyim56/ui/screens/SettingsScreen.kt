@@ -28,7 +28,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.AlertDialog
@@ -116,6 +118,12 @@ fun SettingsScreen(
     onCancelWhisperModelDownload: (WhisperModelId) -> Unit = {},
     onDeleteWhisperModel: (WhisperModelId) -> Unit = {},
     onPreviewSplash: () -> Unit = {},
+    hasOverlayPermission: Boolean = false,
+    onFloatingPopupEnabledChanged: (Boolean) -> Unit = {},
+    onClipboardDetectionEnabledChanged: (Boolean) -> Unit = {},
+    onRequestOverlayPermission: () -> Unit = {},
+    onLaunchFloatingPopup: () -> Unit = {},
+    onCheckClipboardNow: () -> Unit = {},
     showInlineTitle: Boolean = true,
     scrollToTopTrigger: Int = 0,
     onScrolledChange: (Boolean) -> Unit = {}
@@ -390,6 +398,82 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+        }
+
+        SectionCard(title = "Floating Popup & Link Detection") {
+            SettingToggleRow(
+                title = "Floating Popup Downloader",
+                subtitle = "Show an overlay card when you share an Instagram or YouTube link",
+                checked = preferences.floatingPopupEnabled,
+                switchTestTag = "floating_popup_switch",
+                onCheckedChange = onFloatingPopupEnabledChanged
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Layers,
+                    contentDescription = null,
+                    tint = if (hasOverlayPermission) tokens.success else tokens.textSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = if (hasOverlayPermission) {
+                        "Overlay permission granted"
+                    } else {
+                        "Overlay permission required for floating popup"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (hasOverlayPermission) tokens.success else tokens.textSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (!hasOverlayPermission) {
+                OutlinedButton(
+                    onClick = onRequestOverlayPermission,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("grant_overlay_permission_button"),
+                    shape = CircleShape
+                ) {
+                    Icon(Icons.Outlined.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Allow Display Over Other Apps")
+                }
+            } else if (preferences.floatingPopupEnabled) {
+                OutlinedButton(
+                    onClick = onLaunchFloatingPopup,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("launch_floating_popup_button"),
+                    shape = CircleShape
+                ) {
+                    Icon(Icons.Outlined.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Open Floating Control Center")
+                }
+            }
+            HorizontalDivider(color = tokens.borderSubtle)
+            SettingToggleRow(
+                title = "Foreground Clipboard Check",
+                subtitle = "Check clipboard once when opening InstaFlow (never polls in background)",
+                checked = preferences.clipboardDetectionEnabled,
+                switchTestTag = "clipboard_detection_switch",
+                onCheckedChange = onClipboardDetectionEnabledChanged
+            )
+            OutlinedButton(
+                onClick = onCheckClipboardNow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("check_clipboard_now_button"),
+                shape = CircleShape
+            ) {
+                Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.size(8.dp))
+                Text("Check Clipboard Now")
             }
         }
 

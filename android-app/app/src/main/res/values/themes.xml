@@ -18,4 +18,12 @@
         <item name="android:statusBarColor">#FFFAFAFB</item>
         <item name="android:navigationBarColor">#FFF1F1F4</item>
     </style>
+
+    <style name="Theme.InstaFlow.Translucent" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>

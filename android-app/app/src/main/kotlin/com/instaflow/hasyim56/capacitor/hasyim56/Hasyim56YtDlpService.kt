@@ -1,6 +1,7 @@
 package com.instaflow.hasyim56.capacitor.hasyim56
 
 import android.content.Context
+import com.instaflow.hasyim56.domain.validator.TikTokUrlValidator
 import com.instaflow.hasyim56.domain.validator.YouTubeUrlValidator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -174,24 +175,44 @@ class Hasyim56YtDlpService(
     }
 
     suspend fun inspectMedia(url: String, timeoutMs: Long = 45_000L): JSONObject = withContext(ioDispatcher) {
+        val effectiveTimeoutMs = timeoutMs.coerceIn(10_000L, 120_000L)
+        val inspectJobId = "insp_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        val pythonTimeoutSec = ((effectiveTimeoutMs - 1_000L).coerceAtLeast(5_000L) / 1000.0).coerceAtMost(35.0)
         try {
-            withTimeout(timeoutMs.coerceIn(10_000L, 120_000L)) {
-                val raw = callCancellable {
+            withTimeout(effectiveTimeoutMs) {
+                val raw = callCancellable(jobId = inspectJobId) {
                     pythonBridge.ensureStarted(appContext)
                     val workDir = Hasyim56ChaquopyRuntime.resolveWorkDir(appContext).absolutePath
                     val ffmpegPath = Hasyim56ChaquopyRuntime.resolveOptionalFfmpegPath(appContext)
-                    pythonBridge.callEngine("inspect_media_hasyim56", url, workDir, ffmpegPath, streamMuxer.isAvailable)
+                    pythonBridge.callEngine(
+                        "inspect_media_hasyim56",
+                        url,
+                        workDir,
+                        ffmpegPath,
+                        streamMuxer.isAvailable,
+                        inspectJobId,
+                        pythonTimeoutSec
+                    )
                 }
                 JSONObject(raw)
             }
-        } catch (_: TimeoutCancellationException) {
-            JSONObject().apply {
-                put("ok", false)
-                put("pluginSignature", Hasyim56ChaquopyRuntime.PLUGIN_SIGNATURE)
-                put("errorCode", "TIMEOUT")
-                put("message", "Embedded yt-dlp inspection timed out after ${timeoutMs / 1000}s.")
-                put("retryable", true)
-                put("stage", "INSPECTING")
+        } catch (ce: CancellationException) {
+            runCatching {
+                if (pythonBridge.isStarted) {
+                    pythonBridge.callEngine("cancel_job_hasyim56", inspectJobId)
+                }
+            }
+            if (ce is TimeoutCancellationException) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("pluginSignature", Hasyim56ChaquopyRuntime.PLUGIN_SIGNATURE)
+                    put("errorCode", "TIMEOUT")
+                    put("message", "Embedded yt-dlp inspection timed out after ${effectiveTimeoutMs / 1000}s.")
+                    put("retryable", true)
+                    put("stage", "INSPECTING")
+                }
+            } else {
+                throw ce
             }
         }
     }
@@ -483,7 +504,7 @@ class Hasyim56YtDlpService(
         val fileName = resultObj.optString("fileName", tempFile.name)
         val targetFolder = resultObj.optString("targetFolder", "").takeIf {
             it.isNotBlank() && it != "null"
-        } ?: YouTubeUrlValidator.targetFolderFor(url)
+        } ?: TikTokUrlValidator.targetFolderFor(url)
         val verifiedBytes = tempFile.length()
 
         val savingSnap = updateJob(jobId) {

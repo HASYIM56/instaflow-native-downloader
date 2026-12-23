@@ -45,6 +45,16 @@ val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono_medium, FontWeight.Medium)
 )
 
+val PixelifySansFontFamily = FontFamily(
+    Font(R.font.pixelify_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.pixelify_sans_bold, FontWeight.Bold)
+)
+
+val InterFontFamily = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium)
+)
+
 /**
  * Design tokens calibrated to all supported InstaFlow surfaces:
  * - Pitch Black (#080808 base, #101012 elevated, #151518 card, #FFFFFF accent)

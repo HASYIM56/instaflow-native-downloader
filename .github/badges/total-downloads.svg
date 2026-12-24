@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="219" height="84" viewBox="0 0 219 84" role="img" aria-label="Total App Downloads: 78 (78 cumulative debug.apk downloads)">
-  <title>Total App Downloads: 78 (78 cumulative debug.apk downloads)</title>
-  <desc>total=78; asset=debug.apk; matched_assets=2; releases=2; updated_at=2026-12-23T22:45:53.516575Z</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="219" height="84" viewBox="0 0 219 84" role="img" aria-label="Total App Downloads: 88 (88 cumulative debug.apk downloads)">
+  <title>Total App Downloads: 88 (88 cumulative debug.apk downloads)</title>
+  <desc>total=88; asset=debug.apk; matched_assets=2; releases=2; updated_at=2026-12-24T05:44:02.735037Z</desc>
   <defs>
     <filter id="badge-shadow" x="-20%" y="-25%" width="140%" height="180%">
       <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#000000" flood-opacity="0.35"/>
@@ -19,7 +19,7 @@
     <path d="M5 17v3h14v-3"/>
   </g>
   <g font-family="Arial,Helvetica,sans-serif" text-rendering="geometricPrecision">
-    <text x="78.0" y="36.5" fill="#ffffff" font-size="16" font-weight="700" letter-spacing="-0.3">78</text>
+    <text x="78.0" y="36.5" fill="#ffffff" font-size="16" font-weight="700" letter-spacing="-0.3">88</text>
     <circle cx="106.5" cy="31.0" r="3.5" fill="#35d77b" filter="url(#dot-glow)"/>
     <text x="78.0" y="53.0" fill="#999999" font-size="11" font-weight="500" letter-spacing="0.2">Total App Downloads</text>
   </g>

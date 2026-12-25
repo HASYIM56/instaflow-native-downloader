@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
 from .config_hasyim56 import (
+    ALLOWED_FACEBOOK_HOSTS,
     ALLOWED_INSTAGRAM_HOSTS,
     ALLOWED_TIKTOK_HOSTS,
     ALLOWED_YOUTUBE_HOSTS,
@@ -22,6 +23,10 @@ from .errors_hasyim56 import (
     Hasyim56CancelledError,
     Hasyim56EngineError,
     redact_sensitive_text_hasyim56,
+)
+from .facebook_hasyim56 import (
+    redact_facebook_sensitive_text_hasyim56,
+    validate_facebook_url_hasyim56,
 )
 from .tiktok_hasyim56 import (
     redact_tiktok_sensitive_text_hasyim56,
@@ -53,7 +58,7 @@ def is_cancelled_hasyim56(job_id: str) -> bool:
 
 
 def detect_platform_from_url_hasyim56(raw_url: str) -> str:
-    """Detect whether a URL belongs to Instagram, YouTube, or TikTok without raising."""
+    """Detect whether a URL belongs to Instagram, YouTube, TikTok, or Facebook without raising."""
     candidate = (raw_url or "").strip()
     if not candidate:
         return "instagram"
@@ -65,6 +70,8 @@ def detect_platform_from_url_hasyim56(raw_url: str) -> str:
         return "youtube"
     if host in ALLOWED_TIKTOK_HOSTS:
         return "tiktok"
+    if host in ALLOWED_FACEBOOK_HOSTS:
+        return "facebook"
     return "instagram"
 
 
@@ -194,7 +201,7 @@ def validate_youtube_url_hasyim56(raw_url: str) -> Tuple[str, str, str]:
 
 
 def validate_media_url_hasyim56(raw_url: str) -> Tuple[str, str, str, str]:
-    """Validate public Instagram, YouTube, or TikTok URL and return (platform, normalized_url, post_id, media_type)."""
+    """Validate public Instagram, YouTube, TikTok, or Facebook URL and return (platform, normalized_url, post_id, media_type)."""
     platform = detect_platform_from_url_hasyim56(raw_url)
     if platform == "youtube":
         normalized_url, video_id, media_type = validate_youtube_url_hasyim56(raw_url)
@@ -202,6 +209,9 @@ def validate_media_url_hasyim56(raw_url: str) -> Tuple[str, str, str, str]:
     if platform == "tiktok":
         normalized_url, video_id, media_type = validate_tiktok_url_hasyim56(raw_url)
         return "tiktok", normalized_url, video_id, media_type
+    if platform == "facebook":
+        normalized_url, video_id, media_type = validate_facebook_url_hasyim56(raw_url)
+        return "facebook", normalized_url, video_id, media_type
     normalized_url, post_id, media_type = validate_instagram_url_hasyim56(raw_url)
     return "instagram", normalized_url, post_id, media_type
 
@@ -303,21 +313,24 @@ class Hasyim56YdlLogger:
     def __init__(self, on_log: Optional[Callable[[str, str], None]] = None) -> None:
         self._on_log = on_log
 
+    def _redact(self, msg: str) -> str:
+        return redact_facebook_sensitive_text_hasyim56(redact_tiktok_sensitive_text_hasyim56(msg))
+
     def debug(self, msg: str) -> None:
         if self._on_log and msg and not msg.startswith("[debug] "):
-            self._on_log("DEBUG", redact_tiktok_sensitive_text_hasyim56(msg))
+            self._on_log("DEBUG", self._redact(msg))
 
     def info(self, msg: str) -> None:
         if self._on_log and msg:
-            self._on_log("INFO", redact_tiktok_sensitive_text_hasyim56(msg))
+            self._on_log("INFO", self._redact(msg))
 
     def warning(self, msg: str) -> None:
         if self._on_log and msg:
-            self._on_log("WARN", redact_tiktok_sensitive_text_hasyim56(msg))
+            self._on_log("WARN", self._redact(msg))
 
     def error(self, msg: str) -> None:
         if self._on_log and msg:
-            self._on_log("ERROR", redact_tiktok_sensitive_text_hasyim56(msg))
+            self._on_log("ERROR", self._redact(msg))
 
 
 def make_progress_hook_hasyim56(

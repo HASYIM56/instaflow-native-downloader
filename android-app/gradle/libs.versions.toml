@@ -1,5 +1,7 @@
 [versions]
-agp = "8.13.0"
+# Coupled toolchain line — upgrade AGP/Kotlin/KSP/Compose BOM together in a dedicated CI-verified PR.
+# Do NOT bump AGP to 9.x (requires Gradle 9.1+, Kotlin 2.2.10+, KSP 2.3+) or composeBom to 2026+ independently.
+agp = "8.13.2"
 kotlin = "2.0.21"
 ksp = "2.0.21-1.0.28"
 composeBom = "2024.11.00"
@@ -14,9 +16,12 @@ room = "2.6.1"
 datastore = "1.1.1"
 work = "2.10.0"
 biometric = "1.1.0"
-okhttp = "4.12.0"
-retrofit = "2.11.0"
+okhttp = "4.12.1"
+retrofit = "2.12.0"
 kotlinxSerialization = "1.7.3"
+# DEPRECATED: com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter is superseded by
+# com.squareup.retrofit2:converter-kotlinx-serialization (matching retrofit version).
+# Held here until a dedicated CI-verified PR updates the 2 imports in AppModule.kt and MediaRepositoryTest.kt.
 retrofitKotlinxSerialization = "1.0.0"
 coroutines = "1.9.0"
 coil = "2.7.0"

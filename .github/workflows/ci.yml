@@ -24,14 +24,25 @@ concurrency:
 jobs:
   web-api:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
-      - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install FFmpeg (with retry)
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; then
+              exit 0
+            fi
+            echo "apt-get attempt ${attempt} failed; retrying in $((attempt * 5))s..."
+            sleep $((attempt * 5))
+          done
+          exit 1
       - name: Install Dependencies (Reproducible Lockfile)
         run: |
           if [ -f package-lock.json ]; then
@@ -42,6 +53,7 @@ jobs:
       - name: Validate Dependencies, Security Audit & Offline Branding Assets
         run: |
           bash -n tools/check_and_update_deps.sh
+          bash -n tools/update-dependencies.sh
           if [ "${{ inputs.check_compatible_updates || 'false' }}" = "true" ]; then
             bash tools/check_and_update_deps.sh update
           else
@@ -55,17 +67,29 @@ jobs:
 
   go-backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version: '1.23'
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26'
           cache: true
-      - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          cache-dependency-path: backend/go.mod
+      - name: Install FFmpeg (with retry)
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; then
+              exit 0
+            fi
+            echo "apt-get attempt ${attempt} failed; retrying in $((attempt * 5))s..."
+            sleep $((attempt * 5))
+          done
+          exit 1
       - name: Verify Go Modules, Format & Vet
         run: |
           go mod verify
@@ -80,18 +104,19 @@ jobs:
   android-app:
     needs: [web-api, go-backend]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Cache Pinned whisper.cpp Source (v1.9.6)
-        uses: actions/cache@v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: android-app/app/src/main/cpp/whisper.cpp
           key: whisper-cpp-v1.9.6-96ec4d9823e9d0211944172da35f9f29134af990
-      - name: Ensure Pinned whisper.cpp Source (v1.9.6)
+      - name: Ensure Pinned whisper.cpp Source (v1.9.6, with retry)
         run: |
           WHISPER_DIR="android-app/app/src/main/cpp/whisper.cpp"
           PINNED_SHA="96ec4d9823e9d0211944172da35f9f29134af990"
@@ -102,22 +127,28 @@ jobs:
             fi
           fi
           if [ ! -f "$WHISPER_DIR/include/whisper.h" ]; then
-            rm -rf "$WHISPER_DIR"
-            git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_DIR"
+            for attempt in 1 2 3; do
+              rm -rf "$WHISPER_DIR"
+              if git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_DIR"; then
+                break
+              fi
+              echo "whisper.cpp clone attempt ${attempt} failed; retrying..."
+              sleep $((attempt * 5))
+            done
           fi
           git -C "$WHISPER_DIR" rev-parse HEAD | grep -qx "$PINNED_SHA"
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
-      - uses: actions/setup-python@v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-java@v6.3.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v4.0.4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           log-accepted-android-sdk-licenses: false
           packages: platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1
@@ -132,14 +163,16 @@ jobs:
           npx cap copy android
       - name: Verify Offline Branding Assets & Gradle Version Catalog Stability
         run: bash tools/check_and_update_deps.sh check
-      - name: Run Embedded Python Unit Tests
+      - name: Run Embedded Python & Automation Unit Tests
         run: |
           bash -n tools/install_instaloader.sh
           bash -n tools/verify_apk.sh
           bash -n tools/check_and_update_deps.sh
-          python3 -m py_compile tools/instaloader_bridge.py android-app/app/src/main/python/hasyim56_instaloader/*.py android-app/app/src/main/python/hasyim56_ytdlp/*.py
+          bash -n tools/update-dependencies.sh
+          python3 -m py_compile tools/instaloader_bridge.py tools/dep_compatibility_audit.py android-app/app/src/main/python/hasyim56_instaloader/*.py android-app/app/src/main/python/hasyim56_ytdlp/*.py
           python3 -m unittest discover -s android-app/app/src/test/python -p "test_*.py" -v
-      - uses: gradle/actions/setup-gradle@v6.5.0
+          python3 -m unittest discover -s tests -p "test_*.py" -v
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - name: Run Android Unit Tests & Lint (Compiles C++/JNI + Kotlin)
         working-directory: android-app
         run: |

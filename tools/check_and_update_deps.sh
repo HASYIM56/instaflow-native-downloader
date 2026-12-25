@@ -109,7 +109,7 @@ PYEOF
 }
 
 check_gradle_stability() {
-  echo "[Gradle] Checking version catalog stability (no alpha/beta/RC/snapshot versions)..."
+  echo "[Gradle] Checking version catalog stability (no alpha/beta/RC/snapshot/preview/dev/M versions)..."
   python3 - <<'PYEOF'
 import re, sys
 
@@ -117,6 +117,9 @@ toml_path = "android-app/gradle/libs.versions.toml"
 with open(toml_path, "r", encoding="utf-8") as f:
     text = f.read()
 
+prerelease_re = re.compile(
+    r"(?i)(?:^|[.\-_+])(?:alpha|beta|rc|cr|pre|preview|dev|nightly|snapshot|canary|ea|eap|milestone|m)\d*(?:$|[.\-_+])"
+)
 in_versions = False
 unstable = []
 for lineno, raw in enumerate(text.splitlines(), 1):
@@ -129,7 +132,7 @@ for lineno, raw in enumerate(text.splitlines(), 1):
     m = re.match(r'([a-zA-Z0-9_.-]+)\s*=\s*"([^"]+)"', line)
     if m:
         key, val = m.group(1), m.group(2)
-        if re.search(r'(?i)(alpha|beta|rc|snapshot|dev|m\d+$)', val):
+        if prerelease_re.search(val):
             unstable.append(f"line {lineno}: {key} = {val}")
 
 if unstable:
@@ -142,10 +145,23 @@ print("[Gradle] All pinned versions in libs.versions.toml are stable releases.")
 PYEOF
 }
 
+run_ecosystem_compatibility_audit() {
+  if [[ -f tools/dep_compatibility_audit.py ]]; then
+    echo "[Audit] Running cross-ecosystem compatibility, EOL, deprecation, and checksum checks..."
+    python3 tools/dep_compatibility_audit.py --repo-root "$REPO_ROOT" --fail-on-high
+  else
+    echo "[WARN] tools/dep_compatibility_audit.py not found; skipping extended audit."
+  fi
+}
+
 check_npm_security_and_updates() {
-  echo "[npm] Checking lockfile presence..."
+  echo "[npm] Checking JS lockfile presence..."
   if [[ ! -f package-lock.json ]]; then
-    echo "[ERROR] package-lock.json is missing. Run 'npm install --package-lock-only' first." >&2
+    if [[ -f bun.lock ]]; then
+      echo "::warning::package-lock.json is missing (only bun.lock found). Run 'npm install --package-lock-only' for deterministic npm ci/audit."
+      return 0
+    fi
+    echo "[ERROR] Neither package-lock.json nor bun.lock is present." >&2
     exit 1
   fi
 
@@ -196,8 +212,8 @@ run_compatible_updates() {
     rm -f /tmp/instaflow-server-check
   fi
 
-  echo "[Update] Re-checking offline assets, Gradle stability, and full web verification suite..."
-  if ! (verify_offline_branding_assets && check_gradle_stability && verify_web_suite); then
+  echo "[Update] Re-checking offline assets, Gradle stability, compatibility audit, and full web verification suite..."
+  if ! (verify_offline_branding_assets && check_gradle_stability && run_ecosystem_compatibility_audit && verify_web_suite); then
     rollback_manifests
     npm ci --no-audit --no-fund || npm install --no-audit --no-fund
     echo "[ERROR] Post-update verification failed; rolled back to previous verified lockfiles." >&2
@@ -211,6 +227,7 @@ case "$MODE" in
   check)
     verify_offline_branding_assets
     check_gradle_stability
+    run_ecosystem_compatibility_audit
     check_npm_security_and_updates
     check_go_modules
     echo "[SUCCESS] Dependency, stability, security, and offline asset checks completed."

@@ -207,10 +207,19 @@ class DownloadStateManager {
     ) {
         val clamped = progressPercent.coerceIn(0, 100)
         val prev = _state.value
-        val prevMeta = (prev as? FloatingPopupUiState.Ready)?.metadata
-            ?: (prev as? FloatingPopupUiState.Downloading)?.metadata
-        val prevFormatId = (prev as? FloatingPopupUiState.Ready)?.selectedFormatId
-            ?: (prev as? FloatingPopupUiState.Downloading)?.selectedFormatId
+        val sameLink = currentLink?.normalizedUrl == link.normalizedUrl
+        val prevMeta = if (sameLink) {
+            (prev as? FloatingPopupUiState.Ready)?.metadata
+                ?: (prev as? FloatingPopupUiState.Downloading)?.metadata
+        } else {
+            null
+        }
+        val prevFormatId = if (sameLink) {
+            (prev as? FloatingPopupUiState.Ready)?.selectedFormatId
+                ?: (prev as? FloatingPopupUiState.Downloading)?.selectedFormatId
+        } else {
+            null
+        }
         _state.value = FloatingPopupUiState.Downloading(
             link = link,
             downloadId = downloadId,
@@ -230,7 +239,7 @@ class DownloadStateManager {
         outputUri: String?,
         savedLocationLabel: String = "Downloads/InstaFlow"
     ) {
-        val prevMeta = currentMetadata
+        val prevMeta = if (currentLink?.normalizedUrl == link.normalizedUrl) currentMetadata else null
         _state.value = FloatingPopupUiState.Success(
             link = link,
             downloadId = downloadId,
@@ -247,6 +256,7 @@ class DownloadStateManager {
         message: String,
         retryable: Boolean = true
     ) {
+        val sameLink = currentLink?.normalizedUrl == link.normalizedUrl
         val nextAttempt = when (val prev = _state.value) {
             is FloatingPopupUiState.Error -> if (prev.link.normalizedUrl == link.normalizedUrl) {
                 prev.attempt + 1
@@ -255,13 +265,17 @@ class DownloadStateManager {
             }
             else -> 1
         }
-        val prevRecordId = currentRecordId
-        val prevMeta = currentMetadata
-        val prevFormatId = when (val prev = _state.value) {
-            is FloatingPopupUiState.Ready -> prev.selectedFormatId
-            is FloatingPopupUiState.Downloading -> prev.selectedFormatId
-            is FloatingPopupUiState.Error -> prev.selectedFormatId
-            else -> null
+        val prevRecordId = if (sameLink) currentRecordId else null
+        val prevMeta = if (sameLink) currentMetadata else null
+        val prevFormatId = if (sameLink) {
+            when (val prev = _state.value) {
+                is FloatingPopupUiState.Ready -> prev.selectedFormatId
+                is FloatingPopupUiState.Downloading -> prev.selectedFormatId
+                is FloatingPopupUiState.Error -> prev.selectedFormatId
+                else -> null
+            }
+        } else {
+            null
         }
         _state.value = FloatingPopupUiState.Error(
             link = link,

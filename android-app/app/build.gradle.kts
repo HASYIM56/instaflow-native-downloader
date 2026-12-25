@@ -68,9 +68,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
-    kotlinOptions {
-        jvmTarget = "21"
-    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -100,19 +97,28 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+    }
+}
+
 chaquopy {
     defaultConfig {
         version = "3.11"
         pip {
-            install("yt-dlp")
-            install("certifi")
-            install("requests")
-            install("urllib3")
-            install("mutagen")
-            install("websockets")
-            install("pycryptodomex")
-            install("brotli")
-            install("instaloader")
+            // Reproducible stable pins verified against Python 3.11 and Chaquopy wheel index.
+            // Never enable runtime pip self-update inside the Android production app.
+            install("yt-dlp==2026.12.12")
+            install("certifi==2026.11.20")
+            install("requests==2.34.2")
+            install("urllib3==2.8.1")
+            install("mutagen==1.48.1")
+            install("websockets==17.4")
+            // Pinned to latest cp311 Android wheels on chaquo.com/pypi-13.1/ (PyPI latest lacks prebuilt Android cp311 wheels).
+            install("pycryptodomex==3.21.0")
+            install("brotli==1.0.7")
+            install("instaloader==4.16.1")
         }
     }
 }

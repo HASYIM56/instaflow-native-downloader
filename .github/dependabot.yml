@@ -1,0 +1,157 @@
+version: 2
+
+updates:
+  # GitHub Actions (keeps immutable SHA pins fresh on a weekly cadence)
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "ci"
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  # Android Gradle (non-breaking patches/minors grouped; coupled majors held for manual coordinated PRs)
+  - package-ecosystem: "gradle"
+    directory: "/android-app"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:15"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "android"
+    commit-message:
+      prefix: "chore(android-deps)"
+    groups:
+      androidx-stable:
+        patterns:
+          - "androidx.*"
+        update-types:
+          - "minor"
+          - "patch"
+      networking-and-serialization:
+        patterns:
+          - "com.squareup.*"
+          - "org.jetbrains.kotlinx:*"
+        update-types:
+          - "patch"
+          - "minor"
+      testing-libraries:
+        patterns:
+          - "junit:*"
+          - "io.mockk:*"
+          - "androidx.test.*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # Coupled toolchain — must upgrade together with Gradle/Kotlin/KSP/Compose/compileSdk verification
+      - dependency-name: "com.android.tools.build:gradle"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.jetbrains.kotlin:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "com.google.devtools.ksp:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "androidx.compose:compose-bom"
+      - dependency-name: "com.chaquo.python:gradle"
+        update-types: ["version-update:semver-major"]
+      # Major migrations requiring source/import or behavior review
+      - dependency-name: "com.squareup.okhttp3:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.squareup.retrofit2:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "io.coil-kt:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "androidx.room:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "androidx.biometric:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Deprecated artifact held until CI-verified import migration PR
+      - dependency-name: "com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter"
+
+  # Web & Capacitor npm dependencies
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:30"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "web"
+    commit-message:
+      prefix: "chore(web-deps)"
+    groups:
+      capacitor:
+        patterns:
+          - "@capacitor/*"
+        update-types:
+          - "minor"
+          - "patch"
+      web-tooling:
+        patterns:
+          - "@types/*"
+          - "@vitejs/*"
+          - "@tailwindcss/*"
+          - "tailwindcss"
+          - "typescript"
+          - "vite"
+          - "tsx"
+          - "esbuild"
+        update-types:
+          - "patch"
+    ignore:
+      - dependency-name: "@capacitor/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "express"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/express"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "lucide-react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "esbuild"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  # Go backend modules
+  - package-ecosystem: "gomod"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:45"
+      timezone: "UTC"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+      - "backend"
+    commit-message:
+      prefix: "chore(go-deps)"
+
+  # Backend Docker base images (Go builder + Alpine runtime)
+  - package-ecosystem: "docker"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "docker"
+    commit-message:
+      prefix: "chore(docker)"

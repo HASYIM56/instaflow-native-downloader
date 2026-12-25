@@ -5,10 +5,16 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.instaflow.hasyim56.domain.model.AppTheme
 import com.instaflow.hasyim56.domain.model.UserPreferences
+import com.instaflow.hasyim56.floating.ui.FloatingUiConfig
+import com.instaflow.hasyim56.floating.ui.FloatingUiSurfaceStyle
+import com.instaflow.hasyim56.floating.ui.FloatingUiSyncPrefs
+import com.instaflow.hasyim56.floating.ui.FloatingUiVariant
 import com.instaflow.hasyim56.subtitle.model.SubtitleFormat
 import com.instaflow.hasyim56.subtitle.model.SubtitleLanguage
 import com.instaflow.hasyim56.subtitle.model.SubtitleMode
@@ -51,9 +57,15 @@ class UserPreferencesStore @Inject constructor(
         val AI_SUBTITLE_OUTPUT_TYPE = stringPreferencesKey("ai_subtitle_output_type")
         val FLOATING_POPUP_ENABLED = booleanPreferencesKey("floating_popup_enabled")
         val CLIPBOARD_DETECTION_ENABLED = booleanPreferencesKey("clipboard_detection_enabled")
+        val FLOATING_UI_VARIANT = stringPreferencesKey("floating_ui_variant")
+        val FLOATING_UI_OPACITY = floatPreferencesKey("floating_ui_opacity")
+        val FLOATING_UI_BLUR_DP = intPreferencesKey("floating_ui_blur_dp")
+        val FLOATING_UI_SURFACE_STYLE = stringPreferencesKey("floating_ui_surface_style")
     }
 
     fun initialThemeSnapshot(): AppTheme = ThemeSyncPrefs.getSavedTheme(context)
+
+    fun initialFloatingUiConfigSnapshot(): FloatingUiConfig = FloatingUiSyncPrefs.getSavedConfig(context)
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
         val legacyDark = prefs[Keys.DARK_MODE] ?: true
@@ -71,6 +83,13 @@ class UserPreferencesStore @Inject constructor(
             format = SubtitleFormat.fromExt(prefs[Keys.AI_SUBTITLE_FORMAT]),
             outputType = SubtitleOutputType.fromId(prefs[Keys.AI_SUBTITLE_OUTPUT_TYPE])
         )
+        val floatingUiConfig = FloatingUiConfig(
+            variant = FloatingUiVariant.fromId(prefs[Keys.FLOATING_UI_VARIANT]),
+            opacity = prefs[Keys.FLOATING_UI_OPACITY] ?: FloatingUiConfig.DEFAULT_OPACITY,
+            blurRadiusDp = prefs[Keys.FLOATING_UI_BLUR_DP] ?: FloatingUiConfig.DEFAULT_BLUR_DP,
+            surfaceStyle = FloatingUiSurfaceStyle.fromId(prefs[Keys.FLOATING_UI_SURFACE_STYLE])
+        ).sanitized()
+        FloatingUiSyncPrefs.saveConfig(context, floatingUiConfig, commitSync = false)
         UserPreferences(
             darkMode = resolvedTheme.isDark,
             themeId = resolvedTheme.id,
@@ -86,7 +105,8 @@ class UserPreferencesStore @Inject constructor(
             customStorageUri = prefs[Keys.CUSTOM_STORAGE_URI],
             aiSubtitleSettings = subtitleSettings,
             floatingPopupEnabled = prefs[Keys.FLOATING_POPUP_ENABLED] ?: true,
-            clipboardDetectionEnabled = prefs[Keys.CLIPBOARD_DETECTION_ENABLED] ?: false
+            clipboardDetectionEnabled = prefs[Keys.CLIPBOARD_DETECTION_ENABLED] ?: false,
+            floatingUiConfig = floatingUiConfig
         )
     }
 
@@ -174,5 +194,16 @@ class UserPreferencesStore @Inject constructor(
 
     suspend fun setClipboardDetectionEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.CLIPBOARD_DETECTION_ENABLED] = enabled }
+    }
+
+    suspend fun updateFloatingUiConfig(config: FloatingUiConfig) {
+        val safe = config.sanitized()
+        FloatingUiSyncPrefs.saveConfig(context, safe, commitSync = true)
+        context.dataStore.edit {
+            it[Keys.FLOATING_UI_VARIANT] = safe.variant.id
+            it[Keys.FLOATING_UI_OPACITY] = safe.opacity
+            it[Keys.FLOATING_UI_BLUR_DP] = safe.blurRadiusDp
+            it[Keys.FLOATING_UI_SURFACE_STYLE] = safe.surfaceStyle.id
+        }
     }
 }

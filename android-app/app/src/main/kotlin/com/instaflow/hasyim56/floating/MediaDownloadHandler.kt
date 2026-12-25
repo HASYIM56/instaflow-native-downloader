@@ -99,6 +99,7 @@ class MediaDownloadHandler(
         const val BASE_SUBFOLDER = "InstaFlow"
         const val YOUTUBE_SUBFOLDER = "InstaFlow/Youtube"
         const val TIKTOK_SUBFOLDER = "InstaFlow/TikTok"
+        const val FACEBOOK_SUBFOLDER = "InstaFlow/Facebook"
 
         private val safeFileNameRegex = Regex("[^A-Za-z0-9._-]")
 
@@ -117,6 +118,7 @@ class MediaDownloadHandler(
         fun subFolderFor(platform: MediaPlatform): String {
             return when (platform) {
                 MediaPlatform.TIKTOK -> TIKTOK_SUBFOLDER
+                MediaPlatform.FACEBOOK -> FACEBOOK_SUBFOLDER
                 MediaPlatform.YOUTUBE -> YOUTUBE_SUBFOLDER
                 MediaPlatform.INSTAGRAM -> BASE_SUBFOLDER
             }

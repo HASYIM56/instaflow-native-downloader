@@ -4,35 +4,97 @@ on:
   schedule:
     - cron: '0 3 * * 1'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run audit and verification only without opening a Pull Request'
+        required: false
+        type: boolean
+        default: false
+      verify_android:
+        description: 'Force Android Gradle unit test & lint verification job'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: instaflow-deps-update
   cancel-in-progress: false
 
 jobs:
-  update-and-verify:
+  audit-and-report:
+    name: Ecosystem Compatibility, EOL & Security Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Run Dependency Auditor Unit Tests
+        run: python3 -m unittest discover -s tests -p "test_dep_compatibility_audit.py" -v
+      - name: Generate Online Stable-Only Compatibility & Deprecation Report
+        run: |
+          mkdir -p .dep-reports
+          python3 tools/dep_compatibility_audit.py \
+            --repo-root . \
+            --online \
+            --report-md .dep-reports/latest-audit.md \
+            --report-json .dep-reports/latest-audit.json \
+            --fail-on-critical | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload Dependency Audit Report Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: instaflow-dependency-audit-report
+          path: .dep-reports/latest-audit.*
+          if-no-files-found: warn
+          retention-days: 30
+
+  update-and-verify:
+    name: Apply Compatible Updates, Verify & Open PR
+    needs: audit-and-report
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      has_changes: ${{ steps.diff.outputs.has_changes }}
+      android_changed: ${{ steps.diff.outputs.android_changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.23'
+          go-version: '1.26'
           cache: true
-      - uses: actions/setup-python@v7.1.0
+          cache-dependency-path: backend/go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
-      - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - name: Install Current Dependencies
+      - name: Install FFmpeg (with retry)
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; then
+              exit 0
+            fi
+            echo "apt-get attempt ${attempt} failed; retrying in $((attempt * 5))s..."
+            sleep $((attempt * 5))
+          done
+          exit 1
+      - name: Install Current Dependencies (Reproducible)
         run: |
           if [ -f package-lock.json ]; then
             npm ci --no-audit --no-fund
@@ -42,22 +104,134 @@ jobs:
       - name: Run Compatible Updates With Automated Test Gate & Rollback
         run: |
           bash -n tools/check_and_update_deps.sh
-          bash tools/check_and_update_deps.sh update
-      - name: Verify Embedded Python Unit Tests
+          bash -n tools/update-dependencies.sh
+          if [ "${{ inputs.dry_run || 'false' }}" = "true" ]; then
+            bash tools/check_and_update_deps.sh check
+          else
+            bash tools/check_and_update_deps.sh update
+          fi
+      - name: Verify Embedded Python & Tooling Unit Tests
         run: |
-          python3 -m py_compile tools/instaloader_bridge.py android-app/app/src/main/python/hasyim56_instaloader/*.py android-app/app/src/main/python/hasyim56_ytdlp/*.py
+          python3 -m py_compile tools/instaloader_bridge.py tools/dep_compatibility_audit.py android-app/app/src/main/python/hasyim56_instaloader/*.py android-app/app/src/main/python/hasyim56_ytdlp/*.py
           python3 -m unittest discover -s android-app/app/src/test/python -p "test_*.py" -v
-      - name: Commit Verified Lockfile Updates (Only When Changed & Green)
+          python3 -m unittest discover -s tests -p "test_*.py" -v
+      - name: Detect Verified Changes
+        id: diff
         run: |
-          if git diff --quiet package.json package-lock.json backend/go.mod android-app/gradle/libs.versions.toml; then
-            echo "All compatible dependencies are already up to date."
-            exit 0
+          HAS_CHANGES="false"
+          ANDROID_CHANGED="false"
+          if ! git diff --quiet package.json package-lock.json backend/go.mod android-app/gradle/libs.versions.toml android-app/gradle/wrapper/gradle-wrapper.properties android-app/app/build.gradle.kts; then
+            HAS_CHANGES="true"
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json backend/go.mod android-app/gradle/libs.versions.toml
-          if [ -f backend/go.sum ]; then
-            git add backend/go.sum
+          if ! git diff --quiet android-app/gradle/libs.versions.toml android-app/gradle/wrapper/gradle-wrapper.properties android-app/app/build.gradle.kts; then
+            ANDROID_CHANGED="true"
           fi
-          git commit -m "chore(deps): apply verified compatible dependency updates"
-          git push origin HEAD:main
+          echo "has_changes=${HAS_CHANGES}" >> "$GITHUB_OUTPUT"
+          echo "android_changed=${ANDROID_CHANGED}" >> "$GITHUB_OUTPUT"
+      - name: Generate PR Audit Summary
+        if: steps.diff.outputs.has_changes == 'true' && inputs.dry_run != true
+        run: |
+          python3 tools/dep_compatibility_audit.py \
+            --repo-root . \
+            --online \
+            --report-md "${{ runner.temp }}/pr-audit.md" || true
+      - name: Open Structured Dependency Maintenance Pull Request
+        id: cpr
+        if: steps.diff.outputs.has_changes == 'true' && inputs.dry_run != true
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          token: ${{ secrets.DEPS_PR_TOKEN || secrets.GITHUB_TOKEN }}
+          branch: chore/automated-deps-update
+          delete-branch: true
+          commit-message: "chore(deps): apply verified compatible dependency updates"
+          title: "chore(deps): verified compatible dependency updates"
+          body-path: ${{ runner.temp }}/pr-audit.md
+          labels: |
+            dependencies
+            automated
+      - name: Log PR Permission Remediation Hint (On Failure)
+        if: failure() && steps.diff.outputs.has_changes == 'true' && inputs.dry_run != true
+        run: |
+          SETTINGS_URL="https://github.com/${{ github.repository }}/settings/actions"
+          COMPARE_URL="https://github.com/${{ github.repository }}/compare/main...chore/automated-deps-update?expand=1"
+          echo "::error::PR creation failed. If blocked by 'GitHub Actions is not permitted to create or approve pull requests', enable Settings -> Actions -> General -> Workflow permissions -> 'Allow GitHub Actions to create and approve pull requests' at ${SETTINGS_URL} (or configure secret DEPS_PR_TOKEN)."
+          {
+            echo "### Action Required: Pull Request Permission Blocked"
+            echo ""
+            echo "Enable **Allow GitHub Actions to create and approve pull requests** at:"
+            echo "- ${SETTINGS_URL} (**Actions → General → Workflow permissions**)"
+            echo ""
+            echo "Or configure a fine-grained PAT / GitHub App token secret named \`DEPS_PR_TOKEN\` (with \`contents: write\` and \`pull-requests: write\`) so PRs also trigger \`on: pull_request\` checks automatically."
+            echo ""
+            echo "If the branch was already pushed, open the PR manually here:"
+            echo "- ${COMPARE_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  android-compatibility-check:
+    name: Android Native Compatibility Check (Gradle + NDK + JNI)
+    needs: update-and-verify
+    if: needs.update-and-verify.outputs.android_changed == 'true' || inputs.verify_android == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Pinned whisper.cpp Source (v1.9.6)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: android-app/app/src/main/cpp/whisper.cpp
+          key: whisper-cpp-v1.9.6-96ec4d9823e9d0211944172da35f9f29134af990
+      - name: Ensure Pinned whisper.cpp Source (v1.9.6, with retry)
+        run: |
+          WHISPER_DIR="android-app/app/src/main/cpp/whisper.cpp"
+          PINNED_SHA="96ec4d9823e9d0211944172da35f9f29134af990"
+          if [ -f "$WHISPER_DIR/include/whisper.h" ]; then
+            ACTUAL_SHA="$(git -C "$WHISPER_DIR" rev-parse HEAD 2>/dev/null || true)"
+            if [ "$ACTUAL_SHA" != "$PINNED_SHA" ]; then
+              rm -rf "$WHISPER_DIR"
+            fi
+          fi
+          if [ ! -f "$WHISPER_DIR/include/whisper.h" ]; then
+            for attempt in 1 2 3; do
+              rm -rf "$WHISPER_DIR"
+              if git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_DIR"; then
+                break
+              fi
+              echo "whisper.cpp clone attempt ${attempt} failed; retrying..."
+              sleep $((attempt * 5))
+            done
+          fi
+          git -C "$WHISPER_DIR" rev-parse HEAD | grep -qx "$PINNED_SHA"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1
+      - name: Prepare Web Assets for Capacitor
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+          npm run build
+          npx cap copy android
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Run Android Unit Tests & Lint (Compiles C++/JNI + Chaquopy + Kotlin)
+        working-directory: android-app
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest lintDebug --no-daemon --stacktrace

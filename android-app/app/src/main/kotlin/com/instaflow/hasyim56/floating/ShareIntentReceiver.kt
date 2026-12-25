@@ -103,7 +103,23 @@ class ShareIntentReceiver : ComponentActivity() {
             if (!textExtra.isNullOrEmpty()) return textExtra
             val charSeqExtra = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
             if (!charSeqExtra.isNullOrEmpty()) return charSeqExtra
-            return intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()?.takeIf { it.isNotEmpty() }
+            val subjectExtra = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()
+            if (!subjectExtra.isNullOrEmpty()) return subjectExtra
+            val clipData = intent.clipData ?: return null
+            for (i in 0 until clipData.itemCount) {
+                val item = clipData.getItemAt(i) ?: continue
+                val itemText = item.text?.toString()?.trim()
+                if (!itemText.isNullOrEmpty()) return itemText
+                val itemUri = item.uri?.toString()?.trim()
+                if (!itemUri.isNullOrEmpty() && (
+                        itemUri.startsWith("https://", ignoreCase = true) ||
+                            itemUri.startsWith("http://", ignoreCase = true)
+                        )
+                ) {
+                    return itemUri
+                }
+            }
+            return null
         }
     }
 }

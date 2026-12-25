@@ -13,8 +13,12 @@ import com.instaflow.hasyim56.domain.model.MediaMetadata
 import com.instaflow.hasyim56.domain.model.MediaPlatform
 import com.instaflow.hasyim56.domain.model.UserPreferences
 import com.instaflow.hasyim56.domain.repository.MediaRepository
+import com.instaflow.hasyim56.domain.validator.FacebookUrlValidator
 import com.instaflow.hasyim56.domain.validator.TikTokUrlValidator
 import com.instaflow.hasyim56.domain.validator.YouTubeUrlValidator
+import com.instaflow.hasyim56.floating.ui.FloatingUiConfig
+import com.instaflow.hasyim56.floating.ui.FloatingUiSurfaceStyle
+import com.instaflow.hasyim56.floating.ui.FloatingUiVariant
 import com.instaflow.hasyim56.subtitle.SubtitleJobManager
 import com.instaflow.hasyim56.subtitle.model.ModelManager
 import com.instaflow.hasyim56.subtitle.model.ModelStatusInfo
@@ -60,6 +64,7 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val initialTheme = preferencesStore.initialThemeSnapshot()
+    private val initialFloatingUiConfig = preferencesStore.initialFloatingUiConfigSnapshot()
 
     val preferences: StateFlow<UserPreferences> = preferencesStore.preferences
         .stateIn(
@@ -67,7 +72,8 @@ class MainViewModel @Inject constructor(
             SharingStarted.WhileSubscribed(5_000),
             UserPreferences(
                 darkMode = initialTheme.isDark,
-                themeId = initialTheme.id
+                themeId = initialTheme.id,
+                floatingUiConfig = initialFloatingUiConfig
             )
         )
 
@@ -94,6 +100,7 @@ class MainViewModel @Inject constructor(
     fun onUrlChanged(newUrl: String) {
         val detected = when {
             TikTokUrlValidator.isTikTokUrl(newUrl) -> MediaPlatform.TIKTOK
+            FacebookUrlValidator.isFacebookUrl(newUrl) -> MediaPlatform.FACEBOOK
             YouTubeUrlValidator.isYouTubeUrl(newUrl) -> MediaPlatform.YOUTUBE
             newUrl.contains("instagram.com", ignoreCase = true) ||
                 newUrl.contains("instagr.am", ignoreCase = true) -> MediaPlatform.INSTAGRAM
@@ -318,9 +325,35 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setClipboardDetectionEnabled(enabled) }
     }
 
+    fun updateFloatingUiConfig(config: FloatingUiConfig) {
+        val safe = config.sanitized()
+        viewModelScope.launch { preferencesStore.updateFloatingUiConfig(safe) }
+    }
+
+    fun setFloatingUiVariant(variant: FloatingUiVariant) {
+        val current = preferences.value.floatingUiConfig
+        updateFloatingUiConfig(current.copy(variant = variant))
+    }
+
+    fun setFloatingUiOpacity(opacity: Float) {
+        val current = preferences.value.floatingUiConfig
+        updateFloatingUiConfig(current.copy(opacity = opacity))
+    }
+
+    fun setFloatingUiBlur(blurRadiusDp: Int) {
+        val current = preferences.value.floatingUiConfig
+        updateFloatingUiConfig(current.copy(blurRadiusDp = blurRadiusDp))
+    }
+
+    fun setFloatingUiSurfaceStyle(surfaceStyle: FloatingUiSurfaceStyle) {
+        val current = preferences.value.floatingUiConfig
+        updateFloatingUiConfig(current.copy(surfaceStyle = surfaceStyle))
+    }
+
     fun applyDetectedSocialUrl(normalizedUrl: String, statusNote: String = "Link detected and ready to inspect") {
         val detected = when {
             TikTokUrlValidator.isTikTokUrl(normalizedUrl) -> MediaPlatform.TIKTOK
+            FacebookUrlValidator.isFacebookUrl(normalizedUrl) -> MediaPlatform.FACEBOOK
             YouTubeUrlValidator.isYouTubeUrl(normalizedUrl) -> MediaPlatform.YOUTUBE
             normalizedUrl.contains("instagram.com", ignoreCase = true) ||
                 normalizedUrl.contains("instagr.am", ignoreCase = true) -> MediaPlatform.INSTAGRAM

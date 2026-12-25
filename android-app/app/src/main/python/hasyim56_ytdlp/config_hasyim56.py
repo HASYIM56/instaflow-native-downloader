@@ -69,6 +69,24 @@ ALLOWED_TIKTOK_HOSTS = frozenset(
 
 TIKTOK_FOLDER_NAME = "TikTok"
 
+ALLOWED_FACEBOOK_HOSTS = frozenset(
+    {
+        "facebook.com",
+        "www.facebook.com",
+        "m.facebook.com",
+        "mbasic.facebook.com",
+        "web.facebook.com",
+        "mobile.facebook.com",
+        "touch.facebook.com",
+        "fb.watch",
+        "www.fb.watch",
+        "fb.com",
+        "www.fb.com",
+    }
+)
+
+FACEBOOK_FOLDER_NAME = "Facebook"
+
 VIDEO_QUALITY_HEIGHTS: Dict[str, int] = {
     "hd_1080p": 1080,
     "video_1080p": 1080,
@@ -339,10 +357,20 @@ def select_adaptive_format_candidates_hasyim56(
     compatible output can be produced safely (e.g. NATIVE_MUX_REQUIRED, FFMPEG_UNAVAILABLE,
     or FORMAT_UNAVAILABLE).
     """
-    if (platform or "instagram").strip().lower() == "tiktok":
+    plat_lower = (platform or "instagram").strip().lower()
+    if plat_lower == "tiktok":
         from .tiktok_hasyim56 import select_tiktok_adaptive_candidates_hasyim56
 
         return select_tiktok_adaptive_candidates_hasyim56(
+            available_formats=available_formats,
+            format_id=format_id,
+            has_ffmpeg=has_ffmpeg,
+            native_muxer_available=native_muxer_available,
+        )
+    if plat_lower == "facebook":
+        from .facebook_hasyim56 import select_facebook_adaptive_candidates_hasyim56
+
+        return select_facebook_adaptive_candidates_hasyim56(
             available_formats=available_formats,
             format_id=format_id,
             has_ffmpeg=has_ffmpeg,
@@ -465,6 +493,10 @@ def build_format_selector_hasyim56(
         from .tiktok_hasyim56 import build_tiktok_format_selector_hasyim56
 
         return build_tiktok_format_selector_hasyim56(format_id, has_ffmpeg=has_ffmpeg)
+    if plat == "facebook":
+        from .facebook_hasyim56 import build_facebook_format_selector_hasyim56
+
+        return build_facebook_format_selector_hasyim56(format_id, has_ffmpeg=has_ffmpeg)
     fid = (format_id or "hd_1080p").strip().lower()
     is_youtube = plat == "youtube"
 

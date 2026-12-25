@@ -2,6 +2,7 @@ package com.instaflow.hasyim56.floating
 
 import com.instaflow.hasyim56.domain.model.MediaPlatform
 import com.instaflow.hasyim56.domain.model.MediaType
+import com.instaflow.hasyim56.domain.validator.FacebookUrlValidator
 import com.instaflow.hasyim56.domain.validator.InstagramUrlValidator
 import com.instaflow.hasyim56.domain.validator.TikTokUrlValidator
 import com.instaflow.hasyim56.domain.validator.YouTubeUrlValidator
@@ -45,8 +46,8 @@ sealed interface LinkDetectionResult {
  * Secure social media URL extractor, domain validator, and duplicate-detection guard.
  *
  * Security & privacy invariants:
- * - Only accepts HTTPS URLs on official Instagram / YouTube domains (reusing existing validators).
- * - Never assumes an Instagram Reel or YouTube Watch webpage URL is a direct downloadable video file.
+ * - Only accepts HTTPS URLs on official Instagram, YouTube, TikTok, or Facebook domains (reusing existing validators).
+ * - Never assumes a social media webpage URL is a direct downloadable video file.
  * - Rejects embedded credentials, non-443 ports, IP literals, localhost, and path traversal.
  * - Bounded LRU deduplication prevents duplicate popups without unbounded memory growth.
  */
@@ -61,8 +62,50 @@ class SocialLinkDetector(
         const val MAX_INPUT_LENGTH = 4096
         const val MAX_URL_LENGTH = 2048
 
-        private val urlCandidateRegex = Regex("""https?://[^\s<>"'()\[\]{}]+""", RegexOption.IGNORE_CASE)
-        private val trailingPunctuation = charArrayOf('.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'')
+        val SUPPORTED_PLATFORMS_LABEL: String = run {
+            val labels = MediaPlatform.entries.map { it.label }
+            when (labels.size) {
+                0 -> "supported platforms"
+                1 -> labels[0]
+                2 -> "${labels[0]} or ${labels[1]}"
+                else -> "${labels.dropLast(1).joinToString(", ")}, or ${labels.last()}"
+            }
+        }
+
+        val SUPPORTED_PLATFORMS_SUMMARY: String = run {
+            val labels = MediaPlatform.entries.map { it.label }
+            when (labels.size) {
+                0 -> "Supported platforms"
+                1 -> labels[0]
+                2 -> "${labels[0]} & ${labels[1]}"
+                else -> "${labels.dropLast(1).joinToString(", ")} & ${labels.last()}"
+            }
+        }
+
+        private val invisibleSeparatorChars = setOf(
+            '\u00A0', // NBSP
+            '\u200B', // zero-width space
+            '\u200C', // zero-width non-joiner
+            '\u200D', // zero-width joiner
+            '\u200E', // LTR mark
+            '\u200F', // RTL mark
+            '\u202A', // LRE
+            '\u202B', // RLE
+            '\u202C', // PDF
+            '\u202D', // LRO
+            '\u202E', // RLO
+            '\u2060', // word joiner
+            '\uFEFF'  // BOM / ZWNBSP
+        )
+        private val invisibleSeparatorRegex = Regex("""[\u00A0\u200B-\u200F\u202A-\u202E\u2060\uFEFF]+""")
+        private val urlCandidateRegex = Regex(
+            """https?://[^\s<>"'()\[\]{}“”‘’»«。，！？；：（）【】「」『』]+""",
+            RegexOption.IGNORE_CASE
+        )
+        private val trailingPunctuation = charArrayOf(
+            '.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'',
+            '…', '”', '’', '»', '。', '，', '！', '？', '；', '：', '）', '】', '」', '』', '،', '؛', '؟'
+        )
 
         private val directMediaExtensions = setOf(
             "mp4", "m4v", "mov", "webm", "m4a", "mp3", "aac", "jpg", "jpeg", "png", "webp"
@@ -92,7 +135,18 @@ class SocialLinkDetector(
             "m.tiktok.com",
             "vm.tiktok.com",
             "vt.tiktok.com",
-            "v.tiktok.com"
+            "v.tiktok.com",
+            "facebook.com",
+            "www.facebook.com",
+            "m.facebook.com",
+            "mbasic.facebook.com",
+            "web.facebook.com",
+            "mobile.facebook.com",
+            "touch.facebook.com",
+            "fb.watch",
+            "www.fb.watch",
+            "fb.com",
+            "www.fb.com"
         )
 
         /**
@@ -134,7 +188,7 @@ class SocialLinkDetector(
     private val recentDetections = LinkedHashMap<String, Long>(maxDedupEntries, 0.75f, true)
 
     /**
-     * Extracts and validates the first supported Instagram or YouTube URL from [rawText].
+     * Extracts and validates the first supported URL (Instagram, YouTube, TikTok, or Facebook) from [rawText].
      */
     fun detectFromText(
         rawText: String?,
@@ -148,7 +202,7 @@ class SocialLinkDetector(
             return LinkDetectionResult.Invalid("No supported HTTPS URL found in shared text.")
         }
 
-        var lastFailureReason = "URL must belong to an official Instagram, YouTube, or TikTok domain."
+        var lastFailureReason = "URL must belong to an official $SUPPORTED_PLATFORMS_LABEL domain."
         for (candidate in candidates) {
             val parsed = parseSupportedUrl(candidate, source, clock())
             if (parsed != null) {
@@ -175,7 +229,8 @@ class SocialLinkDetector(
         recordForDedup: Boolean = false
     ): LinkDetectionResult {
         if (rawUrl.isNullOrBlank()) return LinkDetectionResult.Empty
-        val cleaned = rawUrl.trim()
+        val cleaned = rawUrl.trim { it.isWhitespace() || it in invisibleSeparatorChars }
+            .trimEnd(*trailingPunctuation)
         val parsed = parseSupportedUrl(cleaned, source, clock())
             ?: return LinkDetectionResult.Invalid(diagnoseRejection(cleaned))
         if (recordForDedup) {
@@ -194,7 +249,8 @@ class SocialLinkDetector(
     }
 
     fun extractCandidateUrls(text: String): List<String> {
-        return urlCandidateRegex.findAll(text)
+        val sanitized = invisibleSeparatorRegex.replace(text, " ")
+        return urlCandidateRegex.findAll(sanitized)
             .map { match -> match.value.trimEnd(*trailingPunctuation) }
             .filter { it.isNotBlank() && it.length <= MAX_URL_LENGTH }
             .distinct()
@@ -263,6 +319,21 @@ class SocialLinkDetector(
             )
         }
 
+        val fbResult = FacebookUrlValidator.validate(candidate)
+        if (fbResult.isSuccess) {
+            val parsed = fbResult.getOrThrow()
+            return DetectedSocialLink(
+                platform = MediaPlatform.FACEBOOK,
+                originalUrl = candidate,
+                normalizedUrl = parsed.normalizedUrl,
+                mediaId = parsed.videoId,
+                mediaType = parsed.mediaType,
+                source = source,
+                detectedAtMs = nowMs,
+                isDirectMediaUrl = false
+            )
+        }
+
         return null
     }
 
@@ -273,12 +344,12 @@ class SocialLinkDetector(
             return "Invalid URL syntax."
         }
         if (!uri.userInfo.isNullOrEmpty()) return "Embedded credentials are not permitted."
-        if (uri.scheme?.lowercase() != "https") return "Only HTTPS Instagram, YouTube, or TikTok URLs are supported."
+        if (uri.scheme?.lowercase() != "https") return "Only HTTPS $SUPPORTED_PLATFORMS_LABEL URLs are supported."
         val host = uri.host?.lowercase().orEmpty()
         if (host.isEmpty()) return "URL host is missing."
         if (isBlockedHost(host)) return "Direct IP literal or localhost URLs are blocked."
         if (uri.port != -1 && uri.port != 443) return "Non-standard ports are not allowed."
-        return "URL must reference a supported Instagram, YouTube, or TikTok post, reel, short, or video."
+        return "URL must reference a supported $SUPPORTED_PLATFORMS_LABEL post, reel, short, or video."
     }
 
     private fun checkAndRecord(normalizedUrl: String, nowMs: Long): Long? {

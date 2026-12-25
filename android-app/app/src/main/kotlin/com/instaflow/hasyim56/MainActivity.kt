@@ -870,7 +870,10 @@ private fun InstaFlowRoot(
                                 overlayPermissionManager?.openOverlayPermissionSettings()
                             },
                             onLaunchFloatingPopup = {
-                                val launched = floatingPopupManager?.showControlCenter(homeState.urlInput) ?: false
+                                val launched = floatingPopupManager?.showControlCenter(
+                                    initialUrl = homeState.urlInput,
+                                    platformFallback = homeState.selectedPlatform
+                                ) ?: false
                                 if (!launched) {
                                     android.widget.Toast.makeText(
                                         context,
@@ -896,6 +899,15 @@ private fun InstaFlowRoot(
                                     }
                                     else -> Unit
                                 }
+                            },
+                            onFloatingUiConfigChanged = { updatedConfig ->
+                                com.instaflow.hasyim56.floating.ui.FloatingUiSyncPrefs.saveConfig(
+                                    context,
+                                    updatedConfig,
+                                    commitSync = false
+                                )
+                                viewModel.updateFloatingUiConfig(updatedConfig)
+                                floatingPopupManager?.refreshOverlayStyle()
                             },
                             showInlineTitle = false,
                             scrollToTopTrigger = if (navState.currentTab == AppTab.SETTINGS) navState.tabReselectNonce else 0,

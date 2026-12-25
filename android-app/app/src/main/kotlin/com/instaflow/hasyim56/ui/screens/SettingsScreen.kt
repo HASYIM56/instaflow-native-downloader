@@ -63,6 +63,8 @@ import com.instaflow.hasyim56.BuildConfig
 import com.instaflow.hasyim56.R
 import com.instaflow.hasyim56.domain.model.AppTheme
 import com.instaflow.hasyim56.domain.model.UserPreferences
+import com.instaflow.hasyim56.floating.ui.FloatingUiConfig
+import com.instaflow.hasyim56.floating.ui.FloatingUiSettingsSection
 import com.instaflow.hasyim56.subtitle.model.ModelStatusInfo
 import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
 import com.instaflow.hasyim56.subtitle.model.WhisperModelId
@@ -124,6 +126,7 @@ fun SettingsScreen(
     onRequestOverlayPermission: () -> Unit = {},
     onLaunchFloatingPopup: () -> Unit = {},
     onCheckClipboardNow: () -> Unit = {},
+    onFloatingUiConfigChanged: (FloatingUiConfig) -> Unit = {},
     showInlineTitle: Boolean = true,
     scrollToTopTrigger: Int = 0,
     onScrolledChange: (Boolean) -> Unit = {}
@@ -404,7 +407,7 @@ fun SettingsScreen(
         SectionCard(title = "Floating Popup & Link Detection") {
             SettingToggleRow(
                 title = "Floating Popup Downloader",
-                subtitle = "Show an overlay card when you share an Instagram or YouTube link",
+                subtitle = "Show an overlay card when you share an Instagram, YouTube, TikTok, or Facebook link",
                 checked = preferences.floatingPopupEnabled,
                 switchTestTag = "floating_popup_switch",
                 onCheckedChange = onFloatingPopupEnabledChanged
@@ -475,6 +478,12 @@ fun SettingsScreen(
                 Spacer(Modifier.size(8.dp))
                 Text("Check Clipboard Now")
             }
+            HorizontalDivider(color = tokens.borderSubtle)
+            FloatingUiSettingsSection(
+                config = preferences.floatingUiConfig,
+                appThemeIsDark = selectedTheme.isDark,
+                onConfigChanged = onFloatingUiConfigChanged
+            )
         }
 
         AiSubtitleSettingsCard(

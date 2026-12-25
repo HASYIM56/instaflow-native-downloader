@@ -91,6 +91,7 @@ class FloatingPopupMediaController(
         fun destinationLabelFor(platform: MediaPlatform, format: MediaFormat? = null): String {
             return when {
                 platform == MediaPlatform.TIKTOK -> "Downloads/InstaFlow/TikTok"
+                platform == MediaPlatform.FACEBOOK -> "Downloads/InstaFlow/Facebook"
                 platform == MediaPlatform.YOUTUBE -> "Downloads/InstaFlow/Youtube"
                 format != null && (
                     format.container.lowercase(Locale.US) in setOf("jpg", "jpeg", "png", "webp") ||
@@ -310,7 +311,9 @@ class FloatingPopupMediaController(
         actionJob?.cancel()
         actionJob = null
 
-        val recordId = stateManager.currentRecordId ?: trackedRecordId
+        val currentLink = stateManager.currentLink
+        val sameTrackedLink = currentLink != null && trackedLink?.normalizedUrl == currentLink.normalizedUrl
+        val recordId = stateManager.currentRecordId ?: trackedRecordId?.takeIf { sameTrackedLink }
         if (!recordId.isNullOrBlank()) {
             scope.launch {
                 runCatching { repository.cancelDownload(recordId) }
@@ -326,8 +329,11 @@ class FloatingPopupMediaController(
      */
     fun retryLastAction() {
         val current = stateManager.state.value
-        val recordId = (current as? FloatingPopupUiState.Error)?.activeRecordId ?: trackedRecordId
         val link = stateManager.currentLink ?: trackedLink ?: return
+        val sameTrackedLink = trackedLink?.normalizedUrl == link.normalizedUrl
+        val recordId = (current as? FloatingPopupUiState.Error)?.activeRecordId
+            ?: trackedRecordId?.takeIf { sameTrackedLink }
+        val metaForRetry = if (sameTrackedLink) trackedMetadata else stateManager.currentMetadata
 
         if (!recordId.isNullOrBlank()) {
             actionJob?.cancel()
@@ -338,7 +344,8 @@ class FloatingPopupMediaController(
                         is AppResult.Success -> {
                             trackedRecordId = result.data.id
                             trackedLink = link
-                            stateManager.updateFromDownloadRecord(link, result.data, trackedMetadata)
+                            trackedMetadata = metaForRetry
+                            stateManager.updateFromDownloadRecord(link, result.data, metaForRetry)
                             ensureHistoryObserver(
                                 recordId = result.data.id,
                                 link = link,
@@ -396,8 +403,9 @@ class FloatingPopupMediaController(
      * Re-attaches the Room/history observer if the popup is re-opened while tracking a record.
      */
     fun resumeTrackingIfActive() {
-        val recordId = stateManager.currentRecordId ?: trackedRecordId ?: return
         val link = stateManager.currentLink ?: trackedLink ?: return
+        val sameTrackedLink = trackedLink?.normalizedUrl == link.normalizedUrl
+        val recordId = stateManager.currentRecordId ?: trackedRecordId?.takeIf { sameTrackedLink } ?: return
         ensureHistoryObserver(recordId, link)
     }
 

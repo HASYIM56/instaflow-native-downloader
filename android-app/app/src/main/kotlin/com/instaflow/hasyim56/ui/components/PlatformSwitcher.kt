@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.instaflow.hasyim56.domain.model.MediaPlatform
@@ -72,6 +73,7 @@ fun PlatformSwitcher(
         MediaPlatform.INSTAGRAM -> 0
         MediaPlatform.YOUTUBE -> 1
         MediaPlatform.TIKTOK -> 2
+        MediaPlatform.FACEBOOK -> 3
     }
 
     val trackColor = if (tokens.isDark) Color(0xFF202027) else tokens.bgElevated
@@ -88,7 +90,7 @@ fun PlatformSwitcher(
             .border(1.dp, trackBorder, RoundedCornerShape(28.dp))
             .padding(6.dp)
     ) {
-        val segmentWidth = maxWidth / 3
+        val segmentWidth = maxWidth / 4
         val indicatorOffset by animateDpAsState(
             targetValue = segmentWidth * selectedIndex,
             animationSpec = tween(durationMillis = 520, easing = SwitcherEasing),
@@ -127,7 +129,7 @@ fun PlatformSwitcher(
                     .weight(1f)
                     .fillMaxHeight(),
                 icon = {
-                    InstagramBrandIcon(modifier = Modifier.size(19.dp))
+                    InstagramBrandIcon(modifier = Modifier.size(15.dp))
                 }
             )
 
@@ -146,7 +148,7 @@ fun PlatformSwitcher(
                     .weight(1f)
                     .fillMaxHeight(),
                 icon = {
-                    YouTubeBrandIcon(modifier = Modifier.size(width = 21.dp, height = 19.dp))
+                    YouTubeBrandIcon(modifier = Modifier.size(width = 16.dp, height = 14.dp))
                 }
             )
 
@@ -167,8 +169,27 @@ fun PlatformSwitcher(
                 icon = {
                     TikTokBrandIcon(
                         mainColor = if (tokens.isDark) Color.White else tokens.textPrimary,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(15.dp)
                     )
+                }
+            )
+
+            PlatformSegmentButton(
+                label = "Facebook",
+                isSelected = selectedPlatform == MediaPlatform.FACEBOOK,
+                activeTextColor = if (tokens.isDark) Color(0xFFF4F1FF) else tokens.textPrimary,
+                inactiveTextColor = if (tokens.isDark) Color(0xFFAAA8BA) else tokens.textSecondary,
+                onClick = {
+                    if (selectedPlatform != MediaPlatform.FACEBOOK) {
+                        if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onPlatformSelected(MediaPlatform.FACEBOOK)
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                icon = {
+                    FacebookBrandIcon(modifier = Modifier.size(15.dp))
                 }
             )
         }
@@ -212,19 +233,20 @@ private fun PlatformSegmentButton(
                 role = Role.Tab,
                 onClick = onClick
             ),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
         icon()
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = 13.sp,
+                fontSize = 11.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                letterSpacing = (-0.14).sp
+                letterSpacing = (-0.2).sp
             ),
             color = contentColor,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -348,5 +370,41 @@ private fun TikTokBrandIcon(
             drawPath(path = notePath, color = Color(0xFFFE2C55))
         }
         drawPath(path = notePath, color = mainColor)
+    }
+}
+
+/**
+ * Facebook brand icon modeled directly after facebook_icon_content_b001103d.html
+ * (viewBox 0 0 48 48, fill #0866FF).
+ */
+@Composable
+private fun FacebookBrandIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val sx = size.width / 48f
+        val sy = size.height / 48f
+        val fbPath = Path().apply {
+            moveTo(24f * sx, 0f * sy)
+            cubicTo(10.745f * sx, 0f * sy, 0f * sx, 10.745f * sy, 0f * sx, 24f * sy)
+            relativeCubicTo(0f, 11.977f * sy, 8.777f * sx, 21.903f * sy, 20.25f * sx, 23.704f * sy)
+            lineTo(20.25f * sx, 30.938f * sy)
+            relativeLineTo(-6.094f * sx, 0f)
+            lineTo(14.156f * sx, 24f * sy)
+            relativeLineTo(6.094f * sx, 0f)
+            relativeLineTo(0f, -5.288f * sy)
+            relativeCubicTo(0f, -6.014f * sy, 3.583f * sx, -9.337f * sy, 9.065f * sx, -9.337f * sy)
+            relativeCubicTo(2.627f * sx, 0f, 5.375f * sx, 0.469f * sy, 5.375f * sx, 0.469f * sy)
+            relativeLineTo(0f, 5.906f * sy)
+            relativeLineTo(-3.03f * sx, 0f)
+            relativeCubicTo(-2.983f * sx, 0f, -3.91f * sx, 1.851f * sy, -3.91f * sx, 3.75f * sy)
+            lineTo(27.75f * sx, 24f * sy)
+            relativeLineTo(6.656f * sx, 0f)
+            relativeLineTo(-1.064f * sx, 6.938f * sy)
+            lineTo(27.75f * sx, 30.938f * sy)
+            relativeLineTo(0f, 16.766f * sy)
+            cubicTo(39.223f * sx, 45.903f * sy, 48f * sx, 35.977f * sy, 48f * sx, 24f * sy)
+            cubicTo(48f * sx, 10.745f * sy, 37.255f * sx, 0f * sy, 24f * sx, 0f * sy)
+            close()
+        }
+        drawPath(path = fbPath, color = Color(0xFF0866FF))
     }
 }

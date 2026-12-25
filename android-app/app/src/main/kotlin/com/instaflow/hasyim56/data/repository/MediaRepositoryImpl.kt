@@ -34,6 +34,7 @@ import com.instaflow.hasyim56.domain.model.MediaMetadata
 import com.instaflow.hasyim56.domain.model.MediaPlatform
 import com.instaflow.hasyim56.domain.model.MediaType
 import com.instaflow.hasyim56.domain.repository.MediaRepository
+import com.instaflow.hasyim56.domain.validator.FacebookUrlValidator
 import com.instaflow.hasyim56.domain.validator.InstagramUrlValidator
 import com.instaflow.hasyim56.domain.validator.TikTokUrlValidator
 import com.instaflow.hasyim56.domain.validator.YouTubeUrlValidator
@@ -127,6 +128,11 @@ class MediaRepositoryImpl private constructor(
                     return@withContext AppResult.Error("INVALID_URL", err.message ?: "URL TikTok tidak valid", false)
                 }.normalizedUrl
             }
+            FacebookUrlValidator.isFacebookUrl(url) -> {
+                FacebookUrlValidator.validate(url).getOrElse { err ->
+                    return@withContext AppResult.Error("INVALID_URL", err.message ?: "URL Facebook tidak valid", false)
+                }.normalizedUrl
+            }
             YouTubeUrlValidator.isYouTubeUrl(url) -> {
                 YouTubeUrlValidator.validate(url).getOrElse { err ->
                     return@withContext AppResult.Error("INVALID_URL", err.message ?: "Invalid YouTube URL", false)
@@ -181,17 +187,23 @@ class MediaRepositoryImpl private constructor(
             val now = System.currentTimeMillis()
             val isTikTok = metadata.platform == MediaPlatform.TIKTOK ||
                 TikTokUrlValidator.isTikTokUrl(metadata.normalizedUrl)
-            val isYouTube = !isTikTok && (
+            val isFacebook = !isTikTok && (
+                metadata.platform == MediaPlatform.FACEBOOK ||
+                    FacebookUrlValidator.isFacebookUrl(metadata.normalizedUrl)
+                )
+            val isYouTube = !isTikTok && !isFacebook && (
                 metadata.platform == MediaPlatform.YOUTUBE ||
                     YouTubeUrlValidator.isYouTubeUrl(metadata.normalizedUrl)
                 )
             val filePrefix = when {
                 isTikTok -> "tiktok"
+                isFacebook -> "facebook"
                 isYouTube -> "youtube"
                 else -> "instaflow"
             }
             val subFolder = metadata.targetFolder ?: when {
                 isTikTok -> TikTokUrlValidator.TIKTOK_FOLDER_NAME
+                isFacebook -> FacebookUrlValidator.FACEBOOK_FOLDER_NAME
                 isYouTube -> YouTubeUrlValidator.YOUTUBE_FOLDER_NAME
                 else -> null
             }
@@ -255,17 +267,23 @@ class MediaRepositoryImpl private constructor(
             val now = System.currentTimeMillis()
             val isTikTok = metadata.platform == MediaPlatform.TIKTOK ||
                 TikTokUrlValidator.isTikTokUrl(job.normalizedUrl)
-            val isYouTube = !isTikTok && (
+            val isFacebook = !isTikTok && (
+                metadata.platform == MediaPlatform.FACEBOOK ||
+                    FacebookUrlValidator.isFacebookUrl(job.normalizedUrl)
+                )
+            val isYouTube = !isTikTok && !isFacebook && (
                 metadata.platform == MediaPlatform.YOUTUBE ||
                     YouTubeUrlValidator.isYouTubeUrl(job.normalizedUrl)
                 )
             val filePrefix = when {
                 isTikTok -> "tiktok"
+                isFacebook -> "facebook"
                 isYouTube -> "youtube"
                 else -> "instaflow"
             }
             val subFolder = metadata.targetFolder ?: when {
                 isTikTok -> TikTokUrlValidator.TIKTOK_FOLDER_NAME
+                isFacebook -> FacebookUrlValidator.FACEBOOK_FOLDER_NAME
                 isYouTube -> YouTubeUrlValidator.YOUTUBE_FOLDER_NAME
                 else -> null
             }
@@ -362,6 +380,7 @@ class MediaRepositoryImpl private constructor(
                 ?: if (isImageJob) Hasyim56InstaloaderBridge.DEFAULT_SUBFOLDER else null
             val retryPrefix = when {
                 TikTokUrlValidator.isTikTokUrl(updated.normalizedUrl) -> "tiktok"
+                FacebookUrlValidator.isFacebookUrl(updated.normalizedUrl) -> "facebook"
                 YouTubeUrlValidator.isYouTubeUrl(updated.normalizedUrl) -> "youtube"
                 else -> "instaflow"
             }
@@ -525,6 +544,7 @@ class MediaRepositoryImpl private constructor(
                         ?: if (isImageJob) Hasyim56InstaloaderBridge.DEFAULT_SUBFOLDER else null
                     val recoverPrefix = when {
                         TikTokUrlValidator.isTikTokUrl(row.normalizedUrl) -> "tiktok"
+                        FacebookUrlValidator.isFacebookUrl(row.normalizedUrl) -> "facebook"
                         YouTubeUrlValidator.isYouTubeUrl(row.normalizedUrl) -> "youtube"
                         else -> "instaflow"
                     }

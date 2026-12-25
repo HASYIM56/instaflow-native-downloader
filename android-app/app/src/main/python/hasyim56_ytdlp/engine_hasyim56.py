@@ -51,6 +51,15 @@ from .errors_hasyim56 import (
     classify_ytdlp_exception_hasyim56,
     redact_sensitive_text_hasyim56,
 )
+from .facebook_hasyim56 import (
+    FACEBOOK_FOLDER_NAME,
+    build_facebook_final_file_info_hasyim56,
+    build_facebook_inspection_metadata_hasyim56,
+    classify_facebook_exception_hasyim56,
+    inspect_facebook_formats_hasyim56,
+    redact_facebook_sensitive_text_hasyim56,
+    sanitize_facebook_filename_hasyim56,
+)
 from .tiktok_hasyim56 import (
     TIKTOK_FOLDER_NAME,
     build_tiktok_final_file_info_hasyim56,
@@ -825,6 +834,7 @@ def inspect_media_hasyim56(
         platform, normalized_url, post_id, media_type = validate_media_url_hasyim56(url)
         is_youtube = platform == "youtube"
         is_tiktok = platform == "tiktok"
+        is_facebook = platform == "facebook"
         ensure_ssl_cert_env()
         try:
             import yt_dlp  # type: ignore
@@ -875,6 +885,12 @@ def inspect_media_hasyim56(
                 remaining_for_probe = max(0.0, deadline - time.monotonic() - 1.5)
                 if is_tiktok:
                     _, fmts = inspect_tiktok_formats_hasyim56(
+                        unwrapped,
+                        has_ffmpeg=has_ffmpeg,
+                        native_muxer_available=bool(native_muxer_available),
+                    )
+                elif is_facebook:
+                    _, fmts = inspect_facebook_formats_hasyim56(
                         unwrapped,
                         has_ffmpeg=has_ffmpeg,
                         native_muxer_available=bool(native_muxer_available),
@@ -997,14 +1013,27 @@ def inspect_media_hasyim56(
                             ) from exc
                         _cache_extracted_info(normalized_url, raw_info)
                         remaining_for_probe = max(0.0, deadline - time.monotonic() - 1.5)
-                        formats = _normalize_formats(
-                            info,
-                            media_type,
-                            ydl=used_ydl,
-                            has_ffmpeg=has_ffmpeg,
-                            native_muxer_available=bool(native_muxer_available),
-                            probe_deadline_sec=remaining_for_probe,
-                        )
+                        if is_tiktok:
+                            _, formats = inspect_tiktok_formats_hasyim56(
+                                info,
+                                has_ffmpeg=has_ffmpeg,
+                                native_muxer_available=bool(native_muxer_available),
+                            )
+                        elif is_facebook:
+                            _, formats = inspect_facebook_formats_hasyim56(
+                                info,
+                                has_ffmpeg=has_ffmpeg,
+                                native_muxer_available=bool(native_muxer_available),
+                            )
+                        else:
+                            formats = _normalize_formats(
+                                info,
+                                media_type,
+                                ydl=used_ydl,
+                                has_ffmpeg=has_ffmpeg,
+                                native_muxer_available=bool(native_muxer_available),
+                                probe_deadline_sec=remaining_for_probe,
+                            )
                     break
 
                 classified = classify_ytdlp_exception_hasyim56(exc, stage="INSPECTING")
@@ -1037,20 +1066,28 @@ def inspect_media_hasyim56(
                 error_category="CONNECTION_TIMEOUT",
             )
         info = _unwrap_primary_entry(raw_info)
-        resolved_post_id = str(info.get("id") or post_id) if is_tiktok else post_id
+        resolved_post_id = str(info.get("id") or post_id) if (is_tiktok or is_facebook) else post_id
         default_handle = (
             "tiktok_creator"
             if is_tiktok
-            else ("youtube_creator" if is_youtube else "instagram_creator")
+            else (
+                "facebook_creator"
+                if is_facebook
+                else ("youtube_creator" if is_youtube else "instagram_creator")
+            )
         )
         default_name = (
             "TikTok Creator"
             if is_tiktok
-            else ("YouTube Creator" if is_youtube else "Instagram Creator")
+            else (
+                "Facebook Creator"
+                if is_facebook
+                else ("YouTube Creator" if is_youtube else "Instagram Creator")
+            )
         )
         author_handle = str(
             (info.get("uploader_id") or info.get("uploader") or info.get("channel") or default_handle)
-            if is_tiktok
+            if (is_tiktok or is_facebook)
             else (info.get("channel") or info.get("uploader_id") or default_handle)
         )
         if not author_handle.startswith("@"):
@@ -1058,6 +1095,8 @@ def inspect_media_hasyim56(
         author_name = str(info.get("uploader") or info.get("creator") or info.get("channel") or default_name)
         tik_tok_meta: Optional[Dict[str, Any]] = None
         tik_tok_raw_formats: Optional[List[Dict[str, Any]]] = None
+        facebook_meta: Optional[Dict[str, Any]] = None
+        facebook_raw_formats: Optional[List[Dict[str, Any]]] = None
         if is_tiktok:
             caption = str(info.get("description") or info.get("title") or f"TikTok video ({resolved_post_id})")
             embed_url = f"https://www.tiktok.com/embed/v2/{resolved_post_id}"
@@ -1073,6 +1112,23 @@ def inspect_media_hasyim56(
                 info=info,
                 has_ffmpeg=has_ffmpeg,
                 native_muxer_available=bool(native_muxer_available),
+            )
+        elif is_facebook:
+            caption = str(info.get("title") or info.get("description") or f"Facebook video ({resolved_post_id})")
+            embed_url = f"https://www.facebook.com/plugins/video.php?href={normalized_url}"
+            target_folder = FACEBOOK_FOLDER_NAME
+            facebook_raw_formats, _ = inspect_facebook_formats_hasyim56(
+                info=info,
+                has_ffmpeg=has_ffmpeg,
+                native_muxer_available=bool(native_muxer_available),
+            )
+            facebook_meta = build_facebook_inspection_metadata_hasyim56(
+                info=info,
+                raw_info=raw_info,
+                original_url=url,
+                normalized_url=normalized_url,
+                fallback_video_id=resolved_post_id,
+                detailed_formats=facebook_raw_formats,
             )
         elif is_youtube:
             caption = str(info.get("title") or info.get("description") or f"YouTube video ({post_id})")
@@ -1123,11 +1179,18 @@ def inspect_media_hasyim56(
             response_payload["tikTokMetadata"] = tik_tok_meta
             response_payload["rawFormats"] = tik_tok_raw_formats or []
             response_payload["qualityOptions"] = formats
+        if is_facebook and facebook_meta is not None:
+            response_payload["facebookMetadata"] = facebook_meta
+            response_payload["rawFormats"] = facebook_raw_formats or []
+            response_payload["qualityOptions"] = formats
         return json.dumps(response_payload, ensure_ascii=False)
     except BaseException as exc:
         if "platform" in locals() and platform == "tiktok":
             classified = classify_tiktok_exception_hasyim56(exc, stage="INSPECTING")
             classified.message = redact_tiktok_sensitive_text_hasyim56(classified.message)
+        elif "platform" in locals() and platform == "facebook":
+            classified = classify_facebook_exception_hasyim56(exc, stage="INSPECTING")
+            classified.message = redact_facebook_sensitive_text_hasyim56(classified.message)
         else:
             classified = classify_ytdlp_exception_hasyim56(exc, stage="INSPECTING")
             classified.message = redact_sensitive_text_hasyim56(classified.message)
@@ -1181,6 +1244,7 @@ def start_download_hasyim56(
         platform, normalized_url, post_id, media_type = validate_media_url_hasyim56(url)
         is_youtube = platform == "youtube"
         is_tiktok = platform == "tiktok"
+        is_facebook = platform == "facebook"
         emit(
             {
                 "pluginSignature": HASYIM56_PLUGIN_SIGNATURE,
@@ -1208,12 +1272,20 @@ def start_download_hasyim56(
         file_prefix = (
             "hasyim56_tiktok"
             if is_tiktok
-            else ("hasyim56_youtube" if is_youtube else "hasyim56_instaflow")
+            else (
+                "hasyim56_facebook"
+                if is_facebook
+                else ("hasyim56_youtube" if is_youtube else "hasyim56_instaflow")
+            )
         )
         target_folder: Optional[str] = (
             TIKTOK_FOLDER_NAME
             if is_tiktok
-            else (YOUTUBE_FOLDER_NAME if is_youtube else None)
+            else (
+                FACEBOOK_FOLDER_NAME
+                if is_facebook
+                else (YOUTUBE_FOLDER_NAME if is_youtube else None)
+            )
         )
         target_name = f"{file_prefix}_{post_id}_{job_id}.{ext}"
         output_path = safe_output_path_hasyim56(work_dir, target_name)
@@ -1861,21 +1933,26 @@ def start_download_hasyim56(
         fallback_handle = (
             "@tiktok_creator"
             if is_tiktok
-            else ("@youtube_creator" if is_youtube else "@instagram_creator")
+            else (
+                "@facebook_creator"
+                if is_facebook
+                else ("@youtube_creator" if is_youtube else "@instagram_creator")
+            )
         )
         raw_handle = str(
             (info.get("uploader_id") or info.get("uploader") or info.get("channel") or fallback_handle)
-            if is_tiktok
+            if (is_tiktok or is_facebook)
             else (info.get("channel") or info.get("uploader_id") or fallback_handle)
         )
         if not raw_handle.startswith("@"):
             raw_handle = "@" + raw_handle.lstrip("@")
-        resolved_post_id = str(info.get("id") or post_id) if is_tiktok else post_id
-        suggested_file_name = (
-            sanitize_tiktok_filename_hasyim56(info.get("title"), resolved_post_id, actual_ext)
-            if is_tiktok
-            else os.path.basename(final_path)
-        )
+        resolved_post_id = str(info.get("id") or post_id) if (is_tiktok or is_facebook) else post_id
+        if is_tiktok:
+            suggested_file_name = sanitize_tiktok_filename_hasyim56(info.get("title"), resolved_post_id, actual_ext)
+        elif is_facebook:
+            suggested_file_name = sanitize_facebook_filename_hasyim56(info.get("title"), resolved_post_id, actual_ext)
+        else:
+            suggested_file_name = os.path.basename(final_path)
 
         payload: Dict[str, Any] = {
             "ok": True,
@@ -1889,7 +1966,7 @@ def start_download_hasyim56(
             "formatId": format_id,
             "container": actual_ext,
             "filePath": final_path,
-            "fileName": suggested_file_name if is_tiktok else os.path.basename(final_path),
+            "fileName": suggested_file_name if (is_tiktok or is_facebook) else os.path.basename(final_path),
             "sizeBytes": file_size,
             "title": str(info.get("title") or resolved_post_id),
             "authorHandle": raw_handle,
@@ -1914,12 +1991,40 @@ def start_download_hasyim56(
                 normalized_url=normalized_url,
                 fallback_video_id=resolved_post_id,
             )
+        elif is_facebook:
+            if is_temp_download_file_hasyim56(final_path):
+                raise Hasyim56EngineError(
+                    "EXTRACTION_FAILED",
+                    "File unduhan Facebook belum selesai (.part/.ytdl/.tmp/.aria2).",
+                    retryable=True,
+                    stage="FINALIZING",
+                )
+            fb_detailed, _ = inspect_facebook_formats_hasyim56(
+                info=info,
+                has_ffmpeg=bool(ffmpeg_location and os.path.isfile(ffmpeg_location)),
+                native_muxer_available=bool(native_muxer_available),
+            )
+            payload["finalFileInfo"] = build_facebook_final_file_info_hasyim56(
+                file_path=final_path,
+                info=info,
+                actual_ext=actual_ext,
+            )
+            payload["facebookMetadata"] = build_facebook_inspection_metadata_hasyim56(
+                info=info,
+                raw_info=raw_info,
+                original_url=url,
+                normalized_url=normalized_url,
+                fallback_video_id=resolved_post_id,
+                detailed_formats=fb_detailed,
+            )
         if resolved_format_selector:
             payload["resolvedFormatSelector"] = resolved_format_selector
         return json.dumps(payload, ensure_ascii=False)
     except BaseException as exc:
         if "platform" in locals() and platform == "tiktok":
             err = classify_tiktok_exception_hasyim56(exc, stage="PROCESSING")
+        elif "platform" in locals() and platform == "facebook":
+            err = classify_facebook_exception_hasyim56(exc, stage="PROCESSING")
         else:
             err = classify_ytdlp_exception_hasyim56(exc, stage="PROCESSING")
         return err.to_json()

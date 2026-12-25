@@ -32,7 +32,10 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import coil.Coil
 import coil.request.Disposable
 import coil.request.ImageRequest
@@ -41,6 +44,12 @@ import com.instaflow.hasyim56.R
 import com.instaflow.hasyim56.core.logging.InstaFlowLog
 import com.instaflow.hasyim56.domain.model.MediaFormat
 import com.instaflow.hasyim56.domain.model.MediaPlatform
+import com.instaflow.hasyim56.floating.ui.FloatingUiConfig
+import com.instaflow.hasyim56.floating.ui.FloatingUiOverlayRenderer
+import com.instaflow.hasyim56.floating.ui.FloatingUiStateProjector
+import com.instaflow.hasyim56.floating.ui.FloatingUiSyncPrefs
+import com.instaflow.hasyim56.floating.ui.FloatingUiVariant
+import com.instaflow.hasyim56.floating.ui.OverlayLifecycleOwner
 import com.instaflow.hasyim56.ui.theme.MochiPalettes
 import com.instaflow.hasyim56.ui.theme.MochiThemeTokens
 import com.instaflow.hasyim56.ui.theme.ThemeSyncPrefs
@@ -59,7 +68,7 @@ import kotlin.math.abs
 /**
  * Manages the native Android [WindowManager] floating popup overlay (`TYPE_APPLICATION_OVERLAY`).
  *
- * Enhanced as a self-contained control center for Instagram & YouTube URL inspection,
+ * Enhanced as a self-contained control center for Instagram, YouTube, TikTok & Facebook URL inspection,
  * metadata/thumbnail preview, quality/format selection, background download execution,
  * real-time progress tracking, minimize-to-chip mode, cancellation, retry, and file opening —
  * without requiring users to switch to or open [MainActivity].
@@ -98,6 +107,13 @@ class FloatingPopupManager @Inject constructor(
         get() = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
 
     private var overlayView: View? = null
+    private var composeOverlayView: ComposeView? = null
+    private var composeLifecycleOwner: OverlayLifecycleOwner? = null
+    private var activeOverlayVariant: FloatingUiVariant = FloatingUiVariant.LEGACY
+    private val composeConfigState = mutableStateOf(FloatingUiConfig())
+    private val composeModelState = mutableStateOf(FloatingUiStateProjector.project(FloatingPopupUiState.Hidden))
+    private val composeAppDarkState = mutableStateOf(true)
+    private val composeCollapsedState = mutableStateOf(false)
     private var layoutParams: WindowManager.LayoutParams? = null
     private var stateObserverJob: Job? = null
     private var thumbnailDisposable: Disposable? = null
@@ -109,6 +125,7 @@ class FloatingPopupManager @Inject constructor(
     private var inlineFeedbackIsError: Boolean = false
     private var lastRenderedFormatsSignature: String = ""
     private var lastAppliedThemeId: String? = null
+    private var currentPlatformFallback: MediaPlatform = MediaPlatform.INSTAGRAM
 
     /**
      * Shows the floating popup for [link] if overlay permission is granted.
@@ -125,6 +142,7 @@ class FloatingPopupManager @Inject constructor(
         inlineFeedbackMessage = null
         inlineFeedbackIsError = false
         isMinimized = false
+        currentPlatformFallback = link.platform
         val accepted = stateManager.showDetected(link)
         attachOverlayOnMainThread()
         if (autoInspect && !link.isDirectMediaUrl) {
@@ -143,9 +161,13 @@ class FloatingPopupManager @Inject constructor(
 
     /**
      * Opens the Floating Popup Control Center directly (e.g., from Settings or quick shortcut)
-     * so users can paste or type an Instagram or YouTube URL without switching apps.
+     * so users can paste or type a supported HTTPS URL (Instagram, YouTube, TikTok, or Facebook)
+     * without switching apps.
      */
-    fun showControlCenter(initialUrl: String? = null): Boolean {
+    fun showControlCenter(
+        initialUrl: String? = null,
+        platformFallback: MediaPlatform? = null
+    ): Boolean {
         if (!permissionManager.canDrawOverlays()) {
             InstaFlowLog.w(TAG, "Overlay permission not granted; cannot launch floating control center")
             return false
@@ -153,10 +175,29 @@ class FloatingPopupManager @Inject constructor(
         isMinimized = false
         inlineFeedbackMessage = null
         inlineFeedbackIsError = false
+        if (platformFallback != null) {
+            currentPlatformFallback = platformFallback
+        }
         if (!initialUrl.isNullOrBlank()) {
-            val detection = socialLinkDetector.detectFromText(initialUrl, LinkSource.MANUAL, recordForDedup = false)
-            if (detection is LinkDetectionResult.Detected) {
-                return showForLink(detection.link, autoInspect = true)
+            when (val detection = socialLinkDetector.detectFromText(initialUrl, LinkSource.MANUAL, recordForDedup = false)) {
+                is LinkDetectionResult.Detected -> {
+                    return showForLink(detection.link, autoInspect = true)
+                }
+                is LinkDetectionResult.Duplicate -> {
+                    val revalidated = socialLinkDetector.validateSingleUrl(
+                        detection.normalizedUrl,
+                        LinkSource.MANUAL,
+                        recordForDedup = false
+                    )
+                    if (revalidated is LinkDetectionResult.Detected) {
+                        return showForLink(revalidated.link, autoInspect = true)
+                    }
+                }
+                is LinkDetectionResult.Invalid -> {
+                    inlineFeedbackMessage = detection.reason
+                    inlineFeedbackIsError = true
+                }
+                is LinkDetectionResult.Empty -> Unit
             }
         }
         if (stateManager.state.value is FloatingPopupUiState.Hidden) {
@@ -200,6 +241,32 @@ class FloatingPopupManager @Inject constructor(
         cancelThumbnailLoad()
         mediaController.dispose()
         detachOverlayOnMainThread()
+    }
+
+    /**
+     * Applies updated floating UI customization settings immediately if an overlay is currently open.
+     */
+    fun refreshOverlayStyle() {
+        val action = {
+            if (isAttached) {
+                val desiredConfig = FloatingUiSyncPrefs.getSavedConfig(appContext)
+                if (desiredConfig.variant != activeOverlayVariant) {
+                    detachInternal()
+                    attachInternal()
+                } else if (activeOverlayVariant != FloatingUiVariant.LEGACY) {
+                    composeConfigState.value = desiredConfig
+                    composeAppDarkState.value = ThemeSyncPrefs.getSavedTheme(appContext).isDark
+                    updateWindowBlur(desiredConfig)
+                } else {
+                    overlayView?.let { applyThemePalette(it, resolveTokens(), force = true) }
+                }
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action()
+        } else {
+            mainHandler.post(action)
+        }
     }
 
     fun openMainApp(link: DetectedSocialLink?) {
@@ -282,9 +349,28 @@ class FloatingPopupManager @Inject constructor(
             return
         }
         val wm = windowManager ?: return
+        val uiConfig = FloatingUiSyncPrefs.getSavedConfig(appContext)
         if (isAttached && overlayView != null) {
-            applyThemePalette(overlayView!!)
-            renderState(stateManager.state.value)
+            if (uiConfig.variant != activeOverlayVariant) {
+                detachInternal()
+            } else if (uiConfig.variant == FloatingUiVariant.LEGACY) {
+                applyThemePalette(overlayView!!)
+                renderState(stateManager.state.value)
+                return
+            } else {
+                composeConfigState.value = uiConfig
+                composeAppDarkState.value = ThemeSyncPrefs.getSavedTheme(appContext).isDark
+                composeModelState.value = FloatingUiStateProjector.project(
+                    state = stateManager.state.value,
+                    platformFallback = currentPlatformFallback
+                )
+                updateWindowBlur(uiConfig)
+                return
+            }
+        }
+
+        if (uiConfig.variant != FloatingUiVariant.LEGACY) {
+            attachComposeOverlayInternal(wm, uiConfig)
             return
         }
 
@@ -328,10 +414,207 @@ class FloatingPopupManager @Inject constructor(
         if (!added) return
 
         overlayView = root
+        composeOverlayView = null
+        activeOverlayVariant = FloatingUiVariant.LEGACY
         layoutParams = params
         isAttached = true
         startObservingState()
         renderState(stateManager.state.value)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachComposeOverlayInternal(wm: WindowManager, uiConfig: FloatingUiConfig) {
+        val isDock = uiConfig.variant == FloatingUiVariant.GLASS_DOCK
+        val density = appContext.resources.displayMetrics.density
+        val screenW = appContext.resources.displayMetrics.widthPixels
+        val islandHorizontalMarginPx = (12 * density).toInt()
+        val islandMaxPx = (350 * density).toInt()
+        val widthPx = if (isDock) {
+            WindowManager.LayoutParams.MATCH_PARENT
+        } else {
+            (screenW - islandHorizontalMarginPx * 2)
+                .coerceIn((260 * density).toInt(), islandMaxPx.coerceAtLeast((260 * density).toInt()))
+        }
+        val topOffsetPx = if (isDock) 0 else (18 * density).toInt()
+
+        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        val params = WindowManager.LayoutParams(
+            widthPx,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            baseFlags,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
+            y = topOffsetPx
+            applyWindowBlurFlags(this, uiConfig, density)
+        }
+
+        composeConfigState.value = uiConfig
+        composeAppDarkState.value = ThemeSyncPrefs.getSavedTheme(appContext).isDark
+        composeCollapsedState.value = isMinimized
+        composeModelState.value = FloatingUiStateProjector.project(
+            state = stateManager.state.value,
+            platformFallback = currentPlatformFallback
+        )
+
+        val owner = OverlayLifecycleOwner()
+        val composeView = ComposeView(appContext).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                val activeConfig = composeConfigState.value
+                val activeModel = composeModelState.value
+                val appDark = composeAppDarkState.value
+                val collapsed = composeCollapsedState.value
+                FloatingUiOverlayRenderer(
+                    config = activeConfig,
+                    model = activeModel,
+                    appThemeIsDark = appDark,
+                    isCollapsed = collapsed,
+                    onToggleCollapse = {
+                        val next = !composeCollapsedState.value
+                        composeCollapsedState.value = next
+                        isMinimized = next
+                    },
+                    onPrimaryAction = { handlePrimaryOverlayAction() },
+                    onSecondaryAction = { handleSecondaryOverlayAction() },
+                    onDismiss = { dismissPopup() },
+                    onOpenApp = { openMainApp(stateManager.currentLink) }
+                )
+            }
+        }
+
+        if (!isDock) {
+            val touchSlop = ViewConfiguration.get(appContext).scaledTouchSlop
+            var initialY = 0
+            var initialTouchY = 0f
+            var dragging = false
+            composeView.setOnTouchListener { v, event ->
+                val activeWm = windowManager ?: return@setOnTouchListener false
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initialY = params.y
+                        initialTouchY = event.rawY
+                        dragging = false
+                        false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val deltaY = (event.rawY - initialTouchY).toInt()
+                        if (abs(deltaY) > touchSlop) {
+                            dragging = true
+                        }
+                        if (dragging) {
+                            val maxY = (appContext.resources.displayMetrics.heightPixels - v.height - 48)
+                                .coerceAtLeast(24)
+                            params.y = (initialY + deltaY).coerceIn(12, maxY)
+                            runCatching { activeWm.updateViewLayout(v, params) }
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    MotionEvent.ACTION_UP,
+                    MotionEvent.ACTION_CANCEL -> {
+                        val consumed = dragging
+                        dragging = false
+                        consumed
+                    }
+                    else -> false
+                }
+            }
+        }
+
+        owner.attachTo(composeView)
+
+        val added = runCatching {
+            wm.addView(composeView, params)
+            true
+        }.onFailure { err ->
+            InstaFlowLog.e(TAG, "Unable to add Compose TYPE_APPLICATION_OVERLAY view", err)
+            owner.detach()
+        }.getOrDefault(false)
+
+        if (!added) return
+
+        overlayView = composeView
+        composeOverlayView = composeView
+        composeLifecycleOwner = owner
+        activeOverlayVariant = uiConfig.variant
+        layoutParams = params
+        isAttached = true
+        startObservingState()
+    }
+
+    private fun applyWindowBlurFlags(
+        params: WindowManager.LayoutParams,
+        config: FloatingUiConfig,
+        density: Float
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val blurEnabled = runCatching {
+                windowManager?.isCrossWindowBlurEnabled == true
+            }.getOrDefault(false)
+            val blurPx = config.effectiveBlurRadiusPx(density)
+            if (blurEnabled && blurPx > 0) {
+                params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                params.blurBehindRadius = blurPx
+            } else {
+                params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                params.blurBehindRadius = 0
+            }
+        }
+    }
+
+    private fun updateWindowBlur(config: FloatingUiConfig) {
+        val view = composeOverlayView ?: return
+        val params = layoutParams ?: return
+        val wm = windowManager ?: return
+        val density = appContext.resources.displayMetrics.density
+        applyWindowBlurFlags(params, config, density)
+        runCatching { wm.updateViewLayout(view, params) }
+    }
+
+    private fun handlePrimaryOverlayAction() {
+        when (val current = stateManager.state.value) {
+            is FloatingPopupUiState.Hidden -> openMainApp(null)
+            is FloatingPopupUiState.Detected -> {
+                if (current.link.isDirectMediaUrl) {
+                    downloadHandler.startDownload(current.link)
+                } else {
+                    mediaController.inspectLink(current.link)
+                }
+            }
+            is FloatingPopupUiState.Ready -> mediaController.startSelectedDownload()
+            is FloatingPopupUiState.Downloading -> mediaController.cancelActiveDownload()
+            is FloatingPopupUiState.Inspecting -> mediaController.cancelInspection()
+            is FloatingPopupUiState.Success -> {
+                if (!current.outputUri.isNullOrBlank()) {
+                    openSavedFile(current.outputUri)
+                } else {
+                    dismissPopup()
+                }
+            }
+            is FloatingPopupUiState.Error -> {
+                if (current.retryable) {
+                    mediaController.retryLastAction()
+                } else if (!current.link.isDirectMediaUrl) {
+                    mediaController.inspectLink(current.link)
+                } else {
+                    openMainApp(current.link)
+                }
+            }
+            is FloatingPopupUiState.Loading -> Unit
+        }
+    }
+
+    private fun handleSecondaryOverlayAction() {
+        when (stateManager.state.value) {
+            is FloatingPopupUiState.Ready,
+            is FloatingPopupUiState.Downloading -> openMainApp(stateManager.currentLink)
+            else -> dismissPopup()
+        }
     }
 
     private fun detachInternal() {
@@ -352,6 +635,10 @@ class FloatingPopupManager @Inject constructor(
                     runCatching { wm.removeView(view) }
                 }
         }
+        composeLifecycleOwner?.detach()
+        composeLifecycleOwner = null
+        composeOverlayView = null
+        activeOverlayVariant = FloatingUiVariant.LEGACY
         overlayView = null
         layoutParams = null
         isAttached = false
@@ -409,7 +696,7 @@ class FloatingPopupManager @Inject constructor(
         }
         setWindowFocusable(false)
         if (raw.isEmpty()) {
-            inlineFeedbackMessage = "Paste an Instagram or YouTube HTTPS URL first."
+            inlineFeedbackMessage = "Paste a supported HTTPS URL (${SocialLinkDetector.SUPPORTED_PLATFORMS_LABEL}) first."
             inlineFeedbackIsError = true
             renderState(stateManager.state.value)
             return
@@ -419,6 +706,7 @@ class FloatingPopupManager @Inject constructor(
             is LinkDetectionResult.Detected -> {
                 inlineFeedbackMessage = null
                 inlineFeedbackIsError = false
+                currentPlatformFallback = detection.link.platform
                 mediaController.inspectLink(detection.link)
             }
             is LinkDetectionResult.Duplicate -> {
@@ -426,6 +714,7 @@ class FloatingPopupManager @Inject constructor(
                 if (reval is LinkDetectionResult.Detected) {
                     inlineFeedbackMessage = null
                     inlineFeedbackIsError = false
+                    currentPlatformFallback = reval.link.platform
                     mediaController.inspectLink(reval.link)
                 }
             }
@@ -435,7 +724,7 @@ class FloatingPopupManager @Inject constructor(
                 renderState(stateManager.state.value)
             }
             is LinkDetectionResult.Empty -> {
-                inlineFeedbackMessage = "Paste an Instagram or YouTube HTTPS URL first."
+                inlineFeedbackMessage = "Paste a supported HTTPS URL (${SocialLinkDetector.SUPPORTED_PLATFORMS_LABEL}) first."
                 inlineFeedbackIsError = true
                 renderState(stateManager.state.value)
             }
@@ -589,6 +878,15 @@ class FloatingPopupManager @Inject constructor(
     }
 
     private fun renderState(state: FloatingPopupUiState) {
+        if (activeOverlayVariant != FloatingUiVariant.LEGACY && composeOverlayView != null) {
+            composeConfigState.value = FloatingUiSyncPrefs.getSavedConfig(appContext)
+            composeAppDarkState.value = ThemeSyncPrefs.getSavedTheme(appContext).isDark
+            composeModelState.value = FloatingUiStateProjector.project(
+                state = state,
+                platformFallback = currentPlatformFallback
+            )
+            return
+        }
         val root = overlayView ?: return
         val tokens = resolveTokens()
         applyThemePalette(root, tokens)
@@ -676,7 +974,7 @@ class FloatingPopupManager @Inject constructor(
                 platformView?.text = "INSTAFLOW"
                 statusView?.text = "Control Center"
                 statusView?.setTextColor(secondaryColor)
-                urlView?.text = "Instagram & YouTube direct floating downloader"
+                urlView?.text = "${SocialLinkDetector.SUPPORTED_PLATFORMS_SUMMARY} direct floating downloader"
                 messageView?.text = inlineFeedbackMessage
                     ?: "Paste a link above and tap Inspect to view title, thumbnail, and qualities."
                 messageView?.setTextColor(if (inlineFeedbackIsError) errorColor else secondaryColor)
@@ -814,7 +1112,8 @@ class FloatingPopupManager @Inject constructor(
                     badgeView?.text = "${state.progressPercent}%"
                     titleView?.text = state.title ?: state.link.mediaId
                     authorView?.text = state.formatLabel ?: state.link.platform.label
-                    destView?.text = FloatingPopupMediaController.destinationLabelFor(state.link.platform)
+                    val chosenFormat = state.metadata?.formats?.firstOrNull { it.id == state.selectedFormatId }
+                    destView?.text = FloatingPopupMediaController.destinationLabelFor(state.link.platform, chosenFormat)
                     loadThumbnail(thumbView, state.thumbnailUrl, state.link.platform)
                 }
 
@@ -1057,6 +1356,7 @@ class FloatingPopupManager @Inject constructor(
 
         val referer = when (platform) {
             MediaPlatform.TIKTOK -> "https://www.tiktok.com/"
+            MediaPlatform.FACEBOOK -> "https://www.facebook.com/"
             MediaPlatform.YOUTUBE -> "https://www.youtube.com/"
             MediaPlatform.INSTAGRAM -> "https://www.instagram.com/"
         }
@@ -1083,6 +1383,7 @@ class FloatingPopupManager @Inject constructor(
     private fun cancelThumbnailLoad() {
         thumbnailDisposable?.dispose()
         thumbnailDisposable = null
+        loadedThumbnailUrl = null
     }
 
     private fun resolveTokens(): MochiThemeTokens {

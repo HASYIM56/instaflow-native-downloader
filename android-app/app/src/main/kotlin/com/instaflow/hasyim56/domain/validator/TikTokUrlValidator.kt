@@ -49,6 +49,7 @@ object TikTokUrlValidator {
     fun detectPlatform(rawUrl: String): MediaPlatform {
         return when {
             isTikTokUrl(rawUrl) -> MediaPlatform.TIKTOK
+            FacebookUrlValidator.isFacebookUrl(rawUrl) -> MediaPlatform.FACEBOOK
             YouTubeUrlValidator.isYouTubeUrl(rawUrl) -> MediaPlatform.YOUTUBE
             else -> MediaPlatform.INSTAGRAM
         }
@@ -57,6 +58,7 @@ object TikTokUrlValidator {
     fun targetFolderFor(rawUrl: String): String? {
         return when {
             isTikTokUrl(rawUrl) -> TIKTOK_FOLDER_NAME
+            FacebookUrlValidator.isFacebookUrl(rawUrl) -> FacebookUrlValidator.FACEBOOK_FOLDER_NAME
             YouTubeUrlValidator.isYouTubeUrl(rawUrl) -> YouTubeUrlValidator.YOUTUBE_FOLDER_NAME
             else -> null
         }

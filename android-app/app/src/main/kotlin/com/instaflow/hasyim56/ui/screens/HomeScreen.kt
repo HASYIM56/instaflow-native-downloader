@@ -157,6 +157,7 @@ fun HomeScreen(
                         Text(
                             text = when (state.selectedPlatform) {
                                 MediaPlatform.TIKTOK -> "Paste a public TikTok video or short link (vm/vt.tiktok.com) to inspect formats and download cleanly to TikTok."
+                                MediaPlatform.FACEBOOK -> "Paste a public Facebook video, Watch, Reel, share, or fb.watch link to inspect formats and download cleanly to Facebook."
                                 MediaPlatform.YOUTUBE -> "Paste a YouTube video, Shorts, or music link to preview formats and download cleanly to Youtube."
                                 MediaPlatform.INSTAGRAM -> "Paste an Instagram post, reel, or video link to preview formats and download cleanly."
                             },
@@ -178,6 +179,7 @@ fun HomeScreen(
                         Text(
                             text = when (state.selectedPlatform) {
                                 MediaPlatform.TIKTOK -> "TikTok Downloader"
+                                MediaPlatform.FACEBOOK -> "Facebook Downloader"
                                 MediaPlatform.YOUTUBE -> "YouTube Downloader"
                                 MediaPlatform.INSTAGRAM -> "Instagram Downloader"
                             },
@@ -197,6 +199,7 @@ fun HomeScreen(
                                     onUrlChanged(
                                         when (state.selectedPlatform) {
                                             MediaPlatform.TIKTOK -> "https://www.tiktok.com/@tiktok/video/7106594312292453675"
+                                            MediaPlatform.FACEBOOK -> "https://www.facebook.com/watch/?v=10153231379946729"
                                             MediaPlatform.YOUTUBE -> "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
                                             MediaPlatform.INSTAGRAM -> "https://www.instagram.com/reel/C8xYzDemo01/"
                                         }
@@ -214,6 +217,7 @@ fun HomeScreen(
                         Text(
                             when (state.selectedPlatform) {
                                 MediaPlatform.TIKTOK -> "https://www.tiktok.com/@user/video/..."
+                                MediaPlatform.FACEBOOK -> "https://www.facebook.com/watch/?v=..."
                                 MediaPlatform.YOUTUBE -> "https://www.youtube.com/watch?v=..."
                                 MediaPlatform.INSTAGRAM -> "https://www.instagram.com/reel/..."
                             },
@@ -400,6 +404,7 @@ fun HomeScreen(
                                 ) {
                                     val badgePrefix = when (meta.platform) {
                                         MediaPlatform.TIKTOK -> "TIKTOK · "
+                                        MediaPlatform.FACEBOOK -> "FACEBOOK · "
                                         MediaPlatform.YOUTUBE -> "YOUTUBE · "
                                         MediaPlatform.INSTAGRAM -> ""
                                     }
@@ -511,6 +516,44 @@ fun HomeScreen(
                                     if (tt.tags.isNotEmpty()) {
                                         Text(
                                             text = tt.tags.take(6).joinToString(" ") { "#$it" },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.textTertiary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        meta.facebookDetails?.let { fb ->
+                            val statsParts = buildList {
+                                fb.qualityTierSummary?.let { add("Quality: $it") }
+                                fb.viewCount?.let { add("${it} views") }
+                                fb.likeCount?.let { add("${it} likes") }
+                                fb.commentCount?.let { add("${it} comments") }
+                                fb.repostCount?.let { add("${it} shares") }
+                                fb.availability?.let { add(it) }
+                            }
+                            if (statsParts.isNotEmpty() || fb.tags.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(tokens.bgElevated, RoundedCornerShape(16.dp))
+                                        .border(1.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (statsParts.isNotEmpty()) {
+                                        Text(
+                                            text = statsParts.joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.textSecondary
+                                        )
+                                    }
+                                    if (fb.tags.isNotEmpty()) {
+                                        Text(
+                                            text = fb.tags.take(6).joinToString(" ") { "#$it" },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = tokens.textTertiary,
                                             maxLines = 2,

@@ -403,6 +403,7 @@ fun HistoryScreen(
                                 )
                                 val platformPrefix = when (item.platform) {
                                     MediaPlatform.TIKTOK -> "TikTok · "
+                                    MediaPlatform.FACEBOOK -> "Facebook · "
                                     MediaPlatform.YOUTUBE -> "YouTube · "
                                     MediaPlatform.INSTAGRAM -> ""
                                 }

@@ -15,6 +15,7 @@ import com.instaflow.hasyim56.domain.model.MediaFormat
 import com.instaflow.hasyim56.domain.model.MediaMetadata
 import com.instaflow.hasyim56.domain.model.MediaPlatform
 import com.instaflow.hasyim56.domain.model.MediaType
+import com.instaflow.hasyim56.domain.validator.FacebookUrlValidator
 import com.instaflow.hasyim56.domain.validator.TikTokUrlValidator
 import com.instaflow.hasyim56.domain.validator.YouTubeUrlValidator
 import kotlinx.coroutines.CancellationException
@@ -96,11 +97,13 @@ class Hasyim56LocalMediaEngine(
         fun isInstagramUrl(url: String): Boolean =
             !YouTubeUrlValidator.isYouTubeUrl(url) &&
                 !TikTokUrlValidator.isTikTokUrl(url) &&
+                !FacebookUrlValidator.isFacebookUrl(url) &&
                 INSTAGRAM_HOST_REGEX.containsMatchIn(url.trim())
 
         fun isInstagramPostUrl(url: String): Boolean =
             !YouTubeUrlValidator.isYouTubeUrl(url) &&
                 !TikTokUrlValidator.isTikTokUrl(url) &&
+                !FacebookUrlValidator.isFacebookUrl(url) &&
                 INSTAGRAM_POST_URL_REGEX.matches(url.trim())
 
         fun isInstaloaderFormatId(formatId: String): Boolean =
@@ -364,9 +367,11 @@ class Hasyim56LocalMediaEngine(
         val igJobId = "${inspectJobId}_ig"
         val isYouTube = YouTubeUrlValidator.isYouTubeUrl(normalizedUrl)
         val isTikTok = TikTokUrlValidator.isTikTokUrl(normalizedUrl)
+        val isFacebook = FacebookUrlValidator.isFacebookUrl(normalizedUrl)
         val isIg = isInstagramUrl(normalizedUrl)
         val platformLabel = when {
             isTikTok -> "tiktok"
+            isFacebook -> "facebook"
             isYouTube -> "youtube"
             isIg -> "instagram"
             else -> "unknown"
@@ -401,7 +406,7 @@ class Hasyim56LocalMediaEngine(
                 // For Instagram /p/ posts, detect GraphImage / GraphSidecar / GraphVideo via Instaloader first
                 // so images and carousels never hit yt-dlp's "There is no video in this post" error.
                 // Cap Instaloader's pre-detect budget so yt-dlp always retains enough time on slow networks.
-                if (!isYouTube && !isTikTok && isInstagramPostUrl(normalizedUrl) && instaloaderBridge != null) {
+                if (!isYouTube && !isTikTok && !isFacebook && isInstagramPostUrl(normalizedUrl) && instaloaderBridge != null) {
                     triedInstaloader = true
                     val instaloaderBudgetMs = minOf(18_000L, (effectiveTimeoutMs / 2L).coerceAtLeast(6_000L))
                     val detected = inspectWithInstaloader(
@@ -636,6 +641,7 @@ class Hasyim56LocalMediaEngine(
                     it.isNotBlank() && it != "null"
                 } ?: when (parsedPlatform) {
                     MediaPlatform.TIKTOK -> TikTokUrlValidator.TIKTOK_FOLDER_NAME
+                    MediaPlatform.FACEBOOK -> FacebookUrlValidator.FACEBOOK_FOLDER_NAME
                     MediaPlatform.YOUTUBE -> YouTubeUrlValidator.YOUTUBE_FOLDER_NAME
                     MediaPlatform.INSTAGRAM -> null
                 }
@@ -695,6 +701,16 @@ class Hasyim56LocalMediaEngine(
                     val finalCheck = Hasyim56TikTokMediaHelper.inspectFinalFile(
                         file = tempFile,
                         fallbackInfo = Hasyim56TikTokMediaHelper.parseFinalFileInfo(obj.optJSONObject("finalFileInfo"))
+                    )
+                    if (!finalCheck.valid) {
+                        return@withActivityWatchdog Result.failure(
+                            IllegalStateException("OUTPUT_INVALID: ${finalCheck.validationMessage}")
+                        )
+                    }
+                } else if (parsedPlatform == MediaPlatform.FACEBOOK) {
+                    val finalCheck = Hasyim56FacebookMediaHelper.inspectFinalFile(
+                        file = tempFile,
+                        fallbackInfo = Hasyim56FacebookMediaHelper.parseFinalFileInfo(obj.optJSONObject("finalFileInfo"))
                     )
                     if (!finalCheck.valid) {
                         return@withActivityWatchdog Result.failure(
@@ -1085,16 +1101,19 @@ class Hasyim56LocalMediaEngine(
             it.isNotBlank() && it != "null"
         } ?: when (parsedPlatform) {
             MediaPlatform.TIKTOK -> TikTokUrlValidator.TIKTOK_FOLDER_NAME
+            MediaPlatform.FACEBOOK -> FacebookUrlValidator.FACEBOOK_FOLDER_NAME
             MediaPlatform.YOUTUBE -> YouTubeUrlValidator.YOUTUBE_FOLDER_NAME
             MediaPlatform.INSTAGRAM -> null
         }
         val defaultHandle = when (parsedPlatform) {
             MediaPlatform.TIKTOK -> "@tiktok_creator"
+            MediaPlatform.FACEBOOK -> "@facebook_creator"
             MediaPlatform.YOUTUBE -> "@youtube_creator"
             MediaPlatform.INSTAGRAM -> "@instagram_creator"
         }
         val defaultName = when (parsedPlatform) {
             MediaPlatform.TIKTOK -> "TikTok Creator"
+            MediaPlatform.FACEBOOK -> "Facebook Creator"
             MediaPlatform.YOUTUBE -> "YouTube Creator"
             MediaPlatform.INSTAGRAM -> "Instagram Creator"
         }
@@ -1154,6 +1173,11 @@ class Hasyim56LocalMediaEngine(
         } else {
             null
         }
+        val facebookDetails = if (parsedPlatform == MediaPlatform.FACEBOOK) {
+            Hasyim56FacebookMediaHelper.parseInspectionMetadata(obj.optJSONObject("facebookMetadata"))
+        } else {
+            null
+        }
 
         return AppResult.Success(
             MediaMetadata(
@@ -1173,7 +1197,8 @@ class Hasyim56LocalMediaEngine(
                 availableMaxAudioKbps = obj.optInt("availableMaxAudioKbps", 0),
                 platform = parsedPlatform,
                 targetFolder = parsedFolder,
-                tikTokDetails = tikTokDetails
+                tikTokDetails = tikTokDetails,
+                facebookDetails = facebookDetails
             )
         )
     }

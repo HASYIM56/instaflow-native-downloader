@@ -20,7 +20,7 @@
     <string name="floating_popup_paste">Paste</string>
     <string name="floating_popup_minimize">Minimize</string>
     <string name="floating_popup_expand">Expand</string>
-    <string name="floating_popup_url_hint">Paste Instagram or YouTube HTTPS link</string>
+    <string name="floating_popup_url_hint">Paste IG, YT, TikTok, or FB HTTPS link</string>
     <string name="floating_popup_quality_heading">Available Qualities</string>
     <string name="floating_popup_cancel">Cancel</string>
     <string name="floating_popup_retry">Retry</string>

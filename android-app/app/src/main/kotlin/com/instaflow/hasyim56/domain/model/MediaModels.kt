@@ -1,17 +1,20 @@
 package com.instaflow.hasyim56.domain.model
 
+import com.instaflow.hasyim56.floating.ui.FloatingUiConfig
 import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
 
 enum class MediaPlatform(val id: String, val label: String) {
     INSTAGRAM("instagram", "Instagram"),
     YOUTUBE("youtube", "YouTube"),
-    TIKTOK("tiktok", "TikTok");
+    TIKTOK("tiktok", "TikTok"),
+    FACEBOOK("facebook", "Facebook");
 
     companion object {
         fun fromId(raw: String?): MediaPlatform {
             return when {
                 raw.equals("youtube", ignoreCase = true) -> YOUTUBE
                 raw.equals("tiktok", ignoreCase = true) -> TIKTOK
+                raw.equals("facebook", ignoreCase = true) -> FACEBOOK
                 else -> INSTAGRAM
             }
         }
@@ -76,7 +79,8 @@ data class MediaMetadata(
     val availableMaxAudioKbps: Int = 0,
     val platform: MediaPlatform = MediaPlatform.INSTAGRAM,
     val targetFolder: String? = null,
-    val tikTokDetails: TikTokInspectionMetadata? = null
+    val tikTokDetails: TikTokInspectionMetadata? = null,
+    val facebookDetails: FacebookInspectionMetadata? = null
 )
 
 data class DownloadRecord(
@@ -108,6 +112,10 @@ data class DownloadRecord(
         get() = when {
             normalizedUrl.contains("tiktok.com", ignoreCase = true) ||
                 fileName?.startsWith("tiktok_", ignoreCase = true) == true -> MediaPlatform.TIKTOK
+            normalizedUrl.contains("facebook.com", ignoreCase = true) ||
+                normalizedUrl.contains("fb.watch", ignoreCase = true) ||
+                normalizedUrl.contains("fb.com", ignoreCase = true) ||
+                fileName?.startsWith("facebook_", ignoreCase = true) == true -> MediaPlatform.FACEBOOK
             normalizedUrl.contains("youtube.com", ignoreCase = true) ||
                 normalizedUrl.contains("youtube-nocookie.com", ignoreCase = true) ||
                 normalizedUrl.contains("youtu.be", ignoreCase = true) ||
@@ -118,6 +126,7 @@ data class DownloadRecord(
     val subFolder: String?
         get() = when {
             platform == MediaPlatform.TIKTOK -> "TikTok"
+            platform == MediaPlatform.FACEBOOK -> "Facebook"
             platform == MediaPlatform.YOUTUBE -> "Youtube"
             container.lowercase() in setOf("jpg", "jpeg", "png", "webp") ||
                 formatId.lowercase() in setOf("original_image", "carousel_images", "carousel_all") -> "InstaFlow_Images"
@@ -179,7 +188,8 @@ data class UserPreferences(
     val customStorageUri: String? = null,
     val aiSubtitleSettings: SubtitleSettings = SubtitleSettings(),
     val floatingPopupEnabled: Boolean = true,
-    val clipboardDetectionEnabled: Boolean = false
+    val clipboardDetectionEnabled: Boolean = false,
+    val floatingUiConfig: FloatingUiConfig = FloatingUiConfig()
 )
 
 sealed interface AppResult<out T> {

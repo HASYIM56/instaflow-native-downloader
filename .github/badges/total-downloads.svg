@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="219" height="84" viewBox="0 0 219 84" role="img" aria-label="Total App Downloads: 107 (107 cumulative debug.apk downloads)">
   <title>Total App Downloads: 107 (107 cumulative debug.apk downloads)</title>
-  <desc>total=107; asset=debug.apk; matched_assets=2; releases=2; updated_at=2026-12-25T13:28:17.448097Z</desc>
+  <desc>total=107; asset=debug.apk; matched_assets=3; releases=3; updated_at=2026-12-25T13:37:53.537853Z</desc>
   <defs>
     <filter id="badge-shadow" x="-20%" y="-25%" width="140%" height="180%">
       <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#000000" flood-opacity="0.35"/>

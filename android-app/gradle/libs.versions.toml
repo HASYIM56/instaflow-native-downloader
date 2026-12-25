@@ -2,7 +2,7 @@
 # Coupled toolchain line — upgrade AGP/Kotlin/KSP/Compose BOM together in a dedicated CI-verified PR.
 # Do NOT bump AGP to 9.x (requires Gradle 9.1+, Kotlin 2.2.10+, KSP 2.3+) or composeBom to 2026+ independently.
 agp = "8.13.2"
-kotlin = "2.0.21"
+kotlin = "2.5.0"
 ksp = "2.0.21-1.0.28"
 composeBom = "2024.11.00"
 coreKtx = "1.15.0"

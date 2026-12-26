@@ -13,9 +13,9 @@
     "test": "tsx --test src/utils/instagramUrl.test.ts src/utils/youtubeUrl.test.ts src/plugins/hasyim56YtDlp.test.ts src/plugins/hasyim56Subtitle.test.ts tests/api.test.ts tests/instaloader.test.ts"
   },
   "dependencies": {
-    "@capacitor/android": "8.7.1",
-    "@capacitor/cli": "8.7.1",
-    "@capacitor/core": "8.7.1",
+    "@capacitor/android": "8.7.2",
+    "@capacitor/cli": "8.7.2",
+    "@capacitor/core": "8.7.2",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",

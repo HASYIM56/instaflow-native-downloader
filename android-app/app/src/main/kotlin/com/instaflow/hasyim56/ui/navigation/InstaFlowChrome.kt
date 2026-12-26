@@ -85,7 +85,12 @@ fun InstaFlowTopAppBar(
 ) {
     val tokens = AppThemeTokens.current
     val containerColor by animateColorAsState(
-        targetValue = if (scrolled) tokens.bgElevated else tokens.bgBase,
+        targetValue = when {
+            tokens.isVelorisStyle && scrolled -> tokens.bgGlassStrong
+            tokens.isVelorisStyle -> Color(0x80070709)
+            scrolled -> tokens.bgElevated
+            else -> tokens.bgBase
+        },
         animationSpec = tween(durationMillis = 200, easing = M3StandardEasing),
         label = "topBarContainer"
     )
@@ -206,7 +211,12 @@ fun InstaFlowDetailTopBar(
 ) {
     val tokens = AppThemeTokens.current
     val containerColor by animateColorAsState(
-        targetValue = if (scrolled) tokens.bgElevated else tokens.bgBase,
+        targetValue = when {
+            tokens.isVelorisStyle && scrolled -> tokens.bgGlassStrong
+            tokens.isVelorisStyle -> Color(0x80070709)
+            scrolled -> tokens.bgElevated
+            else -> tokens.bgBase
+        },
         animationSpec = tween(durationMillis = 200, easing = M3StandardEasing),
         label = "detailTopBarContainer"
     )
@@ -295,7 +305,7 @@ fun InstaFlowBottomNavBar(
     val topDividerColor = if (tokens.isCartoonStyle) tokens.borderMedium else tokens.borderSubtle
 
     Surface(
-        color = tokens.bgElevated,
+        color = if (tokens.isVelorisStyle) tokens.bgGlassStrong else tokens.bgElevated,
         tonalElevation = 0.dp,
         shadowElevation = if (tokens.isCartoonStyle) 8.dp else 0.dp,
         modifier = modifier
@@ -387,12 +397,20 @@ private fun InstaFlowNavBarItem(
         label = "navPressScale_${tab.route}"
     )
     val iconTint by animateColorAsState(
-        targetValue = if (isSelected) tokens.onAccent else tokens.textSecondary,
+        targetValue = when {
+            isSelected && tokens.isVelorisStyle -> tokens.accentCream
+            isSelected -> tokens.onAccent
+            else -> tokens.textSecondary
+        },
         animationSpec = tween(durationMillis = 180, easing = M3StandardEasing),
         label = "navIconTint_${tab.route}"
     )
     val labelColor by animateColorAsState(
-        targetValue = if (isSelected) tokens.textPrimary else tokens.textSecondary,
+        targetValue = when {
+            isSelected && tokens.isVelorisStyle -> tokens.accentCream
+            isSelected -> tokens.textPrimary
+            else -> tokens.textSecondary
+        },
         animationSpec = tween(durationMillis = 180, easing = M3StandardEasing),
         label = "navLabelColor_${tab.route}"
     )
@@ -437,7 +455,14 @@ private fun InstaFlowNavBarItem(
                         alpha = indicatorAlpha
                     }
                     .clip(CircleShape)
-                    .background(tokens.accent, CircleShape)
+                    .background(if (tokens.isVelorisStyle) tokens.accentTint else tokens.accent, CircleShape)
+                    .then(
+                        if (tokens.isVelorisStyle) {
+                            Modifier.border(1.dp, tokens.accentBorderSoft, CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
             )
 
             BadgedBox(

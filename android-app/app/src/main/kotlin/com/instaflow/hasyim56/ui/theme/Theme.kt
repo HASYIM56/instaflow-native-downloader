@@ -55,12 +55,33 @@ val InterFontFamily = FontFamily(
     Font(R.font.inter_medium, FontWeight.Medium)
 )
 
+// Veloris theme exclusive offline font pairing (100% distinct from all existing theme fonts)
+val SoraFontFamily = FontFamily(
+    Font(R.font.sora_regular, FontWeight.Normal),
+    Font(R.font.sora_medium, FontWeight.Medium),
+    Font(R.font.sora_semibold, FontWeight.SemiBold),
+    Font(R.font.sora_bold, FontWeight.Bold)
+)
+
+val ManropeFontFamily = FontFamily(
+    Font(R.font.manrope_regular, FontWeight.Normal),
+    Font(R.font.manrope_medium, FontWeight.Medium),
+    Font(R.font.manrope_semibold, FontWeight.SemiBold),
+    Font(R.font.manrope_bold, FontWeight.Bold)
+)
+
+val IbmPlexMonoFontFamily = FontFamily(
+    Font(R.font.ibm_plex_mono_regular, FontWeight.Normal),
+    Font(R.font.ibm_plex_mono_medium, FontWeight.Medium)
+)
+
 /**
  * Design tokens calibrated to all supported InstaFlow surfaces:
  * - Pitch Black (#080808 base, #101012 elevated, #151518 card, #FFFFFF accent)
  * - Soft Charcoal (#121215 base, #18181C elevated, #1E1E23 card, #FFFFFF accent)
  * - Minimal White (#FAFAFB base, #F1F1F4 elevated, #FFFFFF card, #09090B accent)
  * - Dark Silver (#0D0D10 smoky base, #141418 card, #E6E8ED metallic silver, pastel accents)
+ * - Veloris (#070709 obsidian base, #121218 glass surface, #F4E4A6/#EBD382 pale-gold accents, Sora/Manrope/IBM Plex Mono)
  */
 data class MochiThemeTokens(
     val theme: AppTheme,
@@ -91,7 +112,20 @@ data class MochiThemeTokens(
     val pastelPeach: Color = Color(0xFFF7C5A8),
     val pastelSky: Color = Color(0xFFA8D8F0),
     val isCartoonStyle: Boolean = false,
-    val badgeLabel: String = "Theme"
+    val isVelorisStyle: Boolean = false,
+    val badgeLabel: String = "Theme",
+    val accentCream: Color = accentSoft,
+    val accentGold: Color = accent,
+    val accentMuted: Color = accentSoft,
+    val accentTint: Color = accent.copy(alpha = 0.12f),
+    val accentTintSoft: Color = accent.copy(alpha = 0.06f),
+    val accentBorder: Color = accent.copy(alpha = 0.30f),
+    val accentBorderSoft: Color = accent.copy(alpha = 0.16f),
+    val bgGlassStrong: Color = bgGlass,
+    val innerHighlight: Color = Color(0x14FFFFFF),
+    val displayFontFamily: FontFamily = FredokaFontFamily,
+    val bodyFontFamily: FontFamily = PlusJakartaSansFontFamily,
+    val monoFontFamily: FontFamily = JetBrainsMonoFontFamily
 ) {
     val isDark: Boolean get() = theme.isDark
 }
@@ -225,11 +259,57 @@ object MochiPalettes {
         badgeLabel = "Cartoon"
     )
 
+    val Veloris = MochiThemeTokens(
+        theme = AppTheme.VELORIS,
+        bgBase = Color(0xFF070709),
+        bgElevated = Color(0xFF0C0C10),
+        bgCard = Color(0xFF121218),
+        bgCardHover = Color(0xFF17171F),
+        bgPill = Color(0xFF1B1B24),
+        bgGlass = Color(0x9E121218),
+        bgGlassStrong = Color(0xD60A0A0E),
+        accent = Color(0xFFF4E4A6),
+        accentSoft = Color(0xFFFFF8E1),
+        accentCream = Color(0xFFFFF8E1),
+        accentGold = Color(0xFFEBD382),
+        accentMuted = Color(0xFFD4BA6A),
+        accentTint = Color(0x1FF4E4A6),
+        accentTintSoft = Color(0x0FF4E4A6),
+        accentBorder = Color(0x4DF4E4A6),
+        accentBorderSoft = Color(0x29F4E4A6),
+        onAccent = Color(0xFF09090C),
+        textPrimary = Color(0xFFF5F5F7),
+        textSecondary = Color(0xFFA1A1AA),
+        textTertiary = Color(0xFF71717A),
+        borderSubtle = Color(0x12FFFFFF),
+        borderMedium = Color(0x1FFFFFFF),
+        borderStrong = Color(0x4DF4E4A6),
+        innerHighlight = Color(0x14FFFFFF),
+        success = Color(0xFFB9E4A0),
+        warning = Color(0xFFEBD382),
+        error = Color(0xFFEA8A8A),
+        blobTint = Color(0x21F4E4A6),
+        bgVoid = Color(0xFF050507),
+        accentBottomLip = Color(0x38F4E4A6),
+        cardShadowLip = Color(0xB3000000),
+        pastelMint = Color(0xFFB9E4A0),
+        pastelLilac = Color(0xFFEBD382),
+        pastelPeach = Color(0xFFF4E4A6),
+        pastelSky = Color(0xFFD4BA6A),
+        isCartoonStyle = false,
+        isVelorisStyle = true,
+        badgeLabel = "Obsidian Gold",
+        displayFontFamily = SoraFontFamily,
+        bodyFontFamily = ManropeFontFamily,
+        monoFontFamily = IbmPlexMonoFontFamily
+    )
+
     fun forTheme(theme: AppTheme): MochiThemeTokens = when (theme) {
         AppTheme.PITCH_BLACK -> PitchBlack
         AppTheme.SOFT_CHARCOAL -> SoftCharcoal
         AppTheme.MINIMAL_WHITE -> MinimalWhite
         AppTheme.DARK_SILVER -> DarkSilver
+        AppTheme.VELORIS -> Veloris
     }
 }
 
@@ -344,11 +424,81 @@ private val MochiTypography = Typography(
     )
 )
 
+private val VelorisTypography = Typography(
+    displaySmall = TextStyle(
+        fontFamily = SoraFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 30.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.9).sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = SoraFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 23.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.5).sp
+    ),
+    titleMedium = TextStyle(
+        fontFamily = SoraFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 17.sp,
+        lineHeight = 23.sp,
+        letterSpacing = (-0.3).sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = SoraFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        letterSpacing = (-0.2).sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = ManropeFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 23.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = ManropeFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 20.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = ManropeFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = (-0.1).sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = ManropeFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = IbmPlexMonoFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.4.sp
+    )
+)
+
 private val MochiShapes = Shapes(
     small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(28.dp),
     extraLarge = RoundedCornerShape(36.dp)
+)
+
+private val VelorisShapes = Shapes(
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp)
 )
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -389,8 +539,8 @@ fun InstaFlowTheme(
     CompositionLocalProvider(LocalMochiTokens provides tokens) {
         MaterialTheme(
             colorScheme = tokens.toColorScheme(),
-            typography = MochiTypography,
-            shapes = MochiShapes,
+            typography = if (tokens.isVelorisStyle) VelorisTypography else MochiTypography,
+            shapes = if (tokens.isVelorisStyle) VelorisShapes else MochiShapes,
             content = content
         )
     }

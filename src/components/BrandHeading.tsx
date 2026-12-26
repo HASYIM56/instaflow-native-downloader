@@ -110,7 +110,7 @@ export function BrandHeadingBanner({
   const isHero = variant === 'hero';
   return (
     <div
-      className={`relative overflow-hidden rounded-[28px] border border-[var(--border-sage)] bg-[var(--surface-charcoal)] ${
+      className={`veloris-spotlight relative overflow-hidden rounded-[28px] border border-[var(--border-sage)] bg-[var(--surface-charcoal)] ${
         isHero ? 'px-6 py-8 sm:px-9 sm:py-10' : 'px-5 py-5 sm:px-6 sm:py-6'
       } ${className}`}
       style={{ boxShadow: 'var(--shadow-card)' }}

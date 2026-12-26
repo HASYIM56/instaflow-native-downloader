@@ -294,6 +294,48 @@ fun resolveSplashPalette(tokens: MochiThemeTokens): SplashPalette = when (tokens
         playBg = Color(0x1EDCE2F0),
         playBorder = Color(0x4ADCE2F0)
     )
+
+    AppTheme.VELORIS -> SplashPalette(
+        bgPure = Color(0xFF070709),
+        instaText = Color(0xFFF5F5F7),
+        instaShadow = Color(0x33F4E4A6),
+        flowGradient = listOf(
+            Color(0xFFFFF8E1),
+            Color(0xFFF4E4A6),
+            Color(0xFFEBD382),
+            Color(0xFFFFF8E1),
+            Color(0xFFD4BA6A)
+        ),
+        glowColor = Color(0xFFF4E4A6),
+        cardTop = Color(0xB817171F),
+        cardBottom = Color(0x9E0C0C10),
+        cardBorder = Color(0x1FFFFFFF),
+        labelMuted = Color(0xFFA1A1AA),
+        textStrong = Color(0xFFF5F5F7),
+        skeletonStrong = Color(0x24F4E4A6),
+        skeletonSoft = Color(0x14FFFFFF),
+        mediaBgTop = Color(0x1AF4E4A6),
+        mediaBgBottom = Color(0x0A0C0C10),
+        mediaBorder = Color(0x29F4E4A6),
+        glassBg = Color(0x12F4E4A6),
+        glassBorder = Color(0x38F4E4A6),
+        creditMuted = Color(0xFFA1A1AA),
+        creditLink = Color(0xFFFFF8E1),
+        particleColor = Color(0xFFF4E4A6),
+        rippleColor = Color(0x66F4E4A6),
+        widgetAccent = Color(0xFFF4E4A6),
+        storyRingColors = listOf(
+            Color(0xFFFFF8E1),
+            Color(0xFFEBD382),
+            Color(0x29F4E4A6),
+            Color(0xFFD4BA6A),
+            Color(0xFFFFF8E1)
+        ),
+        storyCoreBg = Color(0xFF121218),
+        storyCoreBorder = Color(0xFF070709),
+        playBg = Color(0x1FF4E4A6),
+        playBorder = Color(0x4DF4E4A6)
+    )
 }
 
 private data class SplashParticle(
@@ -465,7 +507,7 @@ fun NativeSplashScreen(
                     ) {
                         Text(
                             text = "Close",
-                            fontFamily = PlusJakartaSansFontFamily,
+                            fontFamily = if (tokens.isVelorisStyle) tokens.bodyFontFamily else PlusJakartaSansFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
                             color = palette.creditLink
@@ -826,9 +868,11 @@ private fun JellyLetter(
         )
     }
 
+    val splashTokens = AppThemeTokens.current
+    val displayFont = if (splashTokens.isVelorisStyle) splashTokens.displayFontFamily else FredokaFontFamily
     val letterStyle = if (isFlow) {
         TextStyle(
-            fontFamily = FredokaFontFamily,
+            fontFamily = displayFont,
             fontWeight = FontWeight.Bold,
             fontSize = fontSize,
             letterSpacing = letterSpacingEm.em,
@@ -841,7 +885,7 @@ private fun JellyLetter(
         )
     } else {
         TextStyle(
-            fontFamily = FredokaFontFamily,
+            fontFamily = displayFont,
             fontWeight = FontWeight.Bold,
             fontSize = fontSize,
             letterSpacing = letterSpacingEm.em,
@@ -923,9 +967,10 @@ private fun CreditBadgePill(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val creditTokens = AppThemeTokens.current
         Text(
             text = "BUILD BY",
-            fontFamily = PlusJakartaSansFontFamily,
+            fontFamily = if (creditTokens.isVelorisStyle) creditTokens.monoFontFamily else PlusJakartaSansFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = if (isCompact) 11.sp else 12.5.sp,
             letterSpacing = if (isCompact) 0.16f.em else 0.22f.em,
@@ -933,7 +978,7 @@ private fun CreditBadgePill(
         )
         Text(
             text = "@hasyim56_modder",
-            fontFamily = PlusJakartaSansFontFamily,
+            fontFamily = if (creditTokens.isVelorisStyle) creditTokens.monoFontFamily else PlusJakartaSansFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = if (isCompact) 11.5.sp else 13.sp,
             letterSpacing = if (isCompact) 0.10f.em else 0.14f.em,
@@ -1249,9 +1294,10 @@ private fun BentoLabel(
                     .background(palette.widgetAccent, CircleShape)
             )
         }
+        val labelTokens = AppThemeTokens.current
         Text(
             text = text.uppercase(),
-            fontFamily = PlusJakartaSansFontFamily,
+            fontFamily = if (labelTokens.isVelorisStyle) labelTokens.monoFontFamily else PlusJakartaSansFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 10.sp,
             letterSpacing = 0.14f.em,
@@ -1669,9 +1715,10 @@ private fun BentoDownloaderContent(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val dlTokens = AppThemeTokens.current
                         Text(
                             text = if (done) "Saved to Gallery" else "Downloading Reel...",
-                            fontFamily = PlusJakartaSansFontFamily,
+                            fontFamily = if (dlTokens.isVelorisStyle) dlTokens.bodyFontFamily else PlusJakartaSansFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 11.5.sp,
                             color = palette.textStrong
@@ -1687,9 +1734,10 @@ private fun BentoDownloaderContent(
                     }
                 }
             }
+            val pctTokens = AppThemeTokens.current
             Text(
                 text = "$progress%",
-                fontFamily = PlusJakartaSansFontFamily,
+                fontFamily = if (pctTokens.isVelorisStyle) pctTokens.monoFontFamily else PlusJakartaSansFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
                 color = palette.textStrong
@@ -1813,9 +1861,10 @@ private fun BentoQuickShareContent(
                 modifier = Modifier.size(14.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
+            val shareTokens = AppThemeTokens.current
             Text(
                 text = if (copied) "Copied!" else "Copy Link",
-                fontFamily = PlusJakartaSansFontFamily,
+                fontFamily = if (shareTokens.isVelorisStyle) shareTokens.bodyFontFamily else PlusJakartaSansFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 11.5.sp,
                 color = palette.textStrong

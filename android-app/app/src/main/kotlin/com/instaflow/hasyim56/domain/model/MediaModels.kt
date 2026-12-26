@@ -163,6 +163,12 @@ enum class AppTheme(
         label = "Dark Silver",
         description = "Modern cartoon dark silver surfaces with soft pastel accents",
         isDark = true
+    ),
+    VELORIS(
+        id = "veloris",
+        label = "Veloris",
+        description = "Obsidian glass & pale-gold accents with Sora, Manrope & IBM Plex Mono",
+        isDark = true
     );
 
     companion object {

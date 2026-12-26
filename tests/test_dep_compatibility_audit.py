@@ -122,6 +122,89 @@ class TestRepoAudit(unittest.TestCase):
         self.assertEqual(by_name["yt-dlp"]["latest_stable"], "2026.12.12")
         self.assertEqual(by_name["ggml-org/whisper.cpp"]["latest_stable"], "v1.9.6")
 
+    def test_detects_incompatible_dependabot_pr_combinations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "android-app/gradle/wrapper").mkdir(parents=True)
+            (root / "android-app/gradle/wrapper/gradle-wrapper.properties").write_text(
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.4-bin.zip\n"
+                "distributionSha256Sum=" + "a" * 64 + "\n"
+                "validateDistributionUrl=true\n",
+                encoding="utf-8",
+            )
+            (root / "android-app/gradle/libs.versions.toml").write_text(
+                "[versions]\n"
+                'agp = "8.13.2"\n'
+                'kotlin = "2.0.21"\n'
+                'ksp = "2.0.21-1.0.28"\n'
+                'coreKtx = "1.20.0"\n'
+                'navigationCompose = "2.10.2"\n'
+                'hilt = "2.52"\n'
+                'hiltWork = "1.4.0"\n'
+                'work = "2.12.0"\n'
+                'appcompat = "1.8.0"\n'
+                'kotlinxSerialization = "1.13.0"\n'
+                'coroutines = "1.11.0"\n'
+                'mockk = "1.14.13"\n',
+                encoding="utf-8",
+            )
+            (root / "android-app/app").mkdir(parents=True)
+            (root / "android-app/app/build.gradle.kts").write_text(
+                "android { compileSdk = 36\n minSdk = 26 }\n",
+                encoding="utf-8",
+            )
+            (root / "backend").mkdir(parents=True)
+            (root / "backend/go.mod").write_text("module example.com/app\n\ngo 1.26.0\n", encoding="utf-8")
+            (root / "backend/Dockerfile").write_text("FROM golang:1.27-alpine\nFROM alpine:3.25\n", encoding="utf-8")
+            (root / "package.json").write_text(
+                '{"devDependencies":{"@types/node":"^26.6.12"}}\n',
+                encoding="utf-8",
+            )
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/workflows/ci.yml").write_text(
+                "permissions:\n  contents: read\n"
+                "jobs:\n  web:\n    timeout-minutes: 10\n    steps:\n"
+                "      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce\n"
+                "        with:\n          node-version: '22'\n",
+                encoding="utf-8",
+            )
+
+            report = audit.run_audit(root, online=False)
+            cats = {(f["severity"], f["category"], f["component"]) for f in report["findings"]}
+            self.assertIn(("critical", "compatibility", "agp/gradle"), cats)
+            self.assertIn(("critical", "compatibility", "kotlin/kotlinxSerialization"), cats)
+            self.assertIn(("critical", "compatibility", "kotlin/coroutines"), cats)
+            self.assertIn(("critical", "compatibility", "kotlin/mockk"), cats)
+            self.assertIn(("critical", "compatibility", "kotlin/coreKtx"), cats)
+            self.assertIn(("critical", "compatibility", "kotlin/navigationCompose"), cats)
+            self.assertIn(("critical", "compatibility", "kotlin/hiltWork"), cats)
+            self.assertIn(("critical", "compatibility", "kotlin/work"), cats)
+            self.assertIn(("critical", "compatibility", "kotlin/appcompat"), cats)
+            self.assertIn(("critical", "compatibility", "android-sdk/coreKtx"), cats)
+            self.assertIn(("critical", "compatibility", "android-sdk/navigationCompose"), cats)
+            self.assertIn(("critical", "compatibility", "android-sdk/hiltWork"), cats)
+            self.assertIn(("critical", "compatibility", "hilt/hiltWork"), cats)
+            self.assertIn(("high", "compatibility", "@types/node"), cats)
+            self.assertIn(("warning", "compatibility", "backend/Dockerfile"), cats)
+
+    def test_detects_kotlin_25_exceeding_agp_813(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "android-app/gradle/wrapper").mkdir(parents=True)
+            (root / "android-app/gradle/wrapper/gradle-wrapper.properties").write_text(
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.9-bin.zip\n"
+                "distributionSha256Sum=" + "a" * 64 + "\n"
+                "validateDistributionUrl=true\n",
+                encoding="utf-8",
+            )
+            (root / "android-app/gradle/libs.versions.toml").write_text(
+                '[versions]\nagp = "8.13.2"\nkotlin = "2.5.0"\nksp = "2.3.16"\n',
+                encoding="utf-8",
+            )
+            report = audit.run_audit(root, online=False)
+            cats = {(f["severity"], f["category"], f["component"]) for f in report["findings"]}
+            self.assertIn(("critical", "compatibility", "agp/kotlin"), cats)
+
 
 if __name__ == "__main__":
     unittest.main()

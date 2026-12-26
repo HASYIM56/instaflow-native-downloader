@@ -65,8 +65,87 @@ import androidx.compose.ui.unit.sp
 import com.instaflow.hasyim56.domain.model.AppTheme
 
 /**
+ * Ambient layered obsidian backdrop with pale-gold radial mesh lighting and subtle
+ * architectural 64dp grid rendered strictly when the Veloris theme is active.
+ */
+@Composable
+fun VelorisAmbientBackdrop(modifier: Modifier = Modifier) {
+    val tokens = AppThemeTokens.current
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .background(tokens.bgBase)
+    ) {
+        val w = size.width
+        val h = size.height
+
+        // Top-center primary soft pale-gold radial wash
+        drawRect(
+            brush = Brush.radialGradient(
+                0.0f to Color(0x21F4E4A6),
+                0.42f to Color(0x0AD4BA6A),
+                0.76f to Color.Transparent,
+                center = Offset(w * 0.50f, -h * 0.04f),
+                radius = maxOf(w, h) * 0.68f
+            )
+        )
+
+        // Subtle secondary side glow (right upper)
+        drawRect(
+            brush = Brush.radialGradient(
+                0.0f to Color(0x0FEBD382),
+                0.65f to Color.Transparent,
+                center = Offset(w * 0.90f, h * 0.28f),
+                radius = w * 0.58f
+            )
+        )
+
+        // Subtle ambient counterweight glow (left lower)
+        drawRect(
+            brush = Brush.radialGradient(
+                0.0f to Color(0x0BF4E4A6),
+                0.70f to Color.Transparent,
+                center = Offset(w * 0.12f, h * 0.72f),
+                radius = w * 0.62f
+            )
+        )
+
+        // Fine architectural 64dp grid fading downward from top viewport
+        val stepPx = 64.dp.toPx()
+        val gridHeightLimit = h * 0.58f
+        var x = 0f
+        while (x <= w) {
+            drawLine(
+                brush = Brush.verticalGradient(
+                    0.0f to Color(0x08FFFFFF),
+                    0.65f to Color(0x04FFFFFF),
+                    1.0f to Color.Transparent,
+                    startY = 0f,
+                    endY = gridHeightLimit
+                ),
+                start = Offset(x, 0f),
+                end = Offset(x, gridHeightLimit),
+                strokeWidth = 1f
+            )
+            x += stepPx
+        }
+        var y = 0f
+        while (y <= gridHeightLimit) {
+            val fade = (1f - (y / gridHeightLimit)).coerceIn(0f, 1f)
+            drawLine(
+                color = Color(0x08FFFFFF).copy(alpha = 0.032f * fade),
+                start = Offset(0f, y),
+                end = Offset(w, y),
+                strokeWidth = 1f
+            )
+            y += stepPx
+        }
+    }
+}
+
+/**
  * Playful modern cartoon companion icon inspired by the Dark Silver reference template.
- * Adapts automatically to all 4 InstaFlow themes via AppThemeTokens.
+ * Adapts automatically to all 5 InstaFlow themes via AppThemeTokens.
  */
 @Composable
 fun CartoonMascotBadge(
@@ -245,7 +324,8 @@ fun CartoonMascotBadge(
 }
 
 /**
- * Tactile rounded surface card with crisp border and optional 3D bottom-lip depth in Dark Silver mode.
+ * Tactile rounded surface card with crisp border, optional 3D bottom-lip depth in Dark Silver mode,
+ * and layered obsidian glass + top specular hairline highlight in Veloris mode.
  */
 @Composable
 fun TactileSurfaceCard(
@@ -256,8 +336,14 @@ fun TactileSurfaceCard(
     content: @Composable () -> Unit
 ) {
     val tokens = AppThemeTokens.current
-    val shape = RoundedCornerShape(cornerRadius)
-    val borderColor = if (highlighted) tokens.borderMedium else tokens.borderSubtle
+    val resolvedRadius = if (tokens.isVelorisStyle) minOf(cornerRadius, 18.dp) else cornerRadius
+    val shape = RoundedCornerShape(resolvedRadius)
+    val borderColor = when {
+        tokens.isVelorisStyle && highlighted -> tokens.accentBorder
+        tokens.isVelorisStyle -> tokens.borderSubtle
+        highlighted -> tokens.borderMedium
+        else -> tokens.borderSubtle
+    }
     val borderWidth = if (tokens.isCartoonStyle) 1.5.dp else 1.dp
 
     Box(modifier = modifier.fillMaxWidth()) {
@@ -274,25 +360,48 @@ fun TactileSurfaceCard(
                 .fillMaxWidth()
                 .clip(shape)
                 .background(
-                    brush = if (tokens.isCartoonStyle) {
-                        Brush.verticalGradient(
+                    brush = when {
+                        tokens.isVelorisStyle && highlighted -> Brush.verticalGradient(
+                            colors = listOf(Color(0x14F4E4A6), tokens.bgGlass)
+                        )
+                        tokens.isVelorisStyle -> Brush.verticalGradient(
+                            colors = listOf(tokens.bgCardHover.copy(alpha = 0.72f), tokens.bgGlass)
+                        )
+                        tokens.isCartoonStyle -> Brush.verticalGradient(
                             colors = listOf(tokens.bgCardHover.copy(alpha = 0.75f), tokens.bgCard)
                         )
-                    } else {
-                        Brush.verticalGradient(colors = listOf(tokens.bgCard, tokens.bgCard))
+                        else -> Brush.verticalGradient(colors = listOf(tokens.bgCard, tokens.bgCard))
                     },
                     shape = shape
                 )
                 .border(borderWidth, borderColor, shape)
-                .padding(contentPadding)
         ) {
-            content()
+            if (tokens.isVelorisStyle) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    if (highlighted) tokens.accentBorder else tokens.innerHighlight,
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+            }
+            Box(modifier = Modifier.padding(contentPadding)) {
+                content()
+            }
         }
     }
 }
 
 /**
- * Primary pill action button with cartoon spring bounce and tactile bottom lip when Dark Silver is active.
+ * Primary action button with cartoon spring bounce (Dark Silver) or pale-gold gradient finish (Veloris).
  */
 @Composable
 fun TactileActionButton(
@@ -306,13 +415,14 @@ fun TactileActionButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.97f else 1f,
+        targetValue = if (pressed && enabled) 0.98f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
         ),
         label = "tactileBtnScale"
     )
+    val buttonShape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape
 
     Box(
         modifier = modifier
@@ -328,23 +438,74 @@ fun TactileActionButton(
                     .background(tokens.accentBottomLip, CircleShape)
             )
         }
-        Button(
-            onClick = onClick,
-            enabled = enabled,
-            interactionSource = interactionSource,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(height)
-                .offset(y = if (tokens.isCartoonStyle && pressed && enabled) 2.dp else 0.dp),
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = tokens.accent,
-                contentColor = tokens.onAccent,
-                disabledContainerColor = tokens.accent.copy(alpha = 0.55f),
-                disabledContentColor = tokens.onAccent.copy(alpha = 0.7f)
-            ),
-            content = content
-        )
+        if (tokens.isVelorisStyle) {
+            val goldGradient = Brush.verticalGradient(
+                colors = if (enabled) {
+                    listOf(tokens.accentCream, tokens.accent, tokens.accentGold)
+                } else {
+                    listOf(
+                        tokens.accentCream.copy(alpha = 0.45f),
+                        tokens.accent.copy(alpha = 0.45f)
+                    )
+                }
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(height)
+                    .clip(buttonShape)
+                    .background(goldGradient, buttonShape)
+                    .border(
+                        width = 1.dp,
+                        color = if (enabled) Color(0x59FFFFFF) else Color(0x26FFFFFF),
+                        shape = buttonShape
+                    )
+                    .clickable(
+                        enabled = enabled,
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides if (enabled) {
+                        tokens.onAccent
+                    } else {
+                        tokens.onAccent.copy(alpha = 0.65f)
+                    }
+                ) {
+                    androidx.compose.material3.ProvideTextStyle(
+                        value = MaterialTheme.typography.labelLarge
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = content
+                        )
+                    }
+                }
+            }
+        } else {
+            Button(
+                onClick = onClick,
+                enabled = enabled,
+                interactionSource = interactionSource,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(height)
+                    .offset(y = if (tokens.isCartoonStyle && pressed && enabled) 2.dp else 0.dp),
+                shape = buttonShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.accent,
+                    contentColor = tokens.onAccent,
+                    disabledContainerColor = tokens.accent.copy(alpha = 0.55f),
+                    disabledContentColor = tokens.onAccent.copy(alpha = 0.7f)
+                ),
+                content = content
+            )
+        }
     }
 }
 
@@ -407,6 +568,7 @@ fun ThemeSelectorSection(
                         ThemePreviewCard(
                             theme = theme,
                             selected = theme == selectedTheme,
+                            featured = pair.size == 1 && theme == AppTheme.VELORIS,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 if (hapticEnabled) {
@@ -416,7 +578,7 @@ fun ThemeSelectorSection(
                             }
                         )
                     }
-                    if (pair.size == 1) {
+                    if (pair.size == 1 && pair.first() != AppTheme.VELORIS) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
@@ -429,13 +591,18 @@ fun ThemeSelectorSection(
 private fun ThemePreviewCard(
     theme: AppTheme,
     selected: Boolean,
+    featured: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val tokens = AppThemeTokens.current
     val preview = MochiPalettes.forTheme(theme)
     val borderColor by animateColorAsState(
-        targetValue = if (selected) tokens.accent else tokens.borderSubtle,
+        targetValue = when {
+            selected -> tokens.accent
+            theme == AppTheme.VELORIS -> preview.accentBorderSoft
+            else -> tokens.borderSubtle
+        },
         label = "themeCardBorder_${theme.id}"
     )
     val cardBg by animateColorAsState(
@@ -450,14 +617,15 @@ private fun ThemePreviewCard(
         ),
         label = "themeCardScale_${theme.id}"
     )
+    val cardCorner = if (tokens.isVelorisStyle || theme == AppTheme.VELORIS) 16.dp else 22.dp
 
     Column(
         modifier = modifier
             .scale(scale)
             .testTag("theme_option_${theme.id}")
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(cardCorner))
             .background(cardBg)
-            .border(if (selected) 1.8.dp else 1.dp, borderColor, RoundedCornerShape(22.dp))
+            .border(if (selected) 1.6.dp else 1.dp, borderColor, RoundedCornerShape(cardCorner))
             .clickable(onClick = onClick)
             .padding(11.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -466,11 +634,25 @@ private fun ThemePreviewCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(74.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(preview.bgBase)
-                .border(1.dp, preview.borderMedium, RoundedCornerShape(15.dp))
-                .padding(8.dp)
+                .height(if (featured) 86.dp else 74.dp)
+                .clip(RoundedCornerShape(if (preview.isVelorisStyle) 12.dp else 15.dp))
+                .background(
+                    if (preview.isVelorisStyle) {
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x2EF4E4A6), preview.bgBase),
+                            center = Offset(120f, 0f),
+                            radius = 340f
+                        )
+                    } else {
+                        Brush.verticalGradient(colors = listOf(preview.bgBase, preview.bgBase))
+                    }
+                )
+                .border(
+                    1.dp,
+                    if (preview.isVelorisStyle) preview.accentBorderSoft else preview.borderMedium,
+                    RoundedCornerShape(if (preview.isVelorisStyle) 12.dp else 15.dp)
+                )
+                .padding(if (featured) 10.dp else 8.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
@@ -491,27 +673,41 @@ private fun ThemePreviewCard(
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
-                                .background(preview.pastelMint, CircleShape)
+                                .background(
+                                    if (preview.isVelorisStyle) preview.accentCream else preview.pastelMint,
+                                    CircleShape
+                                )
                         )
-                        if (preview.isCartoonStyle) {
+                        if (preview.isCartoonStyle || preview.isVelorisStyle) {
                             Box(
                                 modifier = Modifier
                                     .size(6.dp)
-                                    .background(preview.pastelLilac, CircleShape)
+                                    .background(
+                                        if (preview.isVelorisStyle) preview.accentMuted else preview.pastelLilac,
+                                        CircleShape
+                                    )
                             )
                         }
                     }
                     Box(
                         modifier = Modifier
-                            .background(preview.bgPill, CircleShape)
-                            .border(0.8.dp, preview.borderSubtle, CircleShape)
+                            .background(
+                                if (preview.isVelorisStyle) preview.accentTint else preview.bgPill,
+                                CircleShape
+                            )
+                            .border(
+                                0.8.dp,
+                                if (preview.isVelorisStyle) preview.accentBorderSoft else preview.borderSubtle,
+                                CircleShape
+                            )
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = preview.badgeLabel,
+                            fontFamily = preview.monoFontFamily,
                             fontSize = 8.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = preview.textSecondary
+                            color = if (preview.isVelorisStyle) preview.accentCream else preview.textSecondary
                         )
                     }
                 }
@@ -520,29 +716,65 @@ private fun ThemePreviewCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(preview.bgCard, RoundedCornerShape(10.dp))
+                        .background(preview.bgCard.copy(alpha = if (preview.isVelorisStyle) 0.85f else 1f), RoundedCornerShape(10.dp))
                         .border(0.8.dp, preview.borderSubtle, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 7.dp, vertical = 6.dp),
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (featured && preview.isVelorisStyle) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Aa Sora Display",
+                                fontFamily = preview.displayFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = preview.textPrimary
+                            )
+                            Text(
+                                text = "Manrope · IBM Plex Mono",
+                                fontFamily = preview.monoFontFamily,
+                                fontSize = 8.sp,
+                                color = preview.textSecondary
+                            )
+                        }
                         Box(
                             modifier = Modifier
-                                .size(width = 34.dp, height = 4.dp)
-                                .background(preview.textPrimary, CircleShape)
-                        )
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(preview.accentCream, preview.accent, preview.accentGold)
+                                    )
+                                )
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "Gold",
+                                fontFamily = preview.bodyFontFamily,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = preview.onAccent
+                            )
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 34.dp, height = 4.dp)
+                                    .background(preview.textPrimary, CircleShape)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 22.dp, height = 3.dp)
+                                    .background(preview.textSecondary.copy(alpha = 0.7f), CircleShape)
+                            )
+                        }
                         Box(
                             modifier = Modifier
-                                .size(width = 22.dp, height = 3.dp)
-                                .background(preview.textSecondary.copy(alpha = 0.7f), CircleShape)
+                                .size(width = 22.dp, height = 11.dp)
+                                .background(preview.accent, CircleShape)
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(width = 22.dp, height = 11.dp)
-                            .background(preview.accent, CircleShape)
-                    )
                 }
             }
 
@@ -573,7 +805,7 @@ private fun ThemePreviewCard(
             ) {
                 Text(
                     text = theme.label,
-                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = if (theme == AppTheme.VELORIS) preview.displayFontFamily else MaterialTheme.typography.titleSmall.fontFamily,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.textPrimary,

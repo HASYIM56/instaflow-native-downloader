@@ -110,7 +110,7 @@ fun HistoryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(tokens.bgBase)
+            .background(if (tokens.isVelorisStyle) androidx.compose.ui.graphics.Color.Transparent else tokens.bgBase)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {

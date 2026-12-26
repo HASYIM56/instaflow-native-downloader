@@ -143,11 +143,13 @@ class InstaFlowUiTest {
         composeRule.onNodeWithTag("theme_option_charcoal").performClick()
         composeRule.onNodeWithTag("theme_option_light").performClick()
         composeRule.onNodeWithTag("theme_option_dark_silver").performClick()
+        composeRule.onNodeWithTag("theme_option_veloris").performClick()
         assertEquals(
             listOf(
                 com.instaflow.hasyim56.domain.model.AppTheme.SOFT_CHARCOAL,
                 com.instaflow.hasyim56.domain.model.AppTheme.MINIMAL_WHITE,
-                com.instaflow.hasyim56.domain.model.AppTheme.DARK_SILVER
+                com.instaflow.hasyim56.domain.model.AppTheme.DARK_SILVER,
+                com.instaflow.hasyim56.domain.model.AppTheme.VELORIS
             ),
             selectedThemes
         )

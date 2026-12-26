@@ -70,20 +70,22 @@ fun OnboardingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(tokens.bgBase)
+            .background(if (tokens.isVelorisStyle) androidx.compose.ui.graphics.Color.Transparent else tokens.bgBase)
     ) {
         // Subtle organic background blobs inspired by mochi.ui
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                color = tokens.blobTint,
-                radius = size.width * 0.55f,
-                center = Offset(size.width * 0.1f, size.height * 0.08f)
-            )
-            drawCircle(
-                color = tokens.blobTint,
-                radius = size.width * 0.45f,
-                center = Offset(size.width * 0.92f, size.height * 0.85f)
-            )
+        if (!tokens.isVelorisStyle) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    color = tokens.blobTint,
+                    radius = size.width * 0.55f,
+                    center = Offset(size.width * 0.1f, size.height * 0.08f)
+                )
+                drawCircle(
+                    color = tokens.blobTint,
+                    radius = size.width * 0.45f,
+                    center = Offset(size.width * 0.92f, size.height * 0.85f)
+                )
+            }
         }
 
         Column(

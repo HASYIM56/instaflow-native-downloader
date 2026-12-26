@@ -452,10 +452,128 @@ def run_audit(repo_root: Path, *, online: bool = False, fetcher: Callable[..., s
     if agp_ver and gradle_ver:
         agp_k = version_key(agp_ver)
         gr_k = version_key(gradle_ver)
+        if agp_k < (9, 0) and gr_k >= (9, 0):
+            findings.append(
+                Finding(
+                    "critical",
+                    "compatibility",
+                    "agp/gradle",
+                    f"AGP {agp_ver} (8.x line) is incompatible with Gradle {gradle_ver} (9.x line).",
+                    "Keep Gradle 8.13–8.14.x with AGP 8.13.x, or upgrade AGP to 9.x together with Gradle 9.x.",
+                )
+            )
         if agp_k >= (9, 0) and gr_k < (9, 1):
             findings.append(Finding("critical", "compatibility", "agp/gradle", f"AGP {agp_ver} requires Gradle >= 9.1.0 (found {gradle_ver})."))
         if agp_k >= (8, 13) and gr_k < (8, 13):
             findings.append(Finding("critical", "compatibility", "agp/gradle", f"AGP {agp_ver} requires Gradle >= 8.13 (found {gradle_ver})."))
+
+    if agp_ver and kotlin_ver:
+        if version_key(agp_ver) < (9, 0) and version_key(kotlin_ver) >= (2, 4):
+            findings.append(
+                Finding(
+                    "critical",
+                    "compatibility",
+                    "agp/kotlin",
+                    f"Kotlin {kotlin_ver} exceeds the validated range for AGP {agp_ver} (8.13.x supports up to Kotlin 2.3).",
+                    "Coordinate Kotlin 2.4+/2.5+ upgrade with AGP 9.x, Gradle 9.x, KSP 2.3+, and Compose BOM.",
+                )
+            )
+
+    # Verified Maven Central / Google Maven kotlin-stdlib, compileSdk, minAGP, and Hilt coupling rules
+    compile_sdk = build_meta["compileSdk"]
+    if kotlin_ver:
+        kt_k = version_key(kotlin_ver)
+        agp_k = version_key(agp_ver) if agp_ver else None
+
+        kotlin_floor_checks: list[tuple[str, tuple[int, ...], tuple[int, ...], str]] = [
+            ("kotlinxSerialization", (1, 12), (2, 4, 10), "kotlinx-serialization-json 1.12+"),
+            ("kotlinxSerialization", (1, 11), (2, 3, 20), "kotlinx-serialization-json 1.11+"),
+            ("kotlinxSerialization", (1, 10), (2, 3, 0), "kotlinx-serialization-json 1.10+"),
+            ("kotlinxSerialization", (1, 9), (2, 2, 0), "kotlinx-serialization-json 1.9+"),
+            ("kotlinxSerialization", (1, 8, 1), (2, 1, 20), "kotlinx-serialization-json 1.8.1+"),
+            ("kotlinxSerialization", (1, 8), (2, 1, 0), "kotlinx-serialization-json 1.8+"),
+            ("coroutines", (1, 11), (2, 2, 20), "kotlinx-coroutines-android 1.11+"),
+            ("coroutines", (1, 10), (2, 1, 0), "kotlinx-coroutines-android 1.10+"),
+            ("mockk", (1, 14, 9), (2, 2, 21), "io.mockk:mockk 1.14.9+"),
+            ("mockk", (1, 14, 6), (2, 1, 20), "io.mockk:mockk 1.14.6+"),
+            ("coreKtx", (1, 20), (2, 2, 20), "androidx.core:core-ktx 1.20+"),
+            ("coreKtx", (1, 18), (2, 1, 20), "androidx.core:core-ktx 1.18+"),
+            ("navigationCompose", (2, 10), (2, 1, 20), "androidx.navigation:navigation-compose 2.10+"),
+            ("hiltWork", (1, 4), (2, 2, 20), "androidx.hilt:hilt-work / hilt-navigation-compose 1.4+"),
+            ("work", (2, 12), (2, 1, 20), "androidx.work:work-runtime-ktx 2.12+"),
+            ("appcompat", (1, 8), (2, 1, 20), "androidx.appcompat:appcompat 1.8+"),
+        ]
+        reported_kt: set[str] = set()
+        for key, min_lib, min_kt, label in kotlin_floor_checks:
+            lib_ver = versions.get(key, "")
+            if not lib_ver or key in reported_kt:
+                continue
+            if version_key(lib_ver) >= min_lib and kt_k < min_kt:
+                reported_kt.add(key)
+                req_kt = ".".join(str(x) for x in min_kt)
+                findings.append(
+                    Finding(
+                        "critical",
+                        "compatibility",
+                        f"kotlin/{key}",
+                        f"{label} (configured {lib_ver}) requires kotlin-stdlib >= {req_kt} (project uses Kotlin {kotlin_ver}).",
+                        "Pin a Kotlin-compatible release or upgrade Kotlin/KSP/AGP/Compose BOM together.",
+                    )
+                )
+
+        # compileSdk & minAGP checks from Google Maven aar-metadata.properties
+        aar_checks: list[tuple[str, tuple[int, ...], int, tuple[int, ...], str]] = [
+            ("coreKtx", (1, 19), 37, (9, 1, 0), "androidx.core:core-ktx 1.19+"),
+            ("coreKtx", (1, 17), 36, (8, 9, 1), "androidx.core:core-ktx 1.17+"),
+            ("navigationCompose", (2, 10), 37, (9, 1, 0), "androidx.navigation:navigation-compose 2.10+"),
+            ("hiltWork", (1, 4), 37, (9, 1, 0), "androidx.hilt:hilt-navigation-compose 1.4+"),
+        ]
+        reported_aar: set[str] = set()
+        for key, min_lib, min_sdk_req, min_agp_req, label in aar_checks:
+            lib_ver = versions.get(key, "")
+            if not lib_ver or key in reported_aar:
+                continue
+            if version_key(lib_ver) >= min_lib:
+                reasons: list[str] = []
+                if compile_sdk is not None and compile_sdk < min_sdk_req:
+                    reasons.append(f"compileSdk >= {min_sdk_req} (found {compile_sdk})")
+                if agp_k is not None and agp_k < min_agp_req:
+                    reasons.append(f"AGP >= {'.'.join(str(x) for x in min_agp_req)} (found {agp_ver})")
+                if reasons:
+                    reported_aar.add(key)
+                    findings.append(
+                        Finding(
+                            "critical",
+                            "compatibility",
+                            f"android-sdk/{key}",
+                            f"{label} (configured {lib_ver}) requires {' and '.join(reasons)}.",
+                            "Hold upgrade until compileSdk and AGP are bumped together in a coordinated PR.",
+                        )
+                    )
+
+        hilt_ver = versions.get("hilt", "")
+        hilt_work_ver = versions.get("hiltWork", "")
+        if hilt_ver and hilt_work_ver:
+            hw_k = version_key(hilt_work_ver)
+            h_k = version_key(hilt_ver)
+            if hw_k >= (1, 4) and h_k < (2, 59):
+                findings.append(
+                    Finding(
+                        "critical",
+                        "compatibility",
+                        "hilt/hiltWork",
+                        f"androidx.hilt:hilt-work {hilt_work_ver} requires dagger hilt-android >= 2.59 (found {hilt_ver}).",
+                    )
+                )
+            elif hw_k >= (1, 3) and h_k < (2, 54):
+                findings.append(
+                    Finding(
+                        "critical",
+                        "compatibility",
+                        "hilt/hiltWork",
+                        f"androidx.hilt:hilt-work {hilt_work_ver} requires dagger hilt-android >= 2.54 (found {hilt_ver}).",
+                    )
+                )
 
     if chaquopy_ver and build_meta["minSdk"] is not None:
         ch_k = version_key(chaquopy_ver)
@@ -533,6 +651,15 @@ def run_audit(repo_root: Path, *, online: bool = False, fetcher: Callable[..., s
             docker_go_ver = m_dg.group(1)
             if version_key(docker_go_ver)[:2] < MIN_SUPPORTED_GO:
                 findings.append(Finding("high", "eol", "backend/Dockerfile", f"Builder image golang:{docker_go_ver} is End-of-Life."))
+            elif go_mod_ver and version_key(docker_go_ver)[:2] > version_key(go_mod_ver)[:2]:
+                findings.append(
+                    Finding(
+                        "warning",
+                        "compatibility",
+                        "backend/Dockerfile",
+                        f"Builder image golang:{docker_go_ver} is ahead of backend/go.mod ({go_mod_ver}); keep Go versions aligned across Dockerfile, go.mod, and CI.",
+                    )
+                )
         m_da = re.search(r"FROM\s+alpine:([0-9]+\.[0-9]+(?:\.[0-9]+)?)", df_txt)
         if m_da:
             docker_alpine_ver = m_da.group(1)
@@ -581,12 +708,34 @@ def run_audit(repo_root: Path, *, online: bool = False, fetcher: Callable[..., s
             if version_key(m_gov.group(1))[:2] < MIN_SUPPORTED_GO:
                 findings.append(Finding("high", "eol", wf.name, f"CI configures EOL Go toolchain '{m_gov.group(1)}'."))
 
-    # 8. Lockfile consistency check
+    # 8. Lockfile & Node runtime/@types/node consistency check
     has_npm_lock = (repo_root / "package-lock.json").is_file()
     has_bun_lock = (repo_root / "bun.lock").is_file()
     summary["jsLockfiles"] = {"packageLockJson": has_npm_lock, "bunLock": has_bun_lock}
     if not has_npm_lock:
         findings.append(Finding("medium", "lockfile", "npm", "package-lock.json is missing; npm ci and npm audit cannot run deterministically.", "Run 'npm install --package-lock-only'."))
+
+    pkg_json_path = repo_root / "package.json"
+    if pkg_json_path.is_file() and ci_path.is_file():
+        try:
+            pkg_data = json.loads(pkg_json_path.read_text(encoding="utf-8"))
+            types_node = str((pkg_data.get("devDependencies") or {}).get("@types/node", "")).strip()
+            ci_node_m = re.search(r"node-version:\s*['\"]?(\d+)", ci_path.read_text(encoding="utf-8"))
+            if types_node and ci_node_m:
+                types_major = version_key(types_node)[0]
+                ci_node_major = int(ci_node_m.group(1))
+                if types_major > ci_node_major:
+                    findings.append(
+                        Finding(
+                            "high",
+                            "compatibility",
+                            "@types/node",
+                            f"@types/node ({types_node}) targets Node {types_major} while CI runs Node {ci_node_major}; newer Node APIs would pass tsc and crash at runtime.",
+                            f"Keep @types/node aligned with Node {ci_node_major} until CI/runtime are upgraded.",
+                        )
+                    )
+        except (OSError, json.JSONDecodeError, ValueError):
+            pass
 
     # 9. Dependabot presence
     dependabot_path = repo_root / ".github/dependabot.yml"

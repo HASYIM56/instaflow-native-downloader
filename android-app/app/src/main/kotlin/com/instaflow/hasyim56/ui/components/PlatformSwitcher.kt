@@ -76,18 +76,46 @@ fun PlatformSwitcher(
         MediaPlatform.FACEBOOK -> 3
     }
 
-    val trackColor = if (tokens.isDark) Color(0xFF202027) else tokens.bgElevated
-    val trackBorder = if (tokens.isDark) Color(0x14FFFFFF) else tokens.borderSubtle
-    val indicatorColor = if (tokens.isDark) Color(0xFF39334E) else tokens.bgCard
-    val indicatorBorder = if (tokens.isDark) Color(0x2EC7B5FF) else tokens.accent.copy(alpha = 0.30f)
+    val trackColor = when {
+        tokens.isVelorisStyle -> Color(0xFF0A0A0E)
+        tokens.isDark -> Color(0xFF202027)
+        else -> tokens.bgElevated
+    }
+    val trackBorder = when {
+        tokens.isVelorisStyle -> tokens.borderSubtle
+        tokens.isDark -> Color(0x14FFFFFF)
+        else -> tokens.borderSubtle
+    }
+    val indicatorColor = when {
+        tokens.isVelorisStyle -> tokens.accentTint
+        tokens.isDark -> Color(0xFF39334E)
+        else -> tokens.bgCard
+    }
+    val indicatorBorder = when {
+        tokens.isVelorisStyle -> tokens.accentBorderSoft
+        tokens.isDark -> Color(0x2EC7B5FF)
+        else -> tokens.accent.copy(alpha = 0.30f)
+    }
+    val outerShape = RoundedCornerShape(if (tokens.isVelorisStyle) 14.dp else 28.dp)
+    val pillShape = RoundedCornerShape(if (tokens.isVelorisStyle) 10.dp else 23.dp)
+    val activeLabelColor = when {
+        tokens.isVelorisStyle -> tokens.accentCream
+        tokens.isDark -> Color(0xFFF4F1FF)
+        else -> tokens.textPrimary
+    }
+    val inactiveLabelColor = when {
+        tokens.isVelorisStyle -> tokens.textSecondary
+        tokens.isDark -> Color(0xFFAAA8BA)
+        else -> tokens.textSecondary
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(58.dp)
-            .clip(RoundedCornerShape(28.dp))
+            .clip(outerShape)
             .background(trackColor)
-            .border(1.dp, trackBorder, RoundedCornerShape(28.dp))
+            .border(1.dp, trackBorder, outerShape)
             .padding(6.dp)
     ) {
         val segmentWidth = maxWidth / 4
@@ -103,9 +131,9 @@ fun PlatformSwitcher(
                 .offset(x = indicatorOffset)
                 .width(segmentWidth)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(23.dp))
+                .clip(pillShape)
                 .background(indicatorColor)
-                .border(1.dp, indicatorBorder, RoundedCornerShape(23.dp))
+                .border(1.dp, indicatorBorder, pillShape)
         )
 
         Row(
@@ -117,8 +145,8 @@ fun PlatformSwitcher(
             PlatformSegmentButton(
                 label = "Instagram",
                 isSelected = selectedPlatform == MediaPlatform.INSTAGRAM,
-                activeTextColor = if (tokens.isDark) Color(0xFFF4F1FF) else tokens.textPrimary,
-                inactiveTextColor = if (tokens.isDark) Color(0xFFAAA8BA) else tokens.textSecondary,
+                activeTextColor = activeLabelColor,
+                inactiveTextColor = inactiveLabelColor,
                 onClick = {
                     if (selectedPlatform != MediaPlatform.INSTAGRAM) {
                         if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -136,8 +164,8 @@ fun PlatformSwitcher(
             PlatformSegmentButton(
                 label = "YouTube",
                 isSelected = selectedPlatform == MediaPlatform.YOUTUBE,
-                activeTextColor = if (tokens.isDark) Color(0xFFF4F1FF) else tokens.textPrimary,
-                inactiveTextColor = if (tokens.isDark) Color(0xFFAAA8BA) else tokens.textSecondary,
+                activeTextColor = activeLabelColor,
+                inactiveTextColor = inactiveLabelColor,
                 onClick = {
                     if (selectedPlatform != MediaPlatform.YOUTUBE) {
                         if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -155,8 +183,8 @@ fun PlatformSwitcher(
             PlatformSegmentButton(
                 label = "TikTok",
                 isSelected = selectedPlatform == MediaPlatform.TIKTOK,
-                activeTextColor = if (tokens.isDark) Color(0xFFF4F1FF) else tokens.textPrimary,
-                inactiveTextColor = if (tokens.isDark) Color(0xFFAAA8BA) else tokens.textSecondary,
+                activeTextColor = activeLabelColor,
+                inactiveTextColor = inactiveLabelColor,
                 onClick = {
                     if (selectedPlatform != MediaPlatform.TIKTOK) {
                         if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -177,8 +205,8 @@ fun PlatformSwitcher(
             PlatformSegmentButton(
                 label = "Facebook",
                 isSelected = selectedPlatform == MediaPlatform.FACEBOOK,
-                activeTextColor = if (tokens.isDark) Color(0xFFF4F1FF) else tokens.textPrimary,
-                inactiveTextColor = if (tokens.isDark) Color(0xFFAAA8BA) else tokens.textSecondary,
+                activeTextColor = activeLabelColor,
+                inactiveTextColor = inactiveLabelColor,
                 onClick = {
                     if (selectedPlatform != MediaPlatform.FACEBOOK) {
                         if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

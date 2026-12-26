@@ -86,7 +86,7 @@ export function HomeView({
             e.preventDefault();
             onInspect();
           }}
-          className="rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-5 sm:p-6 space-y-4"
+          className="veloris-spotlight rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-5 sm:p-6 space-y-4"
           style={{ boxShadow: 'var(--shadow-card)' }}
         >
           <div className="flex items-center justify-between gap-4">
@@ -156,7 +156,7 @@ export function HomeView({
             type="submit"
             disabled={isInspecting}
             style={{ boxShadow: 'var(--btn-pop-shadow)' }}
-            className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[var(--accent-sage)] text-[var(--accent-fg)] font-display font-semibold text-sm inline-flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.99] active:translate-y-0.5 disabled:opacity-60 transition whitespace-nowrap cursor-pointer"
+            className="veloris-cta w-full min-h-[48px] px-5 py-3 rounded-full bg-[var(--accent-sage)] text-[var(--accent-fg)] font-display font-semibold text-sm inline-flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.99] active:translate-y-0.5 disabled:opacity-60 transition whitespace-nowrap cursor-pointer"
           >
             {isInspecting ? (
               <>
@@ -174,28 +174,28 @@ export function HomeView({
 
         {/* Bento Feature Highlights */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div className="rounded-[24px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-4 space-y-1.5">
+          <div className="veloris-spotlight rounded-[24px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-4 space-y-1.5">
             <Film className="w-4 h-4 text-[var(--accent-sage)]" />
             <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">Media Preview</h2>
             <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
               Check creator details, duration, and available resolutions before saving.
             </p>
           </div>
-          <div className="rounded-[24px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-4 space-y-1.5">
+          <div className="veloris-spotlight rounded-[24px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-4 space-y-1.5">
             <History className="w-4 h-4 text-[var(--accent-sage)]" />
             <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">Queue &amp; History</h2>
             <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
               Follow download progress, pause active items, or retry anytime.
             </p>
           </div>
-          <div className="rounded-[24px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-4 space-y-1.5">
+          <div className="veloris-spotlight rounded-[24px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-4 space-y-1.5">
             <Sliders className="w-4 h-4 text-[var(--accent-sage)]" />
             <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">Flexible Quality</h2>
             <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
               Pick 1080p HD video, data-saving presets, or audio-only M4A.
             </p>
           </div>
-          <div className="rounded-[24px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-4 space-y-1.5">
+          <div className="veloris-spotlight rounded-[24px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-4 space-y-1.5">
             <Shield className="w-4 h-4 text-[var(--accent-sage)]" />
             <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">Private &amp; Safe</h2>
             <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
@@ -209,7 +209,7 @@ export function HomeView({
       <div className="lg:col-span-6 space-y-5">
         {!metadata || !autoPreview ? (
           <div
-            className="rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-8 sm:p-10 text-center space-y-4"
+            className="veloris-spotlight rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-8 sm:p-10 text-center space-y-4"
             style={{ boxShadow: 'var(--shadow-card)' }}
           >
             <div className="mx-auto w-full max-w-xs h-44 rounded-[22px] bg-[var(--bg-midnight)] border border-[var(--border-sage)] flex flex-col items-center justify-center gap-2">
@@ -235,7 +235,7 @@ export function HomeView({
                 type="button"
                 onClick={onStartDownload}
                 disabled={isStartingDownload}
-                className="min-h-[44px] px-6 py-2.5 rounded-full bg-[var(--accent-sage)] text-[var(--accent-fg)] font-display text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                className="veloris-cta min-h-[44px] px-6 py-2.5 rounded-full bg-[var(--accent-sage)] text-[var(--accent-fg)] font-display text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
                 Download Media
@@ -245,7 +245,7 @@ export function HomeView({
         ) : (
           <div
             data-testid="metadata-preview-card"
-            className="rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-medium)] overflow-hidden"
+            className="veloris-spotlight rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-medium)] overflow-hidden"
             style={{ boxShadow: 'var(--shadow-card)' }}
           >
             {/* Preview Visual Header */}
@@ -332,7 +332,7 @@ export function HomeView({
                 onClick={onStartDownload}
                 disabled={isStartingDownload}
                 style={{ boxShadow: 'var(--btn-pop-shadow)' }}
-                className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[var(--accent-sage)] text-[var(--accent-fg)] font-display font-semibold text-sm inline-flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.99] active:translate-y-0.5 disabled:opacity-60 transition whitespace-nowrap cursor-pointer"
+                className="veloris-cta w-full min-h-[48px] px-5 py-3 rounded-full bg-[var(--accent-sage)] text-[var(--accent-fg)] font-display font-semibold text-sm inline-flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.99] active:translate-y-0.5 disabled:opacity-60 transition whitespace-nowrap cursor-pointer"
               >
                 {isStartingDownload ? (
                   <>
@@ -354,7 +354,7 @@ export function HomeView({
         {activeJob && (
           <div
             data-testid="active-job-card"
-            className="rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-5 space-y-3.5"
+            className="veloris-spotlight rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-5 space-y-3.5"
           >
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">

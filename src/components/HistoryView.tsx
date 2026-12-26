@@ -100,7 +100,7 @@ export function HistoryView({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-12 text-center space-y-2">
+        <div className="veloris-spotlight rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-12 text-center space-y-2">
           <Film className="w-8 h-8 mx-auto text-[var(--text-muted)]" />
           <p className="font-display text-base font-medium text-[var(--text-primary)]">
             No download activity yet
@@ -121,7 +121,7 @@ export function HistoryView({
             return (
               <div
                 key={job.id}
-                className="rounded-[24px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-4 sm:p-5 space-y-3"
+                className="veloris-spotlight rounded-[24px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-4 sm:p-5 space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5 min-w-0">

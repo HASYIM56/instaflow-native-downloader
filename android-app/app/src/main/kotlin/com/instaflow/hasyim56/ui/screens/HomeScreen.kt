@@ -117,20 +117,22 @@ fun HomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(tokens.bgBase)
+            .background(if (tokens.isVelorisStyle) androidx.compose.ui.graphics.Color.Transparent else tokens.bgBase)
     ) {
-        // Subtle organic background glow matching mochi.ui
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                color = tokens.blobTint,
-                radius = size.width * 0.52f,
-                center = Offset(size.width * 0.08f, size.height * 0.04f)
-            )
-            drawCircle(
-                color = tokens.blobTint,
-                radius = size.width * 0.42f,
-                center = Offset(size.width * 0.94f, size.height * 0.62f)
-            )
+        // Subtle organic background glow matching mochi.ui (suppressed in Veloris where ambient mesh renders globally)
+        if (!tokens.isVelorisStyle) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    color = tokens.blobTint,
+                    radius = size.width * 0.52f,
+                    center = Offset(size.width * 0.08f, size.height * 0.04f)
+                )
+                drawCircle(
+                    color = tokens.blobTint,
+                    radius = size.width * 0.42f,
+                    center = Offset(size.width * 0.94f, size.height * 0.62f)
+                )
+            }
         }
 
         Column(

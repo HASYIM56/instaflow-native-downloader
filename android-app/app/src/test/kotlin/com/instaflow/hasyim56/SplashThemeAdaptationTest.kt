@@ -38,6 +38,13 @@ class SplashThemeAdaptationTest {
         assertEquals(Color(0xFF0D0D10), silver.bgPure)
         assertEquals(Color(0xFFE6E8ED), silver.instaText)
         assertEquals(Color(0xFFA8E6CF), silver.widgetAccent)
+
+        val veloris = resolveSplashPalette(MochiPalettes.Veloris)
+        assertEquals(Color(0xFF070709), veloris.bgPure)
+        assertEquals(Color(0xFFF5F5F7), veloris.instaText)
+        assertEquals(Color(0xFFF4E4A6), veloris.widgetAccent)
+        assertEquals(Color(0xFFFFF8E1), veloris.creditLink)
+        assertTrue(veloris.flowGradient.size >= 4)
     }
 
     @Test
@@ -78,10 +85,24 @@ class SplashThemeAdaptationTest {
     fun `resolveBrandPalette matches cyan branding on dark themes and adapts cleanly on light theme`() {
         val pitch = com.instaflow.hasyim56.ui.components.resolveBrandPalette(MochiPalettes.PitchBlack)
         val light = com.instaflow.hasyim56.ui.components.resolveBrandPalette(MochiPalettes.MinimalWhite)
+        val veloris = com.instaflow.hasyim56.ui.components.resolveBrandPalette(MochiPalettes.Veloris)
         assertEquals(Color(0xFF7DD3FC), pitch.flowGradient.first())
         assertEquals(Color(0xFF38BDF8), pitch.flowGradient.last())
         assertEquals(Color(0xFFFFFFFF), pitch.instaGradient.first())
         assertNotEquals(pitch.instaGradient.first(), light.instaGradient.first())
         assertNotEquals(pitch.flowGradient.first(), light.flowGradient.first())
+        assertEquals(Color(0xFFFFF8E1), veloris.flowGradient.first())
+        assertEquals(Color(0xFFEBD382), veloris.flowGradient.last())
+    }
+
+    @Test
+    fun `Veloris theme uses completely distinct typography from legacy themes`() {
+        val veloris = MochiPalettes.Veloris
+        val pitch = MochiPalettes.PitchBlack
+        assertTrue(veloris.isVelorisStyle)
+        assertTrue(veloris.isDark)
+        assertNotEquals(pitch.displayFontFamily, veloris.displayFontFamily)
+        assertNotEquals(pitch.bodyFontFamily, veloris.bodyFontFamily)
+        assertNotEquals(pitch.monoFontFamily, veloris.monoFontFamily)
     }
 }

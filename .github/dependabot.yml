@@ -57,16 +57,49 @@ updates:
           - "minor"
           - "patch"
     ignore:
-      # Coupled toolchain — must upgrade together with Gradle/Kotlin/KSP/Compose/compileSdk verification
+      # Gradle major jump requires coordinated AGP 9.x migration (blocks PR #9: 8.14.9 -> 9.9.4)
+      - dependency-name: "gradle-wrapper"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.gradle:gradle-wrapper"
+        update-types: ["version-update:semver-major"]
+      # Coupled toolchain — match both Maven coordinates and Gradle plugin IDs / catalog aliases (blocks PR #8)
       - dependency-name: "com.android.tools.build:gradle"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "kotlin"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "org.jetbrains.kotlin:*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "org.jetbrains.kotlin.*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "ksp"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "com.google.devtools.ksp"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "com.google.devtools.ksp:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "com.google.devtools.ksp.*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "androidx.compose:compose-bom"
       - dependency-name: "com.chaquo.python:gradle"
         update-types: ["version-update:semver-major"]
+      # Kotlin 2.0.21-coupled libs — minor bumps pull kotlin-stdlib 2.1+/2.2+/2.4+ (blocks PR #6 & PR #7)
+      - dependency-name: "org.jetbrains.kotlinx:kotlinx-serialization-*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "org.jetbrains.kotlinx:kotlinx-coroutines-*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "io.mockk:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # AndroidX/Hilt libs coupled to compileSdk 37 / AGP 9.1 / Kotlin 2.1+ / Hilt 2.59+ (blocks PR #3)
+      - dependency-name: "androidx.core:core-ktx"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "androidx.navigation:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "androidx.hilt:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "androidx.work:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "androidx.appcompat:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # Major migrations requiring source/import or behavior review
       - dependency-name: "com.squareup.okhttp3:*"
         update-types: ["version-update:semver-major"]
@@ -75,10 +108,10 @@ updates:
       - dependency-name: "io.coil-kt:*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "androidx.room:*"
-        update-types: ["version-update:semver-major"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "androidx.biometric:*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
-      # Deprecated artifact held until CI-verified import migration PR
+      # Deprecated artifact held until CI-verified import migration PR (requires Kotlin >= 2.1.21 for 2.12.0)
       - dependency-name: "com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter"
 
   # Web & Capacitor npm dependencies
@@ -121,6 +154,12 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@types/express"
         update-types: ["version-update:semver-major"]
+      # Keep @types/node aligned with Node.js 22 runtime in CI (blocks PR #5: 22 -> 26)
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # Hold dotenv major until coordinated with bun.lock sync (blocks PR #2: 17 -> 18)
+      - dependency-name: "dotenv"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "lucide-react"
         update-types: ["version-update:semver-major"]
       - dependency-name: "esbuild"
@@ -155,3 +194,7 @@ updates:
       - "docker"
     commit-message:
       prefix: "chore(docker)"
+    ignore:
+      # Keep Go builder image aligned with backend/go.mod and CI go-version (blocks PR #1: 1.26 -> 1.27)
+      - dependency-name: "golang"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

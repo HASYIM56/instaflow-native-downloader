@@ -112,6 +112,7 @@ import com.instaflow.hasyim56.ui.theme.AppThemeTokens
 import com.instaflow.hasyim56.ui.theme.InstaFlowTheme
 import com.instaflow.hasyim56.ui.theme.MochiPalettes
 import com.instaflow.hasyim56.ui.theme.ThemeSyncPrefs
+import com.instaflow.hasyim56.ui.theme.VelorisAmbientBackdrop
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -685,22 +686,38 @@ private fun InstaFlowRoot(
             modifier = Modifier
                 .fillMaxSize()
                 .background(tokens.bgBase)
-                .safeDrawingPadding()
         ) {
-            OnboardingScreen(
-                darkTheme = prefs.darkMode,
-                onContinue = {
-                    viewModel.completeOnboarding()
-                    navigator.selectTab(AppTab.HOME)
-                }
-            )
+            if (tokens.isVelorisStyle) {
+                VelorisAmbientBackdrop()
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+            ) {
+                OnboardingScreen(
+                    darkTheme = prefs.darkMode,
+                    onContinue = {
+                        viewModel.completeOnboarding()
+                        navigator.selectTab(AppTab.HOME)
+                    }
+                )
+            }
         }
         return
     }
 
-    Scaffold(
-        containerColor = tokens.bgBase,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(tokens.bgBase)
+    ) {
+        if (tokens.isVelorisStyle) {
+            VelorisAmbientBackdrop()
+        }
+        Scaffold(
+            containerColor = if (tokens.isVelorisStyle) androidx.compose.ui.graphics.Color.Transparent else tokens.bgBase,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             if (navState.hasDetailOpen) {
                 InstaFlowDetailTopBar(
@@ -939,6 +956,7 @@ private fun InstaFlowRoot(
                     )
                 }
             }
+        }
         }
     }
 }

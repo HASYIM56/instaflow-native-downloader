@@ -48,7 +48,8 @@ function resolveTheme(settings: UserSettings): ThemeSurface {
     settings.themeId === 'pitch' ||
     settings.themeId === 'charcoal' ||
     settings.themeId === 'light' ||
-    settings.themeId === 'dark_silver'
+    settings.themeId === 'dark_silver' ||
+    settings.themeId === 'veloris'
   ) {
     return settings.themeId;
   }
@@ -167,6 +168,8 @@ export default function App() {
           ? '#121215'
           : activeTheme === 'dark_silver'
           ? '#0d0d10'
+          : activeTheme === 'veloris'
+          ? '#070709'
           : '#fafafb'
       );
     }
@@ -176,6 +179,23 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [activeTheme, settings]);
+
+  // Cursor-tracking spotlight border highlight strictly when Veloris theme is active
+  useEffect(() => {
+    if (activeTheme !== 'veloris') return;
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    const handleMove = (e: PointerEvent) => {
+      const target = (e.target as HTMLElement | null)?.closest('.veloris-spotlight') as HTMLElement | null;
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      target.style.setProperty('--mouse-x', `${e.clientX - rect.left}px`);
+      target.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`);
+    };
+    window.addEventListener('pointermove', handleMove, { passive: true });
+    return () => window.removeEventListener('pointermove', handleMove);
+  }, [activeTheme]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -577,17 +597,25 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen bg-[var(--bg-obsidian)] text-[var(--text-primary)] pb-24 md:pb-12 overflow-x-hidden">
-      {/* Subtle organic background glow matching mochi.ui */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
-        <div
-          className="absolute -top-24 -left-24 w-96 h-96 rounded-full blur-3xl"
-          style={{ backgroundColor: 'var(--blob-tint)' }}
-        />
-        <div
-          className="absolute -bottom-24 -right-20 w-80 h-80 rounded-full blur-3xl"
-          style={{ backgroundColor: 'var(--blob-tint)' }}
-        />
-      </div>
+      {/* Ambient background glow (Obsidian + pale-gold mesh & grid in Veloris, soft blobs in legacy themes) */}
+      {activeTheme === 'veloris' ? (
+        <div className="veloris-ambient-layer" aria-hidden="true">
+          <div className="veloris-ambient-mesh" />
+          <div className="veloris-ambient-grid" />
+          <div className="veloris-film-grain" />
+        </div>
+      ) : (
+        <div className="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
+          <div
+            className="absolute -top-24 -left-24 w-96 h-96 rounded-full blur-3xl"
+            style={{ backgroundColor: 'var(--blob-tint)' }}
+          />
+          <div
+            className="absolute -bottom-24 -right-20 w-80 h-80 rounded-full blur-3xl"
+            style={{ backgroundColor: 'var(--blob-tint)' }}
+          />
+        </div>
+      )}
 
       {/* Floating Pill Navbar matching mochi.ui */}
       <header className="sticky top-4 z-30 px-4 sm:px-6">
@@ -623,7 +651,9 @@ export default function App() {
                   onClick={() => setActiveTab(item.id)}
                   className={`px-4 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-[var(--accent-sage)] text-[var(--accent-fg)] font-semibold'
+                      ? activeTheme === 'veloris'
+                        ? 'veloris-nav-active font-semibold'
+                        : 'bg-[var(--accent-sage)] text-[var(--accent-fg)] font-semibold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]'
                   }`}
                 >
@@ -643,6 +673,8 @@ export default function App() {
                   ? 'light'
                   : activeTheme === 'light'
                   ? 'dark_silver'
+                  : activeTheme === 'dark_silver'
+                  ? 'veloris'
                   : 'pitch';
               updateSettings({ themeId: next });
               showToast(
@@ -653,6 +685,8 @@ export default function App() {
                     ? 'Soft Charcoal'
                     : next === 'dark_silver'
                     ? 'Dark Silver'
+                    : next === 'veloris'
+                    ? 'Veloris'
                     : 'Minimal White'
                 }`
               );
@@ -668,6 +702,8 @@ export default function App() {
                 ? 'Charcoal'
                 : activeTheme === 'dark_silver'
                 ? 'Dark Silver'
+                : activeTheme === 'veloris'
+                ? 'Veloris'
                 : 'Light'}
             </span>
           </button>
@@ -776,7 +812,9 @@ export default function App() {
                 onClick={() => setActiveTab(id)}
                 className={`relative flex items-center justify-center gap-1.5 py-2.5 rounded-full text-xs font-display font-medium transition cursor-pointer ${
                   active
-                    ? 'bg-[var(--accent-sage)] text-[var(--accent-fg)] font-semibold'
+                    ? activeTheme === 'veloris'
+                      ? 'veloris-nav-active font-semibold'
+                      : 'bg-[var(--accent-sage)] text-[var(--accent-fg)] font-semibold'
                     : 'text-[var(--text-secondary)]'
                 }`}
               >

@@ -151,7 +151,7 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(tokens.bgBase)
+            .background(if (tokens.isVelorisStyle) Color.Transparent else tokens.bgBase)
             .verticalScroll(scrollState)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)

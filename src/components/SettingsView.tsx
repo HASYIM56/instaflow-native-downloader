@@ -92,6 +92,17 @@ const THEME_OPTIONS: Array<{
     secondaryDotHex: '#a8e6cf',
     borderHex: 'rgba(220,226,240,0.22)',
   },
+  {
+    id: 'veloris',
+    label: 'Veloris',
+    badge: 'Obsidian Gold',
+    description: 'Obsidian glass & pale-gold accents with Sora, Manrope & IBM Plex Mono',
+    bgHex: '#070709',
+    cardHex: '#121218',
+    accentHex: '#f4e4a6',
+    secondaryDotHex: '#fff8e1',
+    borderHex: 'rgba(244,228,166,0.28)',
+  },
 ];
 
 export function SettingsView({
@@ -133,7 +144,7 @@ export function SettingsView({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         <div className="space-y-6">
           {/* Theme Selector */}
-          <section className="rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-5 sm:p-6 space-y-4">
+          <section className="veloris-spotlight rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
                 <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
@@ -151,23 +162,32 @@ export function SettingsView({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {THEME_OPTIONS.map((option) => {
                 const selected = currentTheme === option.id;
+                const isVeloris = option.id === 'veloris';
                 return (
                   <button
                     key={option.id}
                     type="button"
                     data-testid={`theme-option-${option.id}`}
                     onClick={() => onUpdate({ themeId: option.id })}
-                    className={`p-3 rounded-[22px] border text-left flex flex-col gap-2.5 transition cursor-pointer ${
+                    className={`${
+                      isVeloris ? 'sm:col-span-2 rounded-[16px]' : 'rounded-[22px]'
+                    } p-3 border text-left flex flex-col gap-2.5 transition cursor-pointer ${
                       selected
                         ? 'bg-[var(--surface-elevated)] border-[var(--accent-sage)] ring-1 ring-[var(--border-strong)]'
+                        : isVeloris
+                        ? 'bg-[#0c0c10] border-[rgba(244,228,166,0.20)] hover:border-[rgba(244,228,166,0.42)]'
                         : 'bg-[var(--bg-midnight)] border-[var(--border-sage)] hover:border-[var(--border-medium)]'
                     }`}
                   >
                     {/* Live Miniature Theme Preview */}
                     <div
-                      className="relative w-full h-18 rounded-[14px] p-2.5 flex flex-col justify-between border"
+                      className={`relative w-full ${
+                        isVeloris ? 'h-22 rounded-[12px]' : 'h-18 rounded-[14px]'
+                      } p-2.5 flex flex-col justify-between border overflow-hidden`}
                       style={{
-                        backgroundColor: option.bgHex,
+                        background: isVeloris
+                          ? 'radial-gradient(ellipse 80% 70% at 50% 0%, rgba(244,228,166,0.18), transparent 70%), #070709'
+                          : option.bgHex,
                         borderColor: option.borderHex,
                       }}
                     >
@@ -187,12 +207,19 @@ export function SettingsView({
                               style={{ backgroundColor: '#cbb4f5' }}
                             />
                           )}
+                          {isVeloris && (
+                            <span
+                              className="w-1.5 h-1.5 rounded-full"
+                              style={{ backgroundColor: '#d4ba6a' }}
+                            />
+                          )}
                         </div>
                         <span
                           className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full"
                           style={{
-                            backgroundColor: option.cardHex,
-                            color: option.accentHex,
+                            fontFamily: isVeloris ? "'IBM Plex Mono', monospace" : undefined,
+                            backgroundColor: isVeloris ? 'rgba(244,228,166,0.12)' : option.cardHex,
+                            color: isVeloris ? '#fff8e1' : option.accentHex,
                             border: `1px solid ${option.borderHex}`,
                           }}
                         >
@@ -201,30 +228,60 @@ export function SettingsView({
                       </div>
 
                       <div
-                        className="rounded-[9px] px-2 py-1.5 flex items-center justify-between border"
+                        className="rounded-[9px] px-2.5 py-1.5 flex items-center justify-between border"
                         style={{
-                          backgroundColor: option.cardHex,
-                          borderColor: option.borderHex,
+                          backgroundColor: isVeloris ? 'rgba(18,18,24,0.78)' : option.cardHex,
+                          borderColor: isVeloris ? 'rgba(255,255,255,0.08)' : option.borderHex,
                         }}
                       >
-                        <div className="space-y-1">
-                          <span
-                            className="block w-8 h-1 rounded-full"
-                            style={{ backgroundColor: option.accentHex }}
-                          />
-                          <span
-                            className="block w-5 h-0.5 rounded-full opacity-55"
-                            style={{ backgroundColor: option.accentHex }}
-                          />
-                        </div>
-                        <span
-                          className="w-5 h-2.5 rounded-full"
-                          style={{ backgroundColor: option.accentHex }}
-                        />
+                        {isVeloris ? (
+                          <>
+                            <div className="min-w-0">
+                              <span
+                                className="block text-[11px] font-semibold text-[#f5f5f7] leading-tight"
+                                style={{ fontFamily: "'Sora', sans-serif" }}
+                              >
+                                Aa Sora Display
+                              </span>
+                              <span
+                                className="block text-[9px] text-[#a1a1aa] leading-tight"
+                                style={{ fontFamily: "'IBM Plex Mono', monospace" }}
+                              >
+                                Manrope · IBM Plex Mono
+                              </span>
+                            </div>
+                            <span
+                              className="px-2.5 py-1 rounded-[6px] text-[9px] font-semibold text-[#09090c] shrink-0"
+                              style={{
+                                fontFamily: "'Manrope', sans-serif",
+                                background: 'linear-gradient(180deg, #fff8e1 0%, #f4e4a6 55%, #ebd382 100%)',
+                              }}
+                            >
+                              Gold
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <div className="space-y-1">
+                              <span
+                                className="block w-8 h-1 rounded-full"
+                                style={{ backgroundColor: option.accentHex }}
+                              />
+                              <span
+                                className="block w-5 h-0.5 rounded-full opacity-55"
+                                style={{ backgroundColor: option.accentHex }}
+                              />
+                            </div>
+                            <span
+                              className="w-5 h-2.5 rounded-full"
+                              style={{ backgroundColor: option.accentHex }}
+                            />
+                          </>
+                        )}
                       </div>
 
                       {selected && (
-                        <span className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full bg-[var(--accent-sage)] text-[var(--accent-fg)] flex items-center justify-center shadow">
+                        <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[var(--accent-sage)] text-[var(--accent-fg)] flex items-center justify-center shadow">
                           <Check className="w-3 h-3" />
                         </span>
                       )}
@@ -232,7 +289,10 @@ export function SettingsView({
 
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-sm font-semibold text-[var(--text-primary)] truncate">
+                        <span
+                          className="font-display text-sm font-semibold text-[var(--text-primary)] truncate"
+                          style={isVeloris ? { fontFamily: "'Sora', sans-serif" } : undefined}
+                        >
                           {option.label}
                         </span>
                         {selected && (
@@ -252,7 +312,7 @@ export function SettingsView({
           </section>
 
           {/* App Information & Check Version */}
-          <section className="rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-5 sm:p-6 space-y-4">
+          <section className="veloris-spotlight rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-5 sm:p-6 space-y-4">
             <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
               App Information &amp; Check Version
             </h2>
@@ -319,7 +379,7 @@ export function SettingsView({
 
         {/* Download, Preview & Privacy Preferences */}
         <div className="space-y-6">
-          <section className="rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-5 sm:p-6 space-y-4">
+          <section className="veloris-spotlight rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-5 sm:p-6 space-y-4">
             <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
               Download Preferences
             </h2>
@@ -412,7 +472,7 @@ export function SettingsView({
           )}
 
           {/* Isolated AI Subtitle Section (Default OFF) */}
-          <section className="rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-5 sm:p-6 space-y-4">
+          <section className="veloris-spotlight rounded-[28px] bg-[var(--surface-charcoal)] border border-[var(--border-sage)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
                 AI Subtitle (Whisper.cpp)

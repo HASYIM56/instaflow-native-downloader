@@ -78,8 +78,19 @@ data class InstaFlowBrandPalette(
  * Resolves branding heading tokens calibrated to instaflow_branding_heading reference
  * while adapting cleanly for contrast on Minimal White (light) surface.
  */
-fun resolveBrandPalette(tokens: MochiThemeTokens): InstaFlowBrandPalette = if (tokens.isDark) {
-    InstaFlowBrandPalette(
+fun resolveBrandPalette(tokens: MochiThemeTokens): InstaFlowBrandPalette = when {
+    tokens.isVelorisStyle -> InstaFlowBrandPalette(
+        instaGradient = listOf(Color(0xFFF5F5F7), Color(0xFFE4E4E7), Color(0xFFD4D4D8)),
+        instaGlow = Color(0x1FF4E4A6),
+        flowGradient = listOf(Color(0xFFFFF8E1), Color(0xFFEBD382)),
+        flowGlow = Color(0x2BF4E4A6),
+        subtextMuted = Color(0xFFA1A1AA),
+        ambientCore = Color(0x21F4E4A6),
+        ambientMid = Color(0x0AD4BA6A),
+        orbBorder = Color(0x4DF4E4A6),
+        orbHalo = Color(0x21F4E4A6)
+    )
+    tokens.isDark -> InstaFlowBrandPalette(
         instaGradient = listOf(Color(0xFFFFFFFF), Color(0xFFEEF1F6), Color(0xFFD4D8E0)),
         instaGlow = Color(0x1FFFFFFF),
         flowGradient = listOf(Color(0xFF7DD3FC), Color(0xFF38BDF8)),
@@ -90,7 +101,7 @@ fun resolveBrandPalette(tokens: MochiThemeTokens): InstaFlowBrandPalette = if (t
         orbBorder = Color(0x1AFFFFFF),
         orbHalo = Color(0x177DD3FC)
     )
-} else {
+    else ->
     InstaFlowBrandPalette(
         instaGradient = listOf(Color(0xFF09090B), Color(0xFF1F232B), Color(0xFF3F4552)),
         instaGlow = Color(0x1409090B),
@@ -146,10 +157,10 @@ fun InstaFlowBrandHeading(
     val orbSize = if (isHero) 78.dp else 64.dp
 
     val instaStyle = TextStyle(
-        fontFamily = FredokaFontFamily,
+        fontFamily = if (tokens.isVelorisStyle) tokens.displayFontFamily else FredokaFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = wordmarkSize,
-        letterSpacing = (-0.02f).em,
+        letterSpacing = if (tokens.isVelorisStyle) (-0.03f).em else (-0.02f).em,
         brush = Brush.verticalGradient(colors = brand.instaGradient),
         shadow = Shadow(
             color = brand.instaGlow,
@@ -158,7 +169,7 @@ fun InstaFlowBrandHeading(
         )
     )
     val flowStyle = TextStyle(
-        fontFamily = PixelifySansFontFamily,
+        fontFamily = if (tokens.isVelorisStyle) tokens.displayFontFamily else PixelifySansFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = flowSize,
         letterSpacing = (-0.01f).em,
@@ -170,20 +181,28 @@ fun InstaFlowBrandHeading(
         )
     )
 
-    val shape = RoundedCornerShape(if (isHero) 24.dp else 20.dp)
+    val shape = RoundedCornerShape(
+        when {
+            tokens.isVelorisStyle && isHero -> 18.dp
+            tokens.isVelorisStyle -> 16.dp
+            isHero -> 24.dp
+            else -> 20.dp
+        }
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(
                 Brush.radialGradient(
-                    colors = listOf(
-                        if (tokens.isDark) Color(0xFF14161A) else tokens.bgElevated,
-                        if (tokens.isDark) Color(0xFF0A0A0C) else tokens.bgCard
-                    )
+                    colors = when {
+                        tokens.isVelorisStyle -> listOf(Color(0xFF17171F), Color(0xCC0C0C10))
+                        tokens.isDark -> listOf(Color(0xFF14161A), Color(0xFF0A0A0C))
+                        else -> listOf(tokens.bgElevated, tokens.bgCard)
+                    }
                 )
             )
-            .border(1.dp, tokens.borderSubtle, shape)
+            .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, shape)
             .testTag("instaflow_brand_heading")
             .semantics { contentDescription = "InstaFlow Native Downloader" }
     ) {
@@ -238,11 +257,11 @@ fun InstaFlowBrandHeading(
                 Spacer(modifier = Modifier.height(if (isHero) 7.dp else 5.dp))
                 Text(
                     text = subtext.uppercase(),
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.Normal,
+                    fontFamily = if (tokens.isVelorisStyle) tokens.monoFontFamily else InterFontFamily,
+                    fontWeight = if (tokens.isVelorisStyle) FontWeight.Medium else FontWeight.Normal,
                     fontSize = subSize,
-                    letterSpacing = 0.35f.em,
-                    color = brand.subtextMuted,
+                    letterSpacing = if (tokens.isVelorisStyle) 0.16f.em else 0.35f.em,
+                    color = if (tokens.isVelorisStyle) tokens.accent else brand.subtextMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

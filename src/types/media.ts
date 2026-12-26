@@ -88,7 +88,7 @@ export interface ApiErrorPayload {
 
 import type { SubtitleSettingsPayload } from '../plugins/hasyim56Subtitle';
 
-export type ThemeSurface = 'pitch' | 'charcoal' | 'light' | 'dark_silver';
+export type ThemeSurface = 'pitch' | 'charcoal' | 'light' | 'dark_silver' | 'veloris';
 
 export interface UserSettings {
   darkMode: boolean;

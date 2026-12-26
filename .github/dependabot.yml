@@ -16,10 +16,8 @@ updates:
     open-pull-requests-limit: 5
     rebase-strategy: "auto"
     cooldown:
+      # github-actions supports default-days only (semver-*-days is rejected by Dependabot schema)
       default-days: 3
-      semver-major-days: 14
-      semver-minor-days: 5
-      semver-patch-days: 2
     labels:
       - "dependencies"
       - "ci"
@@ -213,6 +211,7 @@ updates:
           - "express"
           - "dotenv"
           - "lucide-react"
+          - "@google/genai"
         update-types:
           - "minor"
           - "patch"
@@ -230,6 +229,8 @@ updates:
       - dependency-name: "dotenv"
         update-types: ["version-update:semver-major"]
       - dependency-name: "lucide-react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@google/genai"
         update-types: ["version-update:semver-major"]
       - dependency-name: "esbuild"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
@@ -276,10 +277,8 @@ updates:
     open-pull-requests-limit: 2
     rebase-strategy: "auto"
     cooldown:
+      # docker supports default-days only (semver-*-days is rejected by Dependabot schema)
       default-days: 5
-      semver-major-days: 14
-      semver-minor-days: 7
-      semver-patch-days: 3
     labels:
       - "dependencies"
       - "docker"

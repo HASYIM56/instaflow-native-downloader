@@ -53,14 +53,21 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import android.os.Build
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -177,10 +184,20 @@ fun FloatingIslandRenderer(
                     ambientColor = palette.shadowAmbient,
                     spotColor = palette.shadowSpot
                 )
-                .clip(cardShape)
-                .background(palette.surfaceFill, cardShape)
+                .graphicsLayer {
+                    shape = cardShape
+                    clip = true
+                }
                 .border(1.dp, palette.borderHairline, cardShape)
         ) {
+            // Isolated container-only glassmorphism & optional API 31+ RenderEffect backdrop
+            GlassContainerBackdrop(
+                baseFill = palette.surfaceFill,
+                palette = palette,
+                shape = cardShape,
+                modifier = Modifier.matchParentSize()
+            )
+
             // Top horizontal gradient specular highlight (70% width)
             TopSpecularHighlight(
                 color = palette.specularTopHighlight,
@@ -541,14 +558,24 @@ fun FloatingGlassDockRenderer(
                                 ambientColor = palette.shadowAmbient,
                                 spotColor = palette.shadowSpot
                             )
-                            .clip(dockShape)
-                            .background(palette.surfaceFill, dockShape)
+                            .graphicsLayer {
+                                shape = dockShape
+                                clip = true
+                            }
                             .drawNoTopRoundedBorder(
                                 color = palette.borderHairline,
                                 strokeWidth = 1.dp,
                                 bottomRadius = 30.dp
                             )
                     ) {
+                        // Isolated container-only glassmorphism & optional API 31+ RenderEffect backdrop
+                        GlassContainerBackdrop(
+                            baseFill = palette.surfaceFill,
+                            palette = palette,
+                            shape = dockShape,
+                            modifier = Modifier.matchParentSize()
+                        )
+
                         // Top reflection hairline (64% width)
                         TopSpecularHighlight(
                             color = palette.specularTopHighlight,
@@ -830,7 +857,7 @@ fun FloatingGlassDockRenderer(
                         bottomStart = 100.dp,
                         bottomEnd = 100.dp
                     )
-                    Column(
+                    Box(
                         modifier = Modifier
                             .width(185.dp)
                             .height(36.dp)
@@ -840,8 +867,10 @@ fun FloatingGlassDockRenderer(
                                 ambientColor = palette.shadowAmbient,
                                 spotColor = palette.shadowSpot
                             )
-                            .clip(bulgeShape)
-                            .background(palette.bulgeFill, bulgeShape)
+                            .graphicsLayer {
+                                shape = bulgeShape
+                                clip = true
+                            }
                             .drawNoTopRoundedBorder(
                                 color = palette.borderHairline,
                                 strokeWidth = 1.dp,
@@ -859,27 +888,37 @@ fun FloatingGlassDockRenderer(
                                     Modifier
                                 }
                             )
-                            .semantics { contentDescription = model.bulgeCaption },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                            .semantics { contentDescription = model.bulgeCaption }
                     ) {
-                        MiniProgressLine(
-                            width = 32.dp,
-                            height = 3.dp,
-                            fraction = animatedProgress,
-                            isIndeterminate = model.isIndeterminate,
-                            indeterminateOffset = indeterminateOffset,
-                            palette = palette
+                        GlassContainerBackdrop(
+                            baseFill = palette.bulgeFill,
+                            palette = palette,
+                            shape = bulgeShape,
+                            modifier = Modifier.matchParentSize()
                         )
-                        Spacer(Modifier.height(5.dp))
-                        Text(
-                            text = model.bulgeCaption,
-                            color = palette.textSecondary,
-                            fontSize = 7.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp,
-                            maxLines = 1
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            MiniProgressLine(
+                                width = 32.dp,
+                                height = 3.dp,
+                                fraction = animatedProgress,
+                                isIndeterminate = model.isIndeterminate,
+                                indeterminateOffset = indeterminateOffset,
+                                palette = palette
+                            )
+                            Spacer(Modifier.height(5.dp))
+                            Text(
+                                text = model.bulgeCaption,
+                                color = palette.textSecondary,
+                                fontSize = 7.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.4.sp,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -903,7 +942,7 @@ private fun GlassDockMiniPill(
         bottomStart = 24.dp,
         bottomEnd = 24.dp
     )
-    Row(
+    Box(
         modifier = Modifier
             .width(190.dp)
             .height(39.dp)
@@ -913,44 +952,57 @@ private fun GlassDockMiniPill(
                 ambientColor = palette.shadowAmbient,
                 spotColor = palette.shadowSpot
             )
-            .clip(pillShape)
-            .background(palette.miniPillFill, pillShape)
+            .graphicsLayer {
+                shape = pillShape
+                clip = true
+            }
             .drawNoTopRoundedBorder(
                 color = palette.borderHairline,
                 strokeWidth = 1.dp,
                 bottomRadius = 24.dp
             )
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 15.dp)
             .semantics { contentDescription = "Show download details" }
-            .testTag("glass_dock_mini_pill"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp)
+            .testTag("glass_dock_mini_pill")
     ) {
-        Box(
+        GlassContainerBackdrop(
+            baseFill = palette.miniPillFill,
+            palette = palette,
+            shape = pillShape,
+            modifier = Modifier.matchParentSize()
+        )
+        Row(
             modifier = Modifier
-                .size(6.dp)
-                .alpha(pulseAlpha)
-                .background(palette.accentDot, CircleShape)
-        )
-        Text(
-            text = caption,
-            color = palette.textPrimary,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.3.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        MiniProgressLine(
-            width = 24.dp,
-            height = 2.dp,
-            fraction = progressFraction,
-            isIndeterminate = isIndeterminate,
-            indeterminateOffset = indeterminateOffset,
-            palette = palette
-        )
+                .fillMaxSize()
+                .padding(horizontal = 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .alpha(pulseAlpha)
+                    .background(palette.accentDot, CircleShape)
+            )
+            Text(
+                text = caption,
+                color = palette.textPrimary,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.3.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            MiniProgressLine(
+                width = 24.dp,
+                height = 2.dp,
+                fraction = progressFraction,
+                isIndeterminate = isIndeterminate,
+                indeterminateOffset = indeterminateOffset,
+                palette = palette
+            )
+        }
     }
 }
 
@@ -1650,6 +1702,101 @@ private fun SubtleActionRow(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Container-scoped liquid-glass backdrop strictly bounded to [shape].
+ *
+ * Applies an optional GPU-bounded `RenderEffect` (`BlurEffect`) on Android 12+ (`API 31+`)
+ * hardware-accelerated canvases strictly to an internal diffused frost sheen layer behind
+ * the container's content — never blurring text/icons, the root view, the activity window,
+ * or the screen behind a `TYPE_APPLICATION_OVERLAY` window.
+ *
+ * Falls back cleanly to layered translucent frosted tint gradients on API < 31, software
+ * rendering, or when `blurRadiusDp == 0`.
+ */
+@Composable
+private fun GlassContainerBackdrop(
+    baseFill: Color,
+    palette: FloatingGlassTokens,
+    shape: Shape,
+    modifier: Modifier = Modifier
+) {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val blurRatio = (palette.blurRadiusDp / FloatingUiConfig.MAX_BLUR_DP.toFloat()).coerceIn(0f, 1f)
+    val canApplyRenderEffect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        palette.blurRadiusDp > 0 &&
+        view.isHardwareAccelerated
+    val blurRadiusPx = remember(palette.blurRadiusDp, density.density) {
+        with(density) { (palette.blurRadiusDp * 0.55f).dp.toPx() }.coerceIn(0f, 48f)
+    }
+    val frostTopColor = if (palette.isDark) {
+        Color.White.copy(alpha = 0.045f + 0.065f * blurRatio)
+    } else {
+        Color.White.copy(alpha = 0.22f + 0.24f * blurRatio)
+    }
+    val frostBottomColor = if (palette.isDark) {
+        Color.Black.copy(alpha = 0.06f + 0.08f * blurRatio)
+    } else {
+        Color(0xFFD8D8E2).copy(alpha = 0.08f + 0.12f * blurRatio)
+    }
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                this.shape = shape
+                clip = true
+            }
+            .background(baseFill)
+    ) {
+        if (blurRatio > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (canApplyRenderEffect && blurRadiusPx >= 1f) {
+                            Modifier.graphicsLayer {
+                                renderEffect = BlurEffect(
+                                    radiusX = blurRadiusPx,
+                                    radiusY = blurRadiusPx,
+                                    edgeTreatment = TileMode.Clamp
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(frostTopColor, Color.Transparent, frostBottomColor)
+                        )
+                    )
+                    // Subtle internal ambient frost blooms kept well inside container bounds.
+                    drawCircle(
+                        color = if (palette.isDark) {
+                            Color.White.copy(alpha = 0.055f + 0.045f * blurRatio)
+                        } else {
+                            Color.White.copy(alpha = 0.34f + 0.20f * blurRatio)
+                        },
+                        radius = size.minDimension * 0.72f,
+                        center = Offset(size.width * 0.22f, size.height * 0.06f)
+                    )
+                    drawCircle(
+                        color = if (palette.isDark) {
+                            Color.White.copy(alpha = 0.03f + 0.03f * blurRatio)
+                        } else {
+                            Color.White.copy(alpha = 0.18f + 0.12f * blurRatio)
+                        },
+                        radius = size.minDimension * 0.58f,
+                        center = Offset(size.width * 0.84f, size.height * 0.92f)
+                    )
+                }
             }
         }
     }

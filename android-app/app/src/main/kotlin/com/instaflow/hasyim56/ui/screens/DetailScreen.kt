@@ -2,6 +2,7 @@ package com.instaflow.hasyim56.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -123,13 +124,14 @@ fun DetailScreen(
             )
         } else {
             if (!record.thumbnailUrl.isNullOrBlank()) {
+                val thumbCardShape = RoundedCornerShape(if (tokens.isVelorisStyle) 18.dp else 28.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(214.dp)
-                        .clip(RoundedCornerShape(28.dp))
+                        .clip(thumbCardShape)
                         .background(tokens.bgCard)
-                        .border(1.dp, tokens.borderSubtle, RoundedCornerShape(28.dp)),
+                        .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, thumbCardShape),
                     contentAlignment = Alignment.Center
                 ) {
                     SubcomposeAsyncImage(
@@ -170,6 +172,7 @@ fun DetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        val actionShape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape
                         Button(
                             onClick = {
                                 runCatching {
@@ -183,7 +186,7 @@ fun DetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp),
-                            shape = CircleShape,
+                            shape = actionShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = tokens.accent,
                                 contentColor = tokens.onAccent
@@ -207,7 +210,11 @@ fun DetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp),
-                            shape = CircleShape
+                            shape = actionShape,
+                            border = if (tokens.isVelorisStyle) BorderStroke(1.dp, tokens.accentBorderSoft) else ButtonDefaults.outlinedButtonBorder(enabled = true),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.accent
+                            )
                         ) {
                             Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.size(8.dp))
@@ -237,11 +244,12 @@ fun DetailScreen(
                 )
             }
 
+            val infoCardShape = RoundedCornerShape(if (tokens.isVelorisStyle) 18.dp else 28.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.bgCard, RoundedCornerShape(28.dp))
-                    .border(1.dp, tokens.borderSubtle, RoundedCornerShape(28.dp))
+                    .background(tokens.bgCard, infoCardShape)
+                    .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, infoCardShape)
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {

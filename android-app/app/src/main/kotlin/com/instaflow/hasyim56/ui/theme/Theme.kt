@@ -55,7 +55,15 @@ val InterFontFamily = FontFamily(
     Font(R.font.inter_medium, FontWeight.Medium)
 )
 
-// Veloris theme exclusive offline font pairing (100% distinct from all existing theme fonts)
+// Veloris Obsidian Gold primary typeface (offline static TTFs: 400, 500, 600, 700, 800)
+val BricolageGrotesqueFontFamily = FontFamily(
+    Font(R.font.bricolage_grotesque_regular, FontWeight.Normal),
+    Font(R.font.bricolage_grotesque_medium, FontWeight.Medium),
+    Font(R.font.bricolage_grotesque_semibold, FontWeight.SemiBold),
+    Font(R.font.bricolage_grotesque_bold, FontWeight.Bold),
+    Font(R.font.bricolage_grotesque_extrabold, FontWeight.ExtraBold)
+)
+
 val SoraFontFamily = FontFamily(
     Font(R.font.sora_regular, FontWeight.Normal),
     Font(R.font.sora_medium, FontWeight.Medium),
@@ -81,7 +89,7 @@ val IbmPlexMonoFontFamily = FontFamily(
  * - Soft Charcoal (#121215 base, #18181C elevated, #1E1E23 card, #FFFFFF accent)
  * - Minimal White (#FAFAFB base, #F1F1F4 elevated, #FFFFFF card, #09090B accent)
  * - Dark Silver (#0D0D10 smoky base, #141418 card, #E6E8ED metallic silver, pastel accents)
- * - Veloris (#070709 obsidian base, #121218 glass surface, #F4E4A6/#EBD382 pale-gold accents, Sora/Manrope/IBM Plex Mono)
+ * - Veloris Obsidian Gold (#070709 pure obsidian base, #101014 tonal surface, #E5BE5C/#C99A34 metallic gold accents, Bricolage Grotesque & IBM Plex Mono)
  */
 data class MochiThemeTokens(
     val theme: AppTheme,
@@ -261,46 +269,51 @@ object MochiPalettes {
 
     val Veloris = MochiThemeTokens(
         theme = AppTheme.VELORIS,
+        // Pure Dark Obsidian tonal surface ladder (Material Design 3 dark containers)
+        bgVoid = Color(0xFF030304),
         bgBase = Color(0xFF070709),
-        bgElevated = Color(0xFF0C0C10),
-        bgCard = Color(0xFF121218),
-        bgCardHover = Color(0xFF17171F),
-        bgPill = Color(0xFF1B1B24),
-        bgGlass = Color(0x9E121218),
-        bgGlassStrong = Color(0xD60A0A0E),
-        accent = Color(0xFFF4E4A6),
-        accentSoft = Color(0xFFFFF8E1),
-        accentCream = Color(0xFFFFF8E1),
-        accentGold = Color(0xFFEBD382),
-        accentMuted = Color(0xFFD4BA6A),
-        accentTint = Color(0x1FF4E4A6),
-        accentTintSoft = Color(0x0FF4E4A6),
-        accentBorder = Color(0x4DF4E4A6),
-        accentBorderSoft = Color(0x29F4E4A6),
-        onAccent = Color(0xFF09090C),
-        textPrimary = Color(0xFFF5F5F7),
-        textSecondary = Color(0xFFA1A1AA),
-        textTertiary = Color(0xFF71717A),
-        borderSubtle = Color(0x12FFFFFF),
-        borderMedium = Color(0x1FFFFFFF),
-        borderStrong = Color(0x4DF4E4A6),
-        innerHighlight = Color(0x14FFFFFF),
-        success = Color(0xFFB9E4A0),
-        warning = Color(0xFFEBD382),
-        error = Color(0xFFEA8A8A),
-        blobTint = Color(0x21F4E4A6),
-        bgVoid = Color(0xFF050507),
-        accentBottomLip = Color(0x38F4E4A6),
-        cardShadowLip = Color(0xB3000000),
-        pastelMint = Color(0xFFB9E4A0),
-        pastelLilac = Color(0xFFEBD382),
-        pastelPeach = Color(0xFFF4E4A6),
-        pastelSky = Color(0xFFD4BA6A),
+        bgElevated = Color(0xFF0C0C0F),
+        bgCard = Color(0xFF111115),
+        bgCardHover = Color(0xFF17161B),
+        bgPill = Color(0xFF1D1B17),
+        bgGlass = Color(0xCC0D0D10),
+        bgGlassStrong = Color(0xF5050507),
+        // Refined metallic Obsidian Gold accent palette (60-30-10 discipline)
+        accent = Color(0xFFE5BE5C),
+        accentSoft = Color(0xFFF5E2AA),
+        accentCream = Color(0xFFFCF0CE),
+        accentGold = Color(0xFFC99A34),
+        accentMuted = Color(0xFFA68335),
+        accentTint = Color(0x22E5BE5C),
+        accentTintSoft = Color(0x11E5BE5C),
+        accentBorder = Color(0x66E5BE5C),
+        accentBorderSoft = Color(0x2EE5BE5C),
+        onAccent = Color(0xFF0A0803),
+        // Warm obsidian ivory typography for crisp contrast & reduced halation
+        textPrimary = Color(0xFFF7F4EC),
+        textSecondary = Color(0xFFB2AC9E),
+        textTertiary = Color(0xFF7B766A),
+        // Gold-whisper hairline borders and specular highlights
+        borderSubtle = Color(0x16F5E2AA),
+        borderMedium = Color(0x2BE5BE5C),
+        borderStrong = Color(0x66E5BE5C),
+        innerHighlight = Color(0x21FCF0CE),
+        // Harmonized semantic colors
+        success = Color(0xFF8FD4A4),
+        warning = Color(0xFFE8B858),
+        error = Color(0xFFEA8585),
+        blobTint = Color(0x1CE5BE5C),
+        accentBottomLip = Color(0x52C99A34),
+        cardShadowLip = Color(0xCC000000),
+        pastelMint = Color(0xFF8FD4A4),
+        pastelLilac = Color(0xFFE5BE5C),
+        pastelPeach = Color(0xFFF5E2AA),
+        pastelSky = Color(0xFFC99A34),
         isCartoonStyle = false,
         isVelorisStyle = true,
         badgeLabel = "Obsidian Gold",
-        displayFontFamily = SoraFontFamily,
-        bodyFontFamily = ManropeFontFamily,
+        displayFontFamily = BricolageGrotesqueFontFamily,
+        bodyFontFamily = BricolageGrotesqueFontFamily,
         monoFontFamily = IbmPlexMonoFontFamily
     )
 
@@ -324,20 +337,30 @@ private fun MochiThemeTokens.toColorScheme() = if (isDark) {
     darkColorScheme(
         primary = accent,
         onPrimary = onAccent,
-        primaryContainer = bgPill,
-        onPrimaryContainer = accentSoft,
+        primaryContainer = if (isVelorisStyle) accentTint else bgPill,
+        onPrimaryContainer = if (isVelorisStyle) accentCream else accentSoft,
         secondary = accentSoft,
         onSecondary = onAccent,
         secondaryContainer = bgElevated,
         onSecondaryContainer = textPrimary,
+        tertiary = accentGold,
+        onTertiary = onAccent,
+        tertiaryContainer = if (isVelorisStyle) accentTintSoft else bgElevated,
+        onTertiaryContainer = accentSoft,
         background = bgBase,
         onBackground = textPrimary,
         surface = bgCard,
         onSurface = textPrimary,
         surfaceVariant = bgElevated,
         onSurfaceVariant = textSecondary,
-        outline = borderSubtle,
-        outlineVariant = borderMedium,
+        surfaceTint = accent,
+        surfaceContainerLowest = bgVoid,
+        surfaceContainerLow = bgElevated,
+        surfaceContainer = bgCard,
+        surfaceContainerHigh = bgCardHover,
+        surfaceContainerHighest = bgPill,
+        outline = borderMedium,
+        outlineVariant = borderSubtle,
         error = error,
         onError = onAccent
     )
@@ -425,65 +448,111 @@ private val MochiTypography = Typography(
 )
 
 private val VelorisTypography = Typography(
-    displaySmall = TextStyle(
-        fontFamily = SoraFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 30.sp,
-        lineHeight = 34.sp,
+    displayLarge = TextStyle(
+        fontFamily = BricolageGrotesqueFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 40.sp,
+        lineHeight = 46.sp,
         letterSpacing = (-0.9).sp
     ),
-    headlineSmall = TextStyle(
-        fontFamily = SoraFontFamily,
+    displayMedium = TextStyle(
+        fontFamily = BricolageGrotesqueFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 34.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.75).sp
+    ),
+    displaySmall = TextStyle(
+        fontFamily = BricolageGrotesqueFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 29.sp,
+        lineHeight = 35.sp,
+        letterSpacing = (-0.6).sp
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = BricolageGrotesqueFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.45).sp
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = BricolageGrotesqueFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 23.sp,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.4).sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = BricolageGrotesqueFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
         lineHeight = 28.sp,
-        letterSpacing = (-0.5).sp
+        letterSpacing = (-0.35).sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = BricolageGrotesqueFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 19.sp,
+        lineHeight = 25.sp,
+        letterSpacing = (-0.25).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = SoraFontFamily,
+        fontFamily = BricolageGrotesqueFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp,
+        fontSize = 16.5.sp,
         lineHeight = 23.sp,
-        letterSpacing = (-0.3).sp
+        letterSpacing = (-0.15).sp
     ),
     titleSmall = TextStyle(
-        fontFamily = SoraFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        letterSpacing = (-0.2).sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 23.sp
-    ),
-    bodySmall = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 20.sp
-    ),
-    labelLarge = TextStyle(
-        fontFamily = ManropeFontFamily,
+        fontFamily = BricolageGrotesqueFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
+        fontSize = 14.5.sp,
         lineHeight = 20.sp,
         letterSpacing = (-0.1).sp
     ),
+    bodyLarge = TextStyle(
+        fontFamily = BricolageGrotesqueFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.05.sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = BricolageGrotesqueFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.5.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.1.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = BricolageGrotesqueFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 19.5.sp,
+        letterSpacing = 0.12.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = BricolageGrotesqueFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.05.sp
+    ),
     labelMedium = TextStyle(
-        fontFamily = ManropeFontFamily,
+        fontFamily = BricolageGrotesqueFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
-        lineHeight = 16.sp
+        lineHeight = 16.sp,
+        letterSpacing = 0.15.sp
     ),
     labelSmall = TextStyle(
         fontFamily = IbmPlexMonoFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 15.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.35.sp,
+        fontFeatureSettings = "tnum"
     )
 )
 
@@ -495,10 +564,11 @@ private val MochiShapes = Shapes(
 )
 
 private val VelorisShapes = Shapes(
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(20.dp)
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -529,7 +599,11 @@ fun InstaFlowTheme(
             @Suppress("DEPRECATION")
             window.statusBarColor = tokens.bgBase.toArgb()
             @Suppress("DEPRECATION")
-            window.navigationBarColor = tokens.bgElevated.toArgb()
+            window.navigationBarColor = if (tokens.isVelorisStyle) {
+                tokens.bgGlassStrong.toArgb()
+            } else {
+                tokens.bgElevated.toArgb()
+            }
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = !tokens.isDark
             controller.isAppearanceLightNavigationBars = !tokens.isDark

@@ -12,7 +12,7 @@ import com.instaflow.hasyim56.domain.model.DownloadStatus
 import com.instaflow.hasyim56.domain.model.MediaFormat
 import com.instaflow.hasyim56.domain.model.MediaMetadata
 import com.instaflow.hasyim56.domain.model.MediaType
-import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk

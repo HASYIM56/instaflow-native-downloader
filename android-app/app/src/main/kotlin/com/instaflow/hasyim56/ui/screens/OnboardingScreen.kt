@@ -98,7 +98,7 @@ fun OnboardingScreen(
         ) {
             // Official InstaFlow Hero Showcase Card
             TactileSurfaceCard(
-                cornerRadius = 32.dp,
+                cornerRadius = if (tokens.isVelorisStyle) 22.dp else 32.dp,
                 highlighted = true,
                 modifier = Modifier.scale(heroScale)
             ) {
@@ -112,26 +112,27 @@ fun OnboardingScreen(
                             Box(
                                 modifier = Modifier
                                     .size(9.dp)
-                                    .background(tokens.pastelMint, CircleShape)
+                                    .background(if (tokens.isVelorisStyle) tokens.accent else tokens.pastelMint, CircleShape)
                             )
                             Box(
                                 modifier = Modifier
                                     .size(9.dp)
-                                    .background(tokens.pastelLilac, CircleShape)
+                                    .background(if (tokens.isVelorisStyle) tokens.accentCream else tokens.pastelLilac, CircleShape)
                             )
                             Box(
                                 modifier = Modifier
                                     .size(9.dp)
-                                    .background(tokens.pastelPeach, CircleShape)
+                                    .background(if (tokens.isVelorisStyle) tokens.accentMuted else tokens.pastelPeach, CircleShape)
                             )
                         }
+                        val badgeShape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape
                         Text(
                             text = "instaflow",
                             style = MaterialTheme.typography.labelMedium,
-                            color = tokens.textSecondary,
+                            color = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.textSecondary,
                             modifier = Modifier
-                                .background(tokens.bgPill, CircleShape)
-                                .border(1.dp, tokens.borderSubtle, CircleShape)
+                                .background(if (tokens.isVelorisStyle) tokens.accentTintSoft else tokens.bgPill, badgeShape)
+                                .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, badgeShape)
                                 .padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                     }
@@ -146,10 +147,11 @@ fun OnboardingScreen(
             Spacer(modifier = Modifier.height(22.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val kickerShape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape
                 Row(
                     modifier = Modifier
-                        .background(tokens.bgPill, CircleShape)
-                        .border(1.dp, tokens.borderSubtle, CircleShape)
+                        .background(if (tokens.isVelorisStyle) tokens.accentTintSoft else tokens.bgPill, kickerShape)
+                        .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, kickerShape)
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -180,11 +182,12 @@ fun OnboardingScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
+            val featureCardShape = RoundedCornerShape(if (tokens.isVelorisStyle) 18.dp else 28.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.bgCard, RoundedCornerShape(28.dp))
-                    .border(1.dp, tokens.borderSubtle, RoundedCornerShape(28.dp))
+                    .background(tokens.bgCard, featureCardShape)
+                    .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, featureCardShape)
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -238,11 +241,12 @@ private fun FeatureRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val iconShape = RoundedCornerShape(if (tokens.isVelorisStyle) 12.dp else 14.dp)
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .background(tokens.bgElevated, RoundedCornerShape(14.dp))
-                .border(1.dp, tokens.borderSubtle, RoundedCornerShape(14.dp)),
+                .background(if (tokens.isVelorisStyle) tokens.accentTintSoft else tokens.bgElevated, iconShape)
+                .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, iconShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(

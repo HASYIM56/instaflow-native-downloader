@@ -46,7 +46,11 @@ class FloatingPopupMediaControllerTest {
             return inspectResult ?: AppResult.Error("NOT_CONFIGURED", "No inspect result configured")
         }
 
-        override suspend fun enqueueDownload(metadata: MediaMetadata, formatId: String): AppResult<DownloadRecord> {
+        override suspend fun enqueueDownload(
+            metadata: MediaMetadata,
+            formatId: String,
+            audioTrackId: String?
+        ): AppResult<DownloadRecord> {
             enqueueCalls++
             lastEnqueuedFormatId = formatId
             return enqueueResult ?: AppResult.Error("NOT_CONFIGURED", "No enqueue result configured")

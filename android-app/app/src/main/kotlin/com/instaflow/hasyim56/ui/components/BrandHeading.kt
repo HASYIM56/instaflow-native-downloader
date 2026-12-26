@@ -80,15 +80,15 @@ data class InstaFlowBrandPalette(
  */
 fun resolveBrandPalette(tokens: MochiThemeTokens): InstaFlowBrandPalette = when {
     tokens.isVelorisStyle -> InstaFlowBrandPalette(
-        instaGradient = listOf(Color(0xFFF5F5F7), Color(0xFFE4E4E7), Color(0xFFD4D4D8)),
-        instaGlow = Color(0x1FF4E4A6),
+        instaGradient = listOf(Color(0xFFFAF6EC), Color(0xFFE7E1D3), Color(0xFFCFC7B6)),
+        instaGlow = Color(0x1FE5BE5C),
         flowGradient = listOf(Color(0xFFFFF8E1), Color(0xFFEBD382)),
-        flowGlow = Color(0x2BF4E4A6),
-        subtextMuted = Color(0xFFA1A1AA),
-        ambientCore = Color(0x21F4E4A6),
-        ambientMid = Color(0x0AD4BA6A),
-        orbBorder = Color(0x4DF4E4A6),
-        orbHalo = Color(0x21F4E4A6)
+        flowGlow = Color(0x36E5BE5C),
+        subtextMuted = Color(0xFFB2AC9E),
+        ambientCore = Color(0x24E5BE5C),
+        ambientMid = Color(0x0DC99A34),
+        orbBorder = Color(0x5CE5BE5C),
+        orbHalo = Color(0x26E5BE5C)
     )
     tokens.isDark -> InstaFlowBrandPalette(
         instaGradient = listOf(Color(0xFFFFFFFF), Color(0xFFEEF1F6), Color(0xFFD4D8E0)),
@@ -170,9 +170,9 @@ fun InstaFlowBrandHeading(
     )
     val flowStyle = TextStyle(
         fontFamily = if (tokens.isVelorisStyle) tokens.displayFontFamily else PixelifySansFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontWeight = if (tokens.isVelorisStyle) FontWeight.ExtraBold else FontWeight.Bold,
         fontSize = flowSize,
-        letterSpacing = (-0.01f).em,
+        letterSpacing = if (tokens.isVelorisStyle) (-0.025f).em else (-0.01f).em,
         brush = Brush.verticalGradient(colors = brand.flowGradient),
         shadow = Shadow(
             color = brand.flowGlow,
@@ -196,7 +196,7 @@ fun InstaFlowBrandHeading(
             .background(
                 Brush.radialGradient(
                     colors = when {
-                        tokens.isVelorisStyle -> listOf(Color(0xFF17171F), Color(0xCC0C0C10))
+                        tokens.isVelorisStyle -> listOf(Color(0xFF161410), Color(0xF008080A))
                         tokens.isDark -> listOf(Color(0xFF14161A), Color(0xFF0A0A0C))
                         else -> listOf(tokens.bgElevated, tokens.bgCard)
                     }
@@ -206,6 +206,25 @@ fun InstaFlowBrandHeading(
             .testTag("instaflow_brand_heading")
             .semantics { contentDescription = "InstaFlow Native Downloader" }
     ) {
+        if (tokens.isVelorisStyle) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                tokens.accentBorderSoft,
+                                tokens.accentCream.copy(alpha = 0.45f),
+                                tokens.accentBorderSoft,
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
         // Subtle ambient cyan glow pulse behind wordmark and orb
         Canvas(
             modifier = Modifier
@@ -273,14 +292,15 @@ fun InstaFlowBrandHeading(
                 size = orbSize,
                 animate = true,
                 borderColor = brand.orbBorder,
-                haloColor = brand.orbHalo
+                haloColor = brand.orbHalo,
+                isVeloris = tokens.isVelorisStyle
             )
         }
     }
 }
 
 /**
- * Expressive glossy dark-graphite orb character with specular highlight, cyan rim glow,
+ * Expressive glossy dark-graphite orb character with specular highlight, cyan (or gold in Veloris) rim glow,
  * vertical floating, natural gaze shifts, and organic single/double blinking.
  */
 @Composable
@@ -289,7 +309,8 @@ fun InstaFlowGlossyOrb(
     size: Dp = 72.dp,
     animate: Boolean = true,
     borderColor: Color = Color(0x1AFFFFFF),
-    haloColor: Color = Color(0x177DD3FC)
+    haloColor: Color = Color(0x177DD3FC),
+    isVeloris: Boolean = false
 ) {
     val density = LocalDensity.current
     val floatAmpPx = with(density) { 4.5.dp.toPx() }
@@ -404,12 +425,12 @@ fun InstaFlowGlossyOrb(
                 center = c
             )
 
-            // Dark graphite sphere base
+            // Dark graphite / pure obsidian sphere base
             drawCircle(
                 brush = Brush.radialGradient(
-                    0.0f to Color(0xFF242830),
-                    0.60f to Color(0xFF14161B),
-                    1.0f to Color(0xFF090A0D),
+                    0.0f to if (isVeloris) Color(0xFF28241C) else Color(0xFF242830),
+                    0.60f to if (isVeloris) Color(0xFF14120F) else Color(0xFF14161B),
+                    1.0f to if (isVeloris) Color(0xFF070709) else Color(0xFF090A0D),
                     center = Offset(w * 0.5f, h * 0.42f),
                     radius = r * 1.15f
                 ),
@@ -420,8 +441,8 @@ fun InstaFlowGlossyOrb(
             // Top-left white specular glow
             drawCircle(
                 brush = Brush.radialGradient(
-                    0.0f to Color(0x2EFFFFFF),
-                    0.35f to Color(0x08FFFFFF),
+                    0.0f to if (isVeloris) Color(0x36FCF0CE) else Color(0x2EFFFFFF),
+                    0.35f to if (isVeloris) Color(0x0DE5BE5C) else Color(0x08FFFFFF),
                     0.75f to Color.Transparent,
                     center = Offset(w * 0.30f, h * 0.25f),
                     radius = r * 0.72f
@@ -430,11 +451,11 @@ fun InstaFlowGlossyOrb(
                 center = c
             )
 
-            // Bottom-right cyan rim reflection
+            // Bottom-right rim reflection (gold in Veloris, cyan in default themes)
             drawCircle(
                 brush = Brush.radialGradient(
-                    0.0f to Color(0x387DD3FC),
-                    0.45f to Color(0x0A38BDF8),
+                    0.0f to if (isVeloris) Color(0x47E5BE5C) else Color(0x387DD3FC),
+                    0.45f to if (isVeloris) Color(0x12C99A34) else Color(0x0A38BDF8),
                     0.82f to Color.Transparent,
                     center = Offset(w * 0.72f, h * 0.80f),
                     radius = r * 0.70f
@@ -485,9 +506,9 @@ fun InstaFlowGlossyOrb(
                             scaleY = if (animate) blinkScaleY else 1f
                         }
                 ) {
-                    // Subtle luminous cyan glow behind eye
+                    // Subtle luminous glow behind eye
                     drawRoundRect(
-                        color = Color(0x667DD3FC),
+                        color = if (isVeloris) Color(0x73E5BE5C) else Color(0x667DD3FC),
                         topLeft = Offset(-2.dp.toPx(), -1.dp.toPx()),
                         size = Size(
                             this.size.width + 4.dp.toPx(),
@@ -495,12 +516,12 @@ fun InstaFlowGlossyOrb(
                         ),
                         cornerRadius = CornerRadius(this.size.width, this.size.width)
                     )
-                    // Crisp vertical white-to-cyan eye pill
+                    // Crisp vertical white-to-gold (Veloris) or white-to-cyan eye pill
                     drawRoundRect(
                         brush = Brush.verticalGradient(
-                            0.0f to Color(0xFFFFFFFF),
-                            0.78f to Color(0xFFE0F2FE),
-                            1.0f to Color(0xFF7DD3FC)
+                            0.0f to if (isVeloris) Color(0xFFFFFCF3) else Color(0xFFFFFFFF),
+                            0.74f to if (isVeloris) Color(0xFFFCF0CE) else Color(0xFFE0F2FE),
+                            1.0f to if (isVeloris) Color(0xFFE5BE5C) else Color(0xFF7DD3FC)
                         ),
                         cornerRadius = CornerRadius(this.size.width, this.size.width)
                     )

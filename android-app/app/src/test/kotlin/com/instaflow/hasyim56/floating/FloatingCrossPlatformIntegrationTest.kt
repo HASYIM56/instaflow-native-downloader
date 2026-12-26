@@ -47,7 +47,11 @@ class FloatingCrossPlatformIntegrationTest {
             return inspectHandlers[url] ?: AppResult.Error("NETWORK_ERROR", "Inspect failed", retryable = true)
         }
 
-        override suspend fun enqueueDownload(metadata: MediaMetadata, formatId: String): AppResult<DownloadRecord> {
+        override suspend fun enqueueDownload(
+            metadata: MediaMetadata,
+            formatId: String,
+            audioTrackId: String?
+        ): AppResult<DownloadRecord> {
             return enqueueResult ?: AppResult.Error("ENQUEUE_ERROR", "Not configured", retryable = true)
         }
 

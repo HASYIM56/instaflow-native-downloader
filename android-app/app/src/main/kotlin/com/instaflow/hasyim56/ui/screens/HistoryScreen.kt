@@ -135,14 +135,15 @@ fun HistoryScreen(
                     }
                 }
                 if (records.isNotEmpty()) {
+                    val clearShape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape
                     Text(
                         text = "Clear all",
                         style = MaterialTheme.typography.labelMedium,
-                        color = tokens.textSecondary,
+                        color = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.textSecondary,
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(tokens.bgCard)
-                            .border(1.dp, tokens.borderSubtle, CircleShape)
+                            .clip(clearShape)
+                            .background(if (tokens.isVelorisStyle) tokens.accentTintSoft else tokens.bgCard)
+                            .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, clearShape)
                             .clickable(onClick = onClearAll)
                             .padding(horizontal = 14.dp, vertical = 7.dp)
                     )
@@ -164,9 +165,10 @@ fun HistoryScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val statCorner = if (tokens.isVelorisStyle) 14.dp else 22.dp
                 TactileSurfaceCard(
                     modifier = Modifier.weight(1f),
-                    cornerRadius = 22.dp,
+                    cornerRadius = statCorner,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -178,14 +180,22 @@ fun HistoryScreen(
                             Box(
                                 modifier = Modifier
                                     .size(28.dp)
-                                    .background(tokens.pastelMint, RoundedCornerShape(10.dp)),
+                                    .background(
+                                        if (tokens.isVelorisStyle) tokens.success.copy(alpha = 0.14f) else tokens.pastelMint,
+                                        RoundedCornerShape(if (tokens.isVelorisStyle) 8.dp else 10.dp)
+                                    )
+                                    .then(
+                                        if (tokens.isVelorisStyle) {
+                                            Modifier.border(1.dp, tokens.success.copy(alpha = 0.32f), RoundedCornerShape(8.dp))
+                                        } else Modifier
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "✓",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = androidx.compose.ui.graphics.Color(0xFF101115)
+                                    color = if (tokens.isVelorisStyle) tokens.success else androidx.compose.ui.graphics.Color(0xFF101115)
                                 )
                             }
                             Text(
@@ -206,15 +216,15 @@ fun HistoryScreen(
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(CircleShape),
-                            color = tokens.pastelMint,
-                            trackColor = tokens.bgPill
+                            color = if (tokens.isVelorisStyle) tokens.success else tokens.pastelMint,
+                            trackColor = if (tokens.isVelorisStyle) tokens.bgVoid else tokens.bgPill
                         )
                     }
                 }
 
                 TactileSurfaceCard(
                     modifier = Modifier.weight(1f),
-                    cornerRadius = 22.dp,
+                    cornerRadius = statCorner,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -226,14 +236,22 @@ fun HistoryScreen(
                             Box(
                                 modifier = Modifier
                                     .size(28.dp)
-                                    .background(tokens.pastelLilac, RoundedCornerShape(10.dp)),
+                                    .background(
+                                        if (tokens.isVelorisStyle) tokens.accentTint else tokens.pastelLilac,
+                                        RoundedCornerShape(if (tokens.isVelorisStyle) 8.dp else 10.dp)
+                                    )
+                                    .then(
+                                        if (tokens.isVelorisStyle) {
+                                            Modifier.border(1.dp, tokens.accentBorderSoft, RoundedCornerShape(8.dp))
+                                        } else Modifier
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "↓",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = androidx.compose.ui.graphics.Color(0xFF101115)
+                                    color = if (tokens.isVelorisStyle) tokens.accentSoft else androidx.compose.ui.graphics.Color(0xFF101115)
                                 )
                             }
                             Text(
@@ -254,8 +272,8 @@ fun HistoryScreen(
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(CircleShape),
-                            color = tokens.pastelLilac,
-                            trackColor = tokens.bgPill
+                            color = if (tokens.isVelorisStyle) tokens.accent else tokens.pastelLilac,
+                            trackColor = if (tokens.isVelorisStyle) tokens.bgVoid else tokens.bgPill
                         )
                     }
                 }
@@ -271,18 +289,33 @@ fun HistoryScreen(
         ) {
             HistoryFilterTab.entries.forEach { tab ->
                 val selected = tab == activeFilter
+                val chipShape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape
                 Text(
                     text = if (tab == HistoryFilterTab.ALL) "${tab.label} (${records.size})" else tab.label,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) tokens.onAccent else tokens.textSecondary,
+                    color = when {
+                        selected && tokens.isVelorisStyle -> tokens.accentCream
+                        selected -> tokens.onAccent
+                        else -> tokens.textSecondary
+                    },
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (selected) tokens.accent else tokens.bgCard)
+                        .clip(chipShape)
+                        .background(
+                            when {
+                                selected && tokens.isVelorisStyle -> tokens.accentTint
+                                selected -> tokens.accent
+                                else -> tokens.bgCard
+                            }
+                        )
                         .border(
                             1.dp,
-                            if (selected) tokens.accent else tokens.borderSubtle,
-                            CircleShape
+                            when {
+                                selected && tokens.isVelorisStyle -> tokens.accentBorder
+                                selected -> tokens.accent
+                                else -> tokens.borderSubtle
+                            },
+                            chipShape
                         )
                         .clickable { activeFilter = tab }
                         .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -291,11 +324,12 @@ fun HistoryScreen(
         }
 
         if (filteredRecords.isEmpty()) {
+            val emptyShape = RoundedCornerShape(if (tokens.isVelorisStyle) 18.dp else 28.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.bgCard, RoundedCornerShape(28.dp))
-                    .border(1.dp, tokens.borderSubtle, RoundedCornerShape(28.dp))
+                    .background(tokens.bgCard, emptyShape)
+                    .border(1.dp, tokens.borderSubtle, emptyShape)
                     .padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -341,12 +375,14 @@ fun HistoryScreen(
                         label = "downloadProgress_${item.id}"
                     )
 
+                    val recordShape = RoundedCornerShape(if (tokens.isVelorisStyle) 18.dp else 24.dp)
+                    val thumbShape = RoundedCornerShape(if (tokens.isVelorisStyle) 12.dp else 16.dp)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(recordShape)
                             .background(tokens.bgCard)
-                            .border(1.dp, tokens.borderSubtle, RoundedCornerShape(24.dp))
+                            .border(1.dp, tokens.borderSubtle, recordShape)
                             .clickable { onSelectRecord(item.id) }
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -359,9 +395,9 @@ fun HistoryScreen(
                             Box(
                                 modifier = Modifier
                                     .size(54.dp)
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(thumbShape)
                                     .background(tokens.bgElevated)
-                                    .border(1.dp, tokens.borderSubtle, RoundedCornerShape(16.dp)),
+                                    .border(1.dp, if (tokens.isVelorisStyle) tokens.borderMedium else tokens.borderSubtle, thumbShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (!item.thumbnailUrl.isNullOrBlank()) {
@@ -463,7 +499,7 @@ fun HistoryScreen(
                                     .height(6.dp)
                                     .clip(CircleShape),
                                 color = tokens.accent,
-                                trackColor = tokens.bgElevated
+                                trackColor = if (tokens.isVelorisStyle) tokens.bgVoid else tokens.bgElevated
                             )
                             val transferred = if (item.totalBytes > 0L) {
                                 "${item.progress}% · ${formatMediaSize(item.bytesDownloaded.coerceAtLeast(0L)).replace("Size pending", "0 B")} / ${formatMediaSize(item.totalBytes)}"

@@ -394,6 +394,7 @@ class FloatingPopupManager @Inject constructor(
             x = 0
             y = topOffsetPx
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+            clearWindowBlurAndDimFlags(this)
         }
 
         val inflater = LayoutInflater.from(appContext)
@@ -462,6 +463,11 @@ class FloatingPopupManager @Inject constructor(
 
         val owner = OverlayLifecycleOwner()
         val composeView = ComposeView(appContext).apply {
+            // Keep blur/glass strictly isolated inside the Compose card/dock containers;
+            // never blur the underlying WindowManager surface or full screen.
+            clipChildren = true
+            clipToOutline = false
+            setLayerType(View.LAYER_TYPE_NONE, null)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 val activeConfig = composeConfigState.value
@@ -547,24 +553,23 @@ class FloatingPopupManager @Inject constructor(
         startObservingState()
     }
 
+    private fun clearWindowBlurAndDimFlags(params: WindowManager.LayoutParams) {
+        // Explicitly prevent SurfaceFlinger cross-window blur or dim behind the overlay window.
+        // FLAG_BLUR_BEHIND blurs the entire screen area behind the window on API 31+ OEM builds
+        // instead of scoping blur strictly to the Floating Island / Glass Dock card bounds.
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            params.blurBehindRadius = 0
+        }
+    }
+
     private fun applyWindowBlurFlags(
         params: WindowManager.LayoutParams,
-        config: FloatingUiConfig,
-        density: Float
+        @Suppress("UNUSED_PARAMETER") config: FloatingUiConfig,
+        @Suppress("UNUSED_PARAMETER") density: Float
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val blurEnabled = runCatching {
-                windowManager?.isCrossWindowBlurEnabled == true
-            }.getOrDefault(false)
-            val blurPx = config.effectiveBlurRadiusPx(density)
-            if (blurEnabled && blurPx > 0) {
-                params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                params.blurBehindRadius = blurPx
-            } else {
-                params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-                params.blurBehindRadius = 0
-            }
-        }
+        clearWindowBlurAndDimFlags(params)
     }
 
     private fun updateWindowBlur(config: FloatingUiConfig) {
@@ -572,8 +577,13 @@ class FloatingPopupManager @Inject constructor(
         val params = layoutParams ?: return
         val wm = windowManager ?: return
         val density = appContext.resources.displayMetrics.density
+        val previousFlags = params.flags
+        val previousRadius = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.blurBehindRadius else 0
         applyWindowBlurFlags(params, config, density)
-        runCatching { wm.updateViewLayout(view, params) }
+        val newRadius = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.blurBehindRadius else 0
+        if (params.flags != previousFlags || newRadius != previousRadius) {
+            runCatching { wm.updateViewLayout(view, params) }
+        }
     }
 
     private fun handlePrimaryOverlayAction() {

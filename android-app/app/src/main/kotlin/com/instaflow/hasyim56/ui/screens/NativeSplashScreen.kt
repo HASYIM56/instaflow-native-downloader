@@ -307,34 +307,34 @@ fun resolveSplashPalette(tokens: MochiThemeTokens): SplashPalette = when (tokens
             Color(0xFFD4BA6A)
         ),
         glowColor = Color(0xFFF4E4A6),
-        cardTop = Color(0xB817171F),
-        cardBottom = Color(0x9E0C0C10),
-        cardBorder = Color(0x1FFFFFFF),
-        labelMuted = Color(0xFFA1A1AA),
-        textStrong = Color(0xFFF5F5F7),
-        skeletonStrong = Color(0x24F4E4A6),
-        skeletonSoft = Color(0x14FFFFFF),
-        mediaBgTop = Color(0x1AF4E4A6),
-        mediaBgBottom = Color(0x0A0C0C10),
-        mediaBorder = Color(0x29F4E4A6),
-        glassBg = Color(0x12F4E4A6),
-        glassBorder = Color(0x38F4E4A6),
-        creditMuted = Color(0xFFA1A1AA),
+        cardTop = Color(0xCC111115),
+        cardBottom = Color(0xB809090B),
+        cardBorder = Color(0x28F5E2AA),
+        labelMuted = Color(0xFFA8A294),
+        textStrong = Color(0xFFF7F4EC),
+        skeletonStrong = Color(0x29E5BE5C),
+        skeletonSoft = Color(0x16F5E2AA),
+        mediaBgTop = Color(0x1FE5BE5C),
+        mediaBgBottom = Color(0x0D070709),
+        mediaBorder = Color(0x33E5BE5C),
+        glassBg = Color(0x14E5BE5C),
+        glassBorder = Color(0x42E5BE5C),
+        creditMuted = Color(0xFF9E988B),
         creditLink = Color(0xFFFFF8E1),
         particleColor = Color(0xFFF4E4A6),
-        rippleColor = Color(0x66F4E4A6),
+        rippleColor = Color(0x66E5BE5C),
         widgetAccent = Color(0xFFF4E4A6),
         storyRingColors = listOf(
             Color(0xFFFFF8E1),
-            Color(0xFFEBD382),
-            Color(0x29F4E4A6),
-            Color(0xFFD4BA6A),
+            Color(0xFFE5BE5C),
+            Color(0x2EE5BE5C),
+            Color(0xFFC99A34),
             Color(0xFFFFF8E1)
         ),
-        storyCoreBg = Color(0xFF121218),
-        storyCoreBorder = Color(0xFF070709),
-        playBg = Color(0x1FF4E4A6),
-        playBorder = Color(0x4DF4E4A6)
+        storyCoreBg = Color(0xFF0C0C0F),
+        storyCoreBorder = Color(0xFF050507),
+        playBg = Color(0x22E5BE5C),
+        playBorder = Color(0x55E5BE5C)
     )
 }
 
@@ -1427,9 +1427,10 @@ private fun BentoPostContent(
                             scaleY = s
                         }
                 )
+                val likeTokens = AppThemeTokens.current
                 Text(
                     text = "${likeCountTenths / 10}.${likeCountTenths % 10}K",
-                    fontFamily = PlusJakartaSansFontFamily,
+                    fontFamily = if (likeTokens.isVelorisStyle) likeTokens.monoFontFamily else PlusJakartaSansFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.5.sp,
                     color = palette.textStrong
@@ -1502,9 +1503,10 @@ private fun BentoStoriesContent(palette: SplashPalette) {
                                 .border(2.dp, palette.storyCoreBorder, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
+                            val storyTokens = AppThemeTokens.current
                             Text(
                                 text = code,
-                                fontFamily = PlusJakartaSansFontFamily,
+                                fontFamily = if (storyTokens.isVelorisStyle) storyTokens.bodyFontFamily else PlusJakartaSansFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.sp,
                                 color = palette.labelMuted

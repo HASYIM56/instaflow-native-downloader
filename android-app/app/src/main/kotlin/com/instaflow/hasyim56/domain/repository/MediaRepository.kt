@@ -7,7 +7,11 @@ import kotlinx.coroutines.flow.Flow
 
 interface MediaRepository {
     suspend fun inspectMedia(url: String): AppResult<MediaMetadata>
-    suspend fun enqueueDownload(metadata: MediaMetadata, formatId: String): AppResult<DownloadRecord>
+    suspend fun enqueueDownload(
+        metadata: MediaMetadata,
+        formatId: String,
+        audioTrackId: String? = null
+    ): AppResult<DownloadRecord>
     suspend fun cancelDownload(jobId: String): AppResult<Unit>
     suspend fun retryDownload(jobId: String): AppResult<DownloadRecord>
     fun observeHistory(): Flow<List<DownloadRecord>>

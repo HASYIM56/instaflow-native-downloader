@@ -62,6 +62,27 @@ data class MediaFormat(
     val watermarked: Boolean? = null
 )
 
+data class AudioTrackOption(
+    val id: String,
+    val formatId: String,
+    val language: String = "",
+    val languageName: String = "Unknown",
+    val formatNote: String = "",
+    val codec: String = "",
+    val container: String = "",
+    val bitrateKbps: Int = 0,
+    val sampleRate: Int? = null,
+    val channels: Int? = null,
+    val sizeBytes: Long = 0L,
+    val sizeEstimated: Boolean = false,
+    val sizeSource: String = "unknown",
+    val languagePreference: Int = 0,
+    val isOriginal: Boolean = false,
+    val isDefault: Boolean = false,
+    val isAutoDubbed: Boolean = false,
+    val label: String = ""
+)
+
 data class MediaMetadata(
     val postId: String,
     val normalizedUrl: String,
@@ -80,7 +101,8 @@ data class MediaMetadata(
     val platform: MediaPlatform = MediaPlatform.INSTAGRAM,
     val targetFolder: String? = null,
     val tikTokDetails: TikTokInspectionMetadata? = null,
-    val facebookDetails: FacebookInspectionMetadata? = null
+    val facebookDetails: FacebookInspectionMetadata? = null,
+    val audioTracks: List<AudioTrackOption> = emptyList()
 )
 
 data class DownloadRecord(
@@ -167,7 +189,7 @@ enum class AppTheme(
     VELORIS(
         id = "veloris",
         label = "Veloris",
-        description = "Obsidian glass & pale-gold accents with Sora, Manrope & IBM Plex Mono",
+        description = "Pure Obsidian Gold & M3 surfaces with Bricolage Grotesque & IBM Plex Mono",
         isDark = true
     );
 

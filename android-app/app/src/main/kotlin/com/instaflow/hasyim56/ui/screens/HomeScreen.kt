@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import com.instaflow.hasyim56.domain.model.AudioTrackOption
 import com.instaflow.hasyim56.domain.model.DownloadRecord
 import com.instaflow.hasyim56.domain.model.DownloadStatus
 import com.instaflow.hasyim56.domain.model.MediaFormat
@@ -89,6 +92,7 @@ fun HomeScreen(
     onPlatformSelected: (MediaPlatform) -> Unit = {},
     onInspectClicked: () -> Unit,
     onFormatSelected: (String) -> Unit,
+    onAudioTrackSelected: (String?) -> Unit = {},
     onDownloadClicked: () -> Unit,
     onOpenDetails: () -> Unit,
     onCancelActive: (String) -> Unit = {},
@@ -146,7 +150,7 @@ fun HomeScreen(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 InstaFlowBrandHeading(subtext = "Native Downloader", isHero = false)
                 TactileSurfaceCard(
-                    cornerRadius = 24.dp,
+                    cornerRadius = if (tokens.isVelorisStyle) 18.dp else 24.dp,
                     highlighted = false
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -171,7 +175,7 @@ fun HomeScreen(
             }
 
             // URL Input Bento Card
-            TactileSurfaceCard(cornerRadius = 28.dp) {
+            TactileSurfaceCard(cornerRadius = if (tokens.isVelorisStyle) 18.dp else 28.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -188,14 +192,16 @@ fun HomeScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = tokens.textPrimary
                         )
+                        val sampleShape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape
                         Text(
                             text = "Sample",
                             style = MaterialTheme.typography.labelMedium,
-                            color = tokens.textSecondary,
+                            fontWeight = if (tokens.isVelorisStyle) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.textSecondary,
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(tokens.bgPill)
-                                .border(1.dp, tokens.borderSubtle, CircleShape)
+                                .clip(sampleShape)
+                                .background(if (tokens.isVelorisStyle) tokens.accentTintSoft else tokens.bgPill)
+                                .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, sampleShape)
                                 .clickable {
                                     if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onUrlChanged(
@@ -227,12 +233,12 @@ fun HomeScreen(
                         )
                     },
                     singleLine = true,
-                    shape = CircleShape,
+                    shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = tokens.bgElevated,
-                        unfocusedContainerColor = tokens.bgElevated,
+                        focusedContainerColor = if (tokens.isVelorisStyle) tokens.bgVoid else tokens.bgElevated,
+                        unfocusedContainerColor = if (tokens.isVelorisStyle) tokens.bgVoid else tokens.bgElevated,
                         focusedBorderColor = tokens.accent,
-                        unfocusedBorderColor = tokens.borderSubtle,
+                        unfocusedBorderColor = if (tokens.isVelorisStyle) tokens.borderSubtle else tokens.borderSubtle,
                         focusedTextColor = tokens.textPrimary,
                         unfocusedTextColor = tokens.textPrimary,
                         cursorColor = tokens.accent
@@ -283,6 +289,7 @@ fun HomeScreen(
 
                 AnimatedVisibility(visible = state.errorMessage != null) {
                     if (state.errorMessage != null) {
+                        val errorShape = RoundedCornerShape(if (tokens.isVelorisStyle) 12.dp else 16.dp)
                         Text(
                             text = state.errorMessage,
                             style = MaterialTheme.typography.labelMedium,
@@ -291,9 +298,9 @@ fun HomeScreen(
                                 .fillMaxWidth()
                                 .background(
                                     tokens.error.copy(alpha = 0.12f),
-                                    RoundedCornerShape(16.dp)
+                                    errorShape
                                 )
-                                .border(1.dp, tokens.error.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                                .border(1.dp, tokens.error.copy(alpha = 0.3f), errorShape)
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         )
                     }
@@ -340,11 +347,13 @@ fun HomeScreen(
                     val videoFormats = meta.formats.filter { !it.isAudioOnly }
                     val audioFormats = meta.formats.filter { it.isAudioOnly }
 
+                    val previewCardShape = RoundedCornerShape(if (tokens.isVelorisStyle) 18.dp else 28.dp)
+                    val thumbBannerShape = RoundedCornerShape(if (tokens.isVelorisStyle) 14.dp else 20.dp)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(tokens.bgCard, RoundedCornerShape(28.dp))
-                            .border(1.dp, tokens.borderMedium, RoundedCornerShape(28.dp))
+                            .background(tokens.bgCard, previewCardShape)
+                            .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderMedium, previewCardShape)
                             .padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
@@ -353,9 +362,9 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(200.dp)
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(thumbBannerShape)
                                 .background(tokens.bgElevated)
-                                .border(1.dp, tokens.borderSubtle, RoundedCornerShape(20.dp)),
+                                .border(1.dp, tokens.borderSubtle, thumbBannerShape),
                             contentAlignment = Alignment.Center
                         ) {
                             if (!meta.thumbnailUrl.isNullOrBlank()) {
@@ -450,7 +459,10 @@ fun HomeScreen(
                                 TextButton(
                                     onClick = {
                                         runCatching { uriHandler.openUri(embedTarget) }
-                                    }
+                                    },
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.accent
+                                    )
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
@@ -460,7 +472,12 @@ fun HomeScreen(
                                     Spacer(modifier = Modifier.size(4.dp))
                                     Text("Open", style = MaterialTheme.typography.labelMedium)
                                 }
-                                TextButton(onClick = onOpenDetails) {
+                                TextButton(
+                                    onClick = onOpenDetails,
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.accent
+                                    )
+                                ) {
                                     Text("Details", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
@@ -475,8 +492,8 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(tokens.bgElevated, RoundedCornerShape(16.dp))
-                                    .border(1.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
+                                    .background(tokens.bgElevated, RoundedCornerShape(if (tokens.isVelorisStyle) 14.dp else 16.dp))
+                                    .border(1.dp, tokens.borderSubtle, RoundedCornerShape(if (tokens.isVelorisStyle) 14.dp else 16.dp))
                                     .padding(14.dp)
                             )
                         }
@@ -493,8 +510,8 @@ fun HomeScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(tokens.bgElevated, RoundedCornerShape(16.dp))
-                                        .border(1.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
+                                        .background(tokens.bgElevated, RoundedCornerShape(if (tokens.isVelorisStyle) 14.dp else 16.dp))
+                                        .border(1.dp, tokens.borderSubtle, RoundedCornerShape(if (tokens.isVelorisStyle) 14.dp else 16.dp))
                                         .padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -541,8 +558,8 @@ fun HomeScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(tokens.bgElevated, RoundedCornerShape(16.dp))
-                                        .border(1.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
+                                        .background(tokens.bgElevated, RoundedCornerShape(if (tokens.isVelorisStyle) 14.dp else 16.dp))
+                                        .border(1.dp, tokens.borderSubtle, RoundedCornerShape(if (tokens.isVelorisStyle) 14.dp else 16.dp))
                                         .padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -612,6 +629,34 @@ fun HomeScreen(
                             }
                         }
 
+                        if (meta.audioTracks.size > 1 || (meta.platform == MediaPlatform.YOUTUBE && meta.audioTracks.isNotEmpty())) {
+                            Text(
+                                text = "Audio Track",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.textPrimary
+                            )
+                            if (meta.audioTracks.size > 1) {
+                                Text(
+                                    text = "Pilih track bahasa secara manual. Unduhan dikunci ke track terpilih tanpa berpindah otomatis.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.textTertiary
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                meta.audioTracks.forEach { track ->
+                                    AudioTrackOptionRow(
+                                        track = track,
+                                        selected = track.id == state.selectedAudioTrackId,
+                                        onClick = {
+                                            if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onAudioTrackSelected(track.id)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
                         TactileActionButton(
                             onClick = {
                                 if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -638,11 +683,12 @@ fun HomeScreen(
 
             // Quick download card when Auto Preview is disabled
             if (meta != null && !autoPreview) {
+                val quickCardShape = RoundedCornerShape(if (tokens.isVelorisStyle) 18.dp else 28.dp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(tokens.bgCard, RoundedCornerShape(28.dp))
-                        .border(1.dp, tokens.borderSubtle, RoundedCornerShape(28.dp))
+                        .background(tokens.bgCard, quickCardShape)
+                        .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, quickCardShape)
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -662,7 +708,11 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp),
-                        shape = CircleShape
+                        shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
+                        border = if (tokens.isVelorisStyle) BorderStroke(1.dp, tokens.accentBorderSoft) else ButtonDefaults.outlinedButtonBorder(enabled = !state.isStartingDownload),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.accent
+                        )
                     ) {
                         Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
@@ -686,11 +736,12 @@ fun HomeScreen(
                     else -> tokens.accent
                 }
 
+                val activeCardShape = RoundedCornerShape(if (tokens.isVelorisStyle) 18.dp else 28.dp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(tokens.bgCard, RoundedCornerShape(28.dp))
-                        .border(1.dp, tokens.borderSubtle, RoundedCornerShape(28.dp))
+                        .background(tokens.bgCard, activeCardShape)
+                        .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, activeCardShape)
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -772,11 +823,12 @@ fun HomeScreen(
                     }
                 }
             } else if (state.statusMessage != null) {
+                val statusPillShape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(tokens.bgCard, CircleShape)
-                        .border(1.dp, tokens.borderMedium, CircleShape)
+                        .background(tokens.bgCard, statusPillShape)
+                        .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderMedium, statusPillShape)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -835,15 +887,27 @@ private fun FormatOptionRow(
     onClick: () -> Unit
 ) {
     val tokens = AppThemeTokens.current
+    val rowShape = RoundedCornerShape(if (tokens.isVelorisStyle) 12.dp else 20.dp)
+    val iconShape = RoundedCornerShape(if (tokens.isVelorisStyle) 10.dp else 12.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) tokens.bgPill else tokens.bgElevated)
+            .clip(rowShape)
+            .background(
+                when {
+                    selected && tokens.isVelorisStyle -> tokens.accentTint
+                    selected -> tokens.bgPill
+                    else -> tokens.bgElevated
+                }
+            )
             .border(
                 width = 1.dp,
-                color = if (selected) tokens.borderStrong else tokens.borderSubtle,
-                shape = RoundedCornerShape(20.dp)
+                color = when {
+                    selected && tokens.isVelorisStyle -> tokens.accentBorder
+                    selected -> tokens.borderStrong
+                    else -> tokens.borderSubtle
+                },
+                shape = rowShape
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 13.dp),
@@ -860,7 +924,12 @@ private fun FormatOptionRow(
                     .size(36.dp)
                     .background(
                         if (selected) tokens.accent else tokens.bgCard,
-                        RoundedCornerShape(12.dp)
+                        iconShape
+                    )
+                    .then(
+                        if (!selected && tokens.isVelorisStyle) {
+                            Modifier.border(1.dp, tokens.borderSubtle, iconShape)
+                        } else Modifier
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -918,6 +987,113 @@ private fun FormatOptionRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AudioTrackOptionRow(
+    track: AudioTrackOption,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val tokens = AppThemeTokens.current
+    val trackShape = RoundedCornerShape(if (tokens.isVelorisStyle) 12.dp else 16.dp)
+    val borderColor = when {
+        selected && tokens.isVelorisStyle -> tokens.accentBorder
+        selected -> tokens.accent
+        else -> tokens.borderSubtle
+    }
+    val bgColor = when {
+        selected && tokens.isVelorisStyle -> tokens.accentTint
+        selected -> tokens.bgCard
+        else -> tokens.bgElevated
+    }
+    val titleText = buildString {
+        append(track.languageName)
+        if (track.language.isNotBlank()) {
+            append(" (${track.language})")
+        }
+    }
+    val flags = buildList {
+        if (track.isOriginal) add("Original")
+        if (track.isDefault && !track.isOriginal) add("Default")
+        if (track.isAutoDubbed) add("Auto-dubbed")
+    }
+    val specs = buildList {
+        if (track.codec.isNotBlank() && !track.codec.equals("none", ignoreCase = true)) {
+            add(track.codec.uppercase(Locale.US))
+        }
+        if (track.container.isNotBlank()) {
+            add(track.container.uppercase(Locale.US))
+        }
+        if (track.bitrateKbps > 0) {
+            add("${track.bitrateKbps} kbps")
+        }
+        track.sampleRate?.let { if (it > 0) add("${it} Hz") }
+        track.channels?.let { if (it > 0) add("${it}ch") }
+        add("ID ${track.formatId}")
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(trackShape)
+            .background(bgColor)
+            .border(1.dp, borderColor, trackShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = titleText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (flags.isNotEmpty()) {
+                    Text(
+                        text = flags.joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.accent,
+                        maxLines = 1
+                    )
+                }
+            }
+            Text(
+                text = specs.joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (track.formatNote.isNotBlank()) {
+                Text(
+                    text = track.formatNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(Modifier.size(8.dp))
+        Text(
+            text = if (selected) "Selected" else "Select",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) tokens.accent else tokens.textTertiary
+        )
     }
 }
 

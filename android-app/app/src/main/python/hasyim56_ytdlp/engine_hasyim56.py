@@ -35,15 +35,20 @@ from .config_hasyim56 import (
     HASYIM56_PLUGIN_SIGNATURE,
     Hasyim56RuntimeConfig,
     YOUTUBE_FOLDER_NAME,
+    _audio_track_sort_key,
     build_ydl_options_hasyim56,
     classify_available_formats_hasyim56,
     compute_retry_backoff_sec_hasyim56,
     ensure_ssl_cert_env,
+    extract_audio_tracks_hasyim56,
+    find_audio_track_by_id_hasyim56,
     is_audio_format_id,
     is_playable_format_hasyim56,
     pick_separate_stream_pair_hasyim56,
+    sanitize_audio_format_id_hasyim56,
     select_adaptive_format_candidates_hasyim56,
     summarize_available_formats_hasyim56,
+    verify_selected_audio_track_hasyim56,
 )
 from .errors_hasyim56 import (
     Hasyim56CancelledError,
@@ -434,10 +439,7 @@ def _normalize_formats(
             max_dash_h = dh
             max_dash_w = dw
 
-    best_audio = next(
-        (f for f in reversed(audio_candidates) if str(f.get("ext") or "").lower() in ("m4a", "mp4", "aac")),
-        audio_candidates[-1] if audio_candidates else None,
-    )
+    best_audio = max(audio_candidates, key=_audio_track_sort_key) if audio_candidates else None
     best_audio_size = 0
     best_audio_est = False
     best_audio_src = "unknown"
@@ -1150,6 +1152,9 @@ def inspect_media_hasyim56(
         else:
             published_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
+        available_raw_for_tracks = [f for f in (info.get("formats") or []) if isinstance(f, dict)]
+        audio_tracks = extract_audio_tracks_hasyim56(available_raw_for_tracks)
+
         elapsed_ms = int(round((time.monotonic() - started_at) * 1000))
         response_payload: Dict[str, Any] = {
             "ok": True,
@@ -1174,6 +1179,7 @@ def inspect_media_hasyim56(
             "forceIpv4": used_force_ipv4,
             "networkAttempts": network_attempts,
             "formats": formats,
+            "audioTracks": audio_tracks,
         }
         if is_tiktok and tik_tok_meta is not None:
             response_payload["tikTokMetadata"] = tik_tok_meta
@@ -1214,6 +1220,7 @@ def start_download_hasyim56(
     ffmpeg_location: Optional[str] = None,
     progress_callback: Optional[Callable[[str], None]] = None,
     native_muxer_available: bool = False,
+    audio_format_id: Optional[str] = None,
 ) -> str:
     """Execute embedded yt-dlp download in local app sandbox with progress & cancellation."""
     clear_cancel_hasyim56(job_id)
@@ -1305,6 +1312,17 @@ def start_download_hasyim56(
             }
         )
 
+        selected_audio_id: Optional[str] = None
+        if audio_format_id is not None and str(audio_format_id).strip():
+            selected_audio_id = sanitize_audio_format_id_hasyim56(audio_format_id)
+            if not selected_audio_id:
+                raise Hasyim56EngineError(
+                    "INVALID_AUDIO_TRACK",
+                    f"Invalid audio track identifier: '{audio_format_id}'.",
+                    retryable=False,
+                    stage="VALIDATING",
+                )
+
         raw_info = None
         prepared = ""
         resolved_format_selector: Optional[str] = None
@@ -1313,6 +1331,25 @@ def start_download_hasyim56(
 
         can_native_mux = bool(native_muxer_available) and not has_ffmpeg and not is_audio_format_id(format_id)
         separate_pair_result: Optional[Dict[str, Any]] = None
+
+        if selected_audio_id:
+            if isinstance(cached_info, dict) and cached_info.get("formats"):
+                unwrapped_for_check = _unwrap_primary_entry(cached_info)
+                check_raw = [f for f in (unwrapped_for_check.get("formats") or []) if isinstance(f, dict)]
+                if check_raw and find_audio_track_by_id_hasyim56(check_raw, selected_audio_id) is None:
+                    raise Hasyim56EngineError(
+                        "AUDIO_TRACK_UNAVAILABLE",
+                        f"Selected audio track '{selected_audio_id}' is not available for this media.",
+                        retryable=False,
+                        stage="VALIDATING",
+                    )
+            if not is_audio_format_id(format_id) and not has_ffmpeg and not can_native_mux:
+                raise Hasyim56EngineError(
+                    "FFMPEG_UNAVAILABLE",
+                    "Merging a manually selected audio track with video requires FFmpeg or the native stream muxer.",
+                    retryable=False,
+                    stage="VALIDATING",
+                )
 
         def _resolve_stream_output_file(prepared_path: str, stream_prefix: str) -> str:
             if prepared_path and os.path.isfile(prepared_path) and not prepared_path.endswith((".part", ".ytdl", ".tmp")):
@@ -1471,8 +1508,20 @@ def start_download_hasyim56(
             existing_video_info: Optional[Dict[str, Any]] = None,
             existing_video_path: Optional[str] = None,
         ) -> Dict[str, Any]:
-            pair = pick_separate_stream_pair_hasyim56(available_raw, format_id=format_id, platform=platform)
+            pair = pick_separate_stream_pair_hasyim56(
+                available_raw,
+                format_id=format_id,
+                platform=platform,
+                audio_format_id=selected_audio_id,
+            )
             if not pair:
+                if selected_audio_id:
+                    raise Hasyim56EngineError(
+                        "AUDIO_TRACK_UNAVAILABLE",
+                        f"Selected audio track '{selected_audio_id}' is not available for native muxing.",
+                        retryable=False,
+                        stage="EXTRACTING",
+                    )
                 summary = summarize_available_formats_hasyim56(available_raw)
                 raise Hasyim56EngineError(
                     "FORMAT_UNAVAILABLE",
@@ -1486,9 +1535,13 @@ def start_download_hasyim56(
                 video_selectors.append(str(picked_v["format_id"]))
             video_selectors.append("bestvideo[ext=mp4]/bestvideo")
             audio_selectors: List[str] = []
-            if picked_a.get("format_id"):
-                audio_selectors.append(str(picked_a["format_id"]))
-            audio_selectors.append("bestaudio[ext=m4a]/bestaudio")
+            if selected_audio_id:
+                # Strictly download ONLY the user-selected audio track; never fall back to another track.
+                audio_selectors.append(selected_audio_id)
+            else:
+                if picked_a.get("format_id"):
+                    audio_selectors.append(str(picked_a["format_id"]))
+                audio_selectors.append("bestaudio[ext=m4a]/bestaudio")
 
             video_path: Optional[str] = existing_video_path
             audio_path: Optional[str] = None
@@ -1550,7 +1603,20 @@ def start_download_hasyim56(
                 real_merged = os.path.realpath(merged_target_path)
                 if os.path.realpath(v_path) == real_merged or os.path.realpath(a_path) == real_merged:
                     merged_target_path = safe_output_path_hasyim56(work_dir, f"{file_prefix}_{post_id}_{job_id}_merged.mp4")
-                return {
+                ok_track, verified_track, mismatch_reason = verify_selected_audio_track_hasyim56(
+                    selected_audio_id,
+                    probe_info or {"formats": available_raw},
+                    actual_audio_format_id=a_sel,
+                )
+                if not ok_track:
+                    raise Hasyim56EngineError(
+                        "AUDIO_TRACK_MISMATCH",
+                        mismatch_reason or "Downloaded audio track did not match the selected track.",
+                        retryable=False,
+                        stage="FINALIZING",
+                    )
+
+                mux_result: Dict[str, Any] = {
                     "ok": True,
                     "requiresMux": True,
                     "pluginSignature": HASYIM56_PLUGIN_SIGNATURE,
@@ -1575,6 +1641,11 @@ def start_download_hasyim56(
                     "authorHandle": raw_handle,
                     "resolvedFormatSelector": f"{v_sel}+{a_sel}",
                 }
+                if selected_audio_id:
+                    mux_result["selectedAudioTrackId"] = selected_audio_id
+                    if verified_track is not None:
+                        mux_result["verifiedAudioTrack"] = verified_track
+                return mux_result
             except BaseException:
                 _cleanup_files_safe(video_path, audio_path)
                 _cleanup_prefix_temp_files(safe_output_path_hasyim56(work_dir, f"{file_prefix}_{post_id}_{job_id}_video"))
@@ -1615,10 +1686,11 @@ def start_download_hasyim56(
                 has_ffmpeg=has_ffmpeg,
                 platform=platform,
                 native_muxer_available=can_native_mux,
+                audio_format_id=selected_audio_id,
             )
 
             # Avoid failing based on a potentially stale cached format snapshot.
-            if (blocking_code == "FFMPEG_UNAVAILABLE" or blocking_code == "FORMAT_UNAVAILABLE" or (not candidates and blocking_code != "NATIVE_MUX_REQUIRED")) and not used_fresh_probe:
+            if (blocking_code in ("FFMPEG_UNAVAILABLE", "FORMAT_UNAVAILABLE", "AUDIO_TRACK_UNAVAILABLE") or (not candidates and blocking_code != "NATIVE_MUX_REQUIRED")) and not used_fresh_probe:
                 fresh = _fetch_fresh_probe()
                 if isinstance(fresh, dict):
                     probe_info = fresh
@@ -1630,9 +1702,18 @@ def start_download_hasyim56(
                         has_ffmpeg=has_ffmpeg,
                         platform=platform,
                         native_muxer_available=can_native_mux,
+                        audio_format_id=selected_audio_id,
                     )
 
             summary = summarize_available_formats_hasyim56(available_raw)
+
+            if blocking_code == "AUDIO_TRACK_UNAVAILABLE":
+                raise Hasyim56EngineError(
+                    "AUDIO_TRACK_UNAVAILABLE",
+                    f"Selected audio track '{selected_audio_id}' is not available for this media ({summary}).",
+                    retryable=False,
+                    stage="EXTRACTING",
+                ) from original_exc
 
             if blocking_code == "NATIVE_MUX_REQUIRED":
                 mux_payload = _download_separate_streams_for_native_mux(
@@ -1708,13 +1789,13 @@ def start_download_hasyim56(
                 stage="EXTRACTING",
             ) from last_fmt_exc
 
-        # Fast-path: if cached inspect snapshot already proves only separate streams exist and native muxer is ready,
-        # avoid a guaranteed failing progressive selector attempt.
+        # Fast-path: if cached inspect snapshot already proves separate streams exist and native muxer is ready,
+        # avoid a guaranteed failing progressive selector attempt (or a progressive stream with wrong audio track).
         if can_native_mux and isinstance(cached_info, dict) and cached_info.get("formats"):
             unwrapped_cached = _unwrap_primary_entry(cached_info)
             cached_raw_formats = [f for f in (unwrapped_cached.get("formats") or []) if isinstance(f, dict)]
             c_prog, c_vid, c_aud = classify_available_formats_hasyim56(cached_raw_formats)
-            if not c_prog and c_vid and c_aud:
+            if c_vid and c_aud and (not c_prog or selected_audio_id is not None):
                 for fast_ipv4 in (True, False):
                     direct_opts = build_ydl_options_hasyim56(
                         config=cfg,
@@ -1723,6 +1804,7 @@ def start_download_hasyim56(
                         extract_only=False,
                         force_ipv4=fast_ipv4,
                         platform=platform,
+                        audio_format_id=selected_audio_id,
                     )
                     direct_opts["logger"] = Hasyim56YdlLogger()
                     try:
@@ -1762,6 +1844,7 @@ def start_download_hasyim56(
                 extract_only=False,
                 force_ipv4=force_ipv4,
                 platform=platform,
+                audio_format_id=selected_audio_id,
             )
             opts["logger"] = Hasyim56YdlLogger()
             opts["progress_hooks"] = [
@@ -1918,6 +2001,7 @@ def start_download_hasyim56(
                     extract_only=False,
                     force_ipv4=successful_force_ipv4,
                     platform=platform,
+                    audio_format_id=selected_audio_id,
                 )
                 fallback_mux_opts["logger"] = Hasyim56YdlLogger()
                 mux_payload = _download_separate_streams_for_native_mux(
@@ -1928,6 +2012,21 @@ def start_download_hasyim56(
                     existing_video_path=final_path,
                 )
                 return json.dumps(mux_payload, ensure_ascii=False)
+
+        verified_audio_track_meta: Optional[Dict[str, Any]] = None
+        if selected_audio_id:
+            ok_track, verified_audio_track_meta, mismatch_reason = verify_selected_audio_track_hasyim56(
+                selected_audio_id,
+                info,
+            )
+            if not ok_track:
+                _cleanup_files_safe(final_path)
+                raise Hasyim56EngineError(
+                    "AUDIO_TRACK_MISMATCH",
+                    mismatch_reason or "Downloaded audio track did not match the selected track.",
+                    retryable=False,
+                    stage="FINALIZING",
+                )
 
         actual_ext = os.path.splitext(final_path)[1].lstrip(".").lower() or ext
         fallback_handle = (
@@ -2019,6 +2118,10 @@ def start_download_hasyim56(
             )
         if resolved_format_selector:
             payload["resolvedFormatSelector"] = resolved_format_selector
+        if selected_audio_id:
+            payload["selectedAudioTrackId"] = selected_audio_id
+            if verified_audio_track_meta is not None:
+                payload["verifiedAudioTrack"] = verified_audio_track_meta
         return json.dumps(payload, ensure_ascii=False)
     except BaseException as exc:
         if "platform" in locals() and platform == "tiktok":

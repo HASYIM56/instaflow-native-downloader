@@ -74,51 +74,57 @@ fun VelorisAmbientBackdrop(modifier: Modifier = Modifier) {
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .background(tokens.bgBase)
+            .background(
+                Brush.verticalGradient(
+                    0.0f to tokens.bgBase,
+                    0.55f to tokens.bgVoid,
+                    1.0f to tokens.bgBase
+                )
+            )
     ) {
         val w = size.width
         val h = size.height
 
-        // Top-center primary soft pale-gold radial wash
+        // Top-center restrained champagne-gold atmospheric wash
         drawRect(
             brush = Brush.radialGradient(
-                0.0f to Color(0x21F4E4A6),
-                0.42f to Color(0x0AD4BA6A),
-                0.76f to Color.Transparent,
-                center = Offset(w * 0.50f, -h * 0.04f),
-                radius = maxOf(w, h) * 0.68f
+                0.0f to Color(0x1EE5BE5C),
+                0.38f to Color(0x09C99A34),
+                0.74f to Color.Transparent,
+                center = Offset(w * 0.50f, -h * 0.06f),
+                radius = maxOf(w, h) * 0.62f
             )
         )
 
-        // Subtle secondary side glow (right upper)
+        // Subtle secondary burnished-gold rim light (upper right)
         drawRect(
             brush = Brush.radialGradient(
-                0.0f to Color(0x0FEBD382),
-                0.65f to Color.Transparent,
-                center = Offset(w * 0.90f, h * 0.28f),
-                radius = w * 0.58f
+                0.0f to Color(0x0DC99A34),
+                0.62f to Color.Transparent,
+                center = Offset(w * 0.94f, h * 0.24f),
+                radius = w * 0.54f
             )
         )
 
-        // Subtle ambient counterweight glow (left lower)
+        // Whisper counterweight glow (lower left above navbar)
         drawRect(
             brush = Brush.radialGradient(
-                0.0f to Color(0x0BF4E4A6),
-                0.70f to Color.Transparent,
-                center = Offset(w * 0.12f, h * 0.72f),
-                radius = w * 0.62f
+                0.0f to Color(0x09E5BE5C),
+                0.68f to Color.Transparent,
+                center = Offset(w * 0.08f, h * 0.78f),
+                radius = w * 0.56f
             )
         )
 
-        // Fine architectural 64dp grid fading downward from top viewport
+        // Architectural 64dp warm-gold whisper grid fading downward
         val stepPx = 64.dp.toPx()
-        val gridHeightLimit = h * 0.58f
+        val gridHeightLimit = h * 0.52f
         var x = 0f
         while (x <= w) {
             drawLine(
                 brush = Brush.verticalGradient(
-                    0.0f to Color(0x08FFFFFF),
-                    0.65f to Color(0x04FFFFFF),
+                    0.0f to Color(0x0CF5E2AA),
+                    0.58f to Color(0x04F5E2AA),
                     1.0f to Color.Transparent,
                     startY = 0f,
                     endY = gridHeightLimit
@@ -133,7 +139,7 @@ fun VelorisAmbientBackdrop(modifier: Modifier = Modifier) {
         while (y <= gridHeightLimit) {
             val fade = (1f - (y / gridHeightLimit)).coerceIn(0f, 1f)
             drawLine(
-                color = Color(0x08FFFFFF).copy(alpha = 0.032f * fade),
+                color = Color(0xFFF5E2AA).copy(alpha = 0.028f * fade),
                 start = Offset(0f, y),
                 end = Offset(w, y),
                 strokeWidth = 1f
@@ -362,10 +368,10 @@ fun TactileSurfaceCard(
                 .background(
                     brush = when {
                         tokens.isVelorisStyle && highlighted -> Brush.verticalGradient(
-                            colors = listOf(Color(0x14F4E4A6), tokens.bgGlass)
+                            colors = listOf(Color(0x1EE5BE5C), tokens.bgCard, tokens.bgGlass)
                         )
                         tokens.isVelorisStyle -> Brush.verticalGradient(
-                            colors = listOf(tokens.bgCardHover.copy(alpha = 0.72f), tokens.bgGlass)
+                            colors = listOf(tokens.bgCardHover.copy(alpha = 0.92f), tokens.bgCard)
                         )
                         tokens.isCartoonStyle -> Brush.verticalGradient(
                             colors = listOf(tokens.bgCardHover.copy(alpha = 0.75f), tokens.bgCard)
@@ -386,6 +392,8 @@ fun TactileSurfaceCard(
                             Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
+                                    if (highlighted) tokens.accentBorder else tokens.innerHighlight,
+                                    if (highlighted) tokens.accentCream.copy(alpha = 0.55f) else tokens.innerHighlight,
                                     if (highlighted) tokens.accentBorder else tokens.innerHighlight,
                                     Color.Transparent
                                 )
@@ -443,10 +451,7 @@ fun TactileActionButton(
                 colors = if (enabled) {
                     listOf(tokens.accentCream, tokens.accent, tokens.accentGold)
                 } else {
-                    listOf(
-                        tokens.accentCream.copy(alpha = 0.45f),
-                        tokens.accent.copy(alpha = 0.45f)
-                    )
+                    listOf(Color(0xFF2B2619), Color(0xFF1F1C14))
                 }
             )
             Box(
@@ -457,7 +462,11 @@ fun TactileActionButton(
                     .background(goldGradient, buttonShape)
                     .border(
                         width = 1.dp,
-                        color = if (enabled) Color(0x59FFFFFF) else Color(0x26FFFFFF),
+                        color = if (enabled) {
+                            Color(0x80FCF0CE)
+                        } else {
+                            tokens.borderSubtle
+                        },
                         shape = buttonShape
                     )
                     .clickable(
@@ -469,15 +478,35 @@ fun TactileActionButton(
                     .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.Center
             ) {
+                if (enabled) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .align(Alignment.TopCenter)
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color(0xB3FFFFFF),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                }
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.material3.LocalContentColor provides if (enabled) {
                         tokens.onAccent
                     } else {
-                        tokens.onAccent.copy(alpha = 0.65f)
+                        tokens.textSecondary.copy(alpha = 0.72f)
                     }
                 ) {
                     androidx.compose.material3.ProvideTextStyle(
-                        value = MaterialTheme.typography.labelLarge
+                        value = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.1.sp
+                        )
                     ) {
                         Row(
                             horizontalArrangement = Arrangement.Center,
@@ -639,9 +668,9 @@ private fun ThemePreviewCard(
                 .background(
                     if (preview.isVelorisStyle) {
                         Brush.radialGradient(
-                            colors = listOf(Color(0x2EF4E4A6), preview.bgBase),
-                            center = Offset(120f, 0f),
-                            radius = 340f
+                            colors = listOf(Color(0x36E5BE5C), preview.bgVoid),
+                            center = Offset(140f, 0f),
+                            radius = 320f
                         )
                     } else {
                         Brush.verticalGradient(colors = listOf(preview.bgBase, preview.bgBase))
@@ -649,7 +678,7 @@ private fun ThemePreviewCard(
                 )
                 .border(
                     1.dp,
-                    if (preview.isVelorisStyle) preview.accentBorderSoft else preview.borderMedium,
+                    if (preview.isVelorisStyle) preview.accentBorder else preview.borderMedium,
                     RoundedCornerShape(if (preview.isVelorisStyle) 12.dp else 15.dp)
                 )
                 .padding(if (featured) 10.dp else 8.dp)
@@ -725,17 +754,17 @@ private fun ThemePreviewCard(
                     if (featured && preview.isVelorisStyle) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Aa Sora Display",
+                                text = "Aa Bricolage Grotesque",
                                 fontFamily = preview.displayFontFamily,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
                                 color = preview.textPrimary
                             )
                             Text(
-                                text = "Manrope · IBM Plex Mono",
+                                text = "Obsidian Gold · IBM Plex Mono",
                                 fontFamily = preview.monoFontFamily,
-                                fontSize = 8.sp,
-                                color = preview.textSecondary
+                                fontSize = 7.8.sp,
+                                color = preview.accentSoft
                             )
                         }
                         Box(

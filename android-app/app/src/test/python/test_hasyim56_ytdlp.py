@@ -1958,6 +1958,272 @@ class TestHasyim56YtDlpPython(unittest.TestCase):
         self.assertNotIn("utm_source", json.dumps(attempts))
         self.assertTrue(attempts[1]["ok"])
 
+    def _multitrack_youtube_formats(self):
+        return [
+            {
+                "format_id": "137",
+                "ext": "mp4",
+                "width": 1920,
+                "height": 1080,
+                "vcodec": "avc1.640028",
+                "acodec": "none",
+                "tbr": 2400,
+                "filesize": 1200000,
+            },
+            {
+                "format_id": "18",
+                "ext": "mp4",
+                "width": 640,
+                "height": 360,
+                "vcodec": "avc1.42001E",
+                "acodec": "mp4a.40.2",
+                "language": "en",
+                "tbr": 500,
+                "filesize": 400000,
+            },
+            {
+                "format_id": "140-0",
+                "ext": "m4a",
+                "vcodec": "none",
+                "acodec": "mp4a.40.2",
+                "language": "id",
+                "language_preference": 10,
+                "format_note": "Indonesian original (default)",
+                "abr": 128,
+                "asr": 44100,
+                "audio_channels": 2,
+                "filesize": 200000,
+            },
+            {
+                "format_id": "140-1",
+                "ext": "m4a",
+                "vcodec": "none",
+                "acodec": "mp4a.40.2",
+                "language": "en",
+                "language_preference": -1,
+                "format_note": "English (auto-dubbed)",
+                "abr": 129,
+                "asr": 44100,
+                "audio_channels": 2,
+                "filesize": 205000,
+            },
+            {
+                "format_id": "251-0",
+                "ext": "webm",
+                "vcodec": "none",
+                "acodec": "opus",
+                "language": "ja",
+                "language_preference": -1,
+                "format_note": "Japanese",
+                "abr": 160,
+                "asr": 48000,
+                "audio_channels": 2,
+                "filesize": 250000,
+            },
+        ]
+
+    def test_youtube_audio_options_do_not_force_english_accept_language(self):
+        from hasyim56_ytdlp.config_hasyim56 import (
+            Hasyim56RuntimeConfig,
+            build_ydl_options_hasyim56,
+        )
+
+        cfg = Hasyim56RuntimeConfig(work_dir=self.tmp.name)
+        yt_opts = build_ydl_options_hasyim56(config=cfg, platform="youtube", extract_only=True)
+        ig_opts = build_ydl_options_hasyim56(config=cfg, platform="instagram", extract_only=True)
+        self.assertNotIn("Accept-Language", yt_opts["http_headers"])
+        self.assertEqual(ig_opts["http_headers"].get("Accept-Language"), "en-US,en;q=0.9")
+
+    def test_extract_audio_tracks_multitrack_and_no_fabrication(self):
+        from hasyim56_ytdlp.config_hasyim56 import extract_audio_tracks_hasyim56
+
+        tracks = extract_audio_tracks_hasyim56(self._multitrack_youtube_formats())
+        self.assertEqual([t["formatId"] for t in tracks], ["140-0", "251-0", "140-1"])
+
+        id_track = tracks[0]
+        self.assertEqual(id_track["language"], "id")
+        self.assertEqual(id_track["languageName"], "Bahasa Indonesia")
+        self.assertEqual(id_track["codec"], "mp4a.40.2")
+        self.assertEqual(id_track["container"], "m4a")
+        self.assertEqual(id_track["bitrateKbps"], 128)
+        self.assertEqual(id_track["sampleRate"], 44100)
+        self.assertEqual(id_track["channels"], 2)
+        self.assertTrue(id_track["isOriginal"])
+        self.assertTrue(id_track["isDefault"])
+        self.assertFalse(id_track["isAutoDubbed"])
+
+        en_track = tracks[2]
+        self.assertEqual(en_track["language"], "en")
+        self.assertTrue(en_track["isAutoDubbed"])
+        self.assertFalse(en_track["isOriginal"])
+
+        # Video with only English must NOT fabricate Bahasa Indonesia
+        en_only = [f for f in self._multitrack_youtube_formats() if f.get("language") != "id"]
+        en_only_tracks = extract_audio_tracks_hasyim56(en_only)
+        self.assertFalse(any(t["language"] == "id" for t in en_only_tracks))
+
+    def test_manual_audio_track_selectors_lock_exact_id_without_fallback(self):
+        from hasyim56_ytdlp.config_hasyim56 import (
+            build_format_selector_hasyim56,
+            pick_separate_stream_pair_hasyim56,
+            select_adaptive_format_candidates_hasyim56,
+        )
+
+        fmts = self._multitrack_youtube_formats()
+        sel_id = build_format_selector_hasyim56("hd_1080p", has_ffmpeg=True, platform="youtube", audio_format_id="140-0")
+        self.assertIn("+140-0", sel_id)
+        self.assertNotIn("bestaudio", sel_id)
+
+        sel_audio = build_format_selector_hasyim56("audio_m4a", has_ffmpeg=True, platform="youtube", audio_format_id="251-0")
+        self.assertEqual(sel_audio, "251-0")
+
+        # Default pair selection prefers original/default Bahasa Indonesia over higher-bitrate English auto-dub
+        pair_default = pick_separate_stream_pair_hasyim56(fmts, "hd_1080p", platform="youtube")
+        self.assertIsNotNone(pair_default)
+        self.assertEqual(pair_default[1]["format_id"], "140-0")
+
+        # Explicit selection of English or Japanese returns exact requested track
+        pair_en = pick_separate_stream_pair_hasyim56(fmts, "hd_1080p", platform="youtube", audio_format_id="140-1")
+        self.assertEqual(pair_en[1]["format_id"], "140-1")
+
+        # Requesting a non-existent Indonesian track returns None (never silently switches!)
+        en_only = [f for f in fmts if f.get("format_id") != "140-0"]
+        self.assertIsNone(
+            pick_separate_stream_pair_hasyim56(en_only, "hd_1080p", platform="youtube", audio_format_id="140-0")
+        )
+        cands, err = select_adaptive_format_candidates_hasyim56(
+            en_only, "hd_1080p", has_ffmpeg=True, platform="youtube", audio_format_id="140-0"
+        )
+        self.assertEqual(cands, [])
+        self.assertEqual(err, "AUDIO_TRACK_UNAVAILABLE")
+
+        # Without ffmpeg + with native muxer, returns NATIVE_MUX_REQUIRED
+        cands_mux, err_mux = select_adaptive_format_candidates_hasyim56(
+            fmts, "hd_1080p", has_ffmpeg=False, platform="youtube", native_muxer_available=True, audio_format_id="140-0"
+        )
+        self.assertEqual(cands_mux, [])
+        self.assertEqual(err_mux, "NATIVE_MUX_REQUIRED")
+
+    def test_youtube_inspect_exposes_audio_tracks_and_download_locks_native_mux(self):
+        from hasyim56_ytdlp.engine_hasyim56 import clear_inspect_cache_hasyim56
+
+        clear_inspect_cache_hasyim56()
+        fmts = self._multitrack_youtube_formats()
+        tmp_dir = self.tmp.name
+        seen_formats = []
+        fake_mod = types.ModuleType("yt_dlp")
+        fake_version = types.ModuleType("yt_dlp.version")
+        fake_version.__version__ = "2026.12.22-test"
+
+        class MultiTrackYoutubeDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def extract_info(self, url, download=False):
+                if download:
+                    fmt = self.opts.get("format")
+                    seen_formats.append(fmt)
+                    out_tpl = self.opts.get("outtmpl", os.path.join(tmp_dir, "out.mp4"))
+                    out_path = out_tpl.replace("%(ext)s", "m4a" if fmt == "140-0" else "mp4")
+                    with open(out_path, "wb") as fh:
+                        fh.write(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 1024)
+                    self._last_path = out_path
+                return {
+                    "id": "dQw4w9WgXcQ",
+                    "title": "Multi-track Video",
+                    "uploader": "Channel",
+                    "duration": 60,
+                    "formats": fmts,
+                    "format_id": self.opts.get("format"),
+                }
+
+            def process_ie_result(self, info, download=False):
+                return self.extract_info("", download=download)
+
+            def prepare_filename(self, info):
+                return getattr(self, "_last_path", "")
+
+        fake_mod.YoutubeDL = MultiTrackYoutubeDL
+        sys.modules["yt_dlp"] = fake_mod
+        sys.modules["yt_dlp.version"] = fake_version
+
+        inspect_res = json.loads(
+            inspect_media_hasyim56("https://www.youtube.com/watch?v=dQw4w9WgXcQ", self.tmp.name)
+        )
+        self.assertTrue(inspect_res["ok"], msg=inspect_res)
+        self.assertEqual([t["formatId"] for t in inspect_res["audioTracks"]], ["140-0", "251-0", "140-1"])
+
+        # Missing track fails explicitly with AUDIO_TRACK_UNAVAILABLE (no download performed)
+        bad_res = json.loads(
+            start_download_hasyim56(
+                "yt_bad_track",
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                self.tmp.name,
+                "hd_1080p",
+                None,
+                None,
+                True,
+                "999-id",
+            )
+        )
+        self.assertFalse(bad_res["ok"])
+        self.assertEqual(bad_res["errorCode"], "AUDIO_TRACK_UNAVAILABLE")
+        self.assertEqual(seen_formats, [])
+
+        # Selecting Bahasa Indonesia 140-0 triggers fast-path native mux even though progressive 18 (English) exists
+        ok_res = json.loads(
+            start_download_hasyim56(
+                "yt_id_track",
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                self.tmp.name,
+                "hd_1080p",
+                None,
+                None,
+                True,
+                "140-0",
+            )
+        )
+        self.assertTrue(ok_res["ok"], msg=ok_res)
+        self.assertTrue(ok_res["requiresMux"])
+        self.assertEqual(ok_res["audioFormatId"], "140-0")
+        self.assertEqual(ok_res["selectedAudioTrackId"], "140-0")
+        self.assertEqual(ok_res["verifiedAudioTrack"]["language"], "id")
+        self.assertEqual(seen_formats, ["137", "140-0"])
+
+    def test_verify_selected_audio_track_detects_mismatch(self):
+        from hasyim56_ytdlp.config_hasyim56 import verify_selected_audio_track_hasyim56
+
+        fmts = self._multitrack_youtube_formats()
+        ok, meta, err = verify_selected_audio_track_hasyim56(
+            "140-0",
+            {
+                "format_id": "137+140-1",
+                "requested_formats": [fmts[0], fmts[3]],
+                "formats": fmts,
+            },
+        )
+        self.assertFalse(ok)
+        self.assertEqual(meta["formatId"], "140-1")
+        self.assertIn("140-0", err)
+
+        ok_match, meta_match, err_match = verify_selected_audio_track_hasyim56(
+            "140-0",
+            {
+                "format_id": "137+140-0",
+                "requested_formats": [fmts[0], fmts[2]],
+                "formats": fmts,
+            },
+        )
+        self.assertTrue(ok_match)
+        self.assertEqual(meta_match["language"], "id")
+        self.assertIsNone(err_match)
+
 
 if __name__ == "__main__":
     unittest.main()

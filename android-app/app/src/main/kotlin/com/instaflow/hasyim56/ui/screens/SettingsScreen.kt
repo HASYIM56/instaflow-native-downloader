@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -202,13 +204,14 @@ fun SettingsScreen(
                         color = tokens.textSecondary
                     )
                 }
+                val previewChipShape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape
                 Text(
                     text = "Preview",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.onAccent,
                     modifier = Modifier
-                        .background(tokens.accent, CircleShape)
+                        .background(tokens.accent, previewChipShape)
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
@@ -275,13 +278,14 @@ fun SettingsScreen(
                         color = tokens.textSecondary
                     )
                 }
+                val changeChipShape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape
                 Text(
                     text = "Change",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.onAccent,
                     modifier = Modifier
-                        .background(tokens.accent, CircleShape)
+                        .background(tokens.accent, changeChipShape)
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
@@ -303,15 +307,26 @@ fun SettingsScreen(
                 ) {
                     OUTPUT_FORMATS.forEach { (key, label) ->
                         val selected = preferences.outputFormat == key
+                        val fmtShape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(CircleShape)
-                                .background(if (selected) tokens.accent else tokens.bgElevated)
+                                .clip(fmtShape)
+                                .background(
+                                    when {
+                                        selected && tokens.isVelorisStyle -> tokens.accentTint
+                                        selected -> tokens.accent
+                                        else -> tokens.bgElevated
+                                    }
+                                )
                                 .border(
                                     1.dp,
-                                    if (selected) tokens.accent else tokens.borderSubtle,
-                                    CircleShape
+                                    when {
+                                        selected && tokens.isVelorisStyle -> tokens.accentBorder
+                                        selected -> tokens.accent
+                                        else -> tokens.borderSubtle
+                                    },
+                                    fmtShape
                                 )
                                 .clickable { onOutputFormatChanged(key) }
                                 .padding(vertical = 10.dp),
@@ -321,7 +336,11 @@ fun SettingsScreen(
                                 text = label,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (selected) tokens.onAccent else tokens.textSecondary
+                                color = when {
+                                    selected && tokens.isVelorisStyle -> tokens.accentCream
+                                    selected -> tokens.onAccent
+                                    else -> tokens.textSecondary
+                                }
                             )
                         }
                     }
@@ -348,7 +367,11 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = onRequestNotificationPermission,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = CircleShape
+                    shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
+                    border = if (tokens.isVelorisStyle) BorderStroke(1.dp, tokens.accentBorderSoft) else ButtonDefaults.outlinedButtonBorder(enabled = true),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.accent
+                    )
                 ) {
                     Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(8.dp))
@@ -389,14 +412,23 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = onPickStorageFolder,
                         modifier = Modifier.weight(1f),
-                        shape = CircleShape
+                        shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
+                        border = if (tokens.isVelorisStyle) BorderStroke(1.dp, tokens.accentBorderSoft) else ButtonDefaults.outlinedButtonBorder(enabled = true),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.accent
+                        )
                     ) {
                         Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(6.dp))
                         Text("Choose Folder")
                     }
                     if (!preferences.customStorageUri.isNullOrBlank()) {
-                        TextButton(onClick = onResetStorageFolder) {
+                        TextButton(
+                            onClick = onResetStorageFolder,
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.accent
+                            )
+                        ) {
                             Text("Reset")
                         }
                     }
@@ -440,7 +472,11 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("grant_overlay_permission_button"),
-                    shape = CircleShape
+                    shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
+                    border = if (tokens.isVelorisStyle) BorderStroke(1.dp, tokens.accentBorderSoft) else ButtonDefaults.outlinedButtonBorder(enabled = true),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.accent
+                    )
                 ) {
                     Icon(Icons.Outlined.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(8.dp))
@@ -452,7 +488,11 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("launch_floating_popup_button"),
-                    shape = CircleShape
+                    shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
+                    border = if (tokens.isVelorisStyle) BorderStroke(1.dp, tokens.accentBorderSoft) else ButtonDefaults.outlinedButtonBorder(enabled = true),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.accent
+                    )
                 ) {
                     Icon(Icons.Outlined.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(8.dp))
@@ -472,7 +512,11 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("check_clipboard_now_button"),
-                shape = CircleShape
+                shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
+                border = if (tokens.isVelorisStyle) BorderStroke(1.dp, tokens.accentBorderSoft) else ButtonDefaults.outlinedButtonBorder(enabled = true),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.accent
+                )
             ) {
                 Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.size(8.dp))
@@ -533,9 +577,10 @@ fun SettingsScreen(
                         color = tokens.textSecondary
                     )
                 }
+                val checkBtnShape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape
                 Row(
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .clip(checkBtnShape)
                         .background(tokens.accent)
                         .clickable {
                             versionStatusText = "You're up to date · v${BuildConfig.VERSION_NAME}"
@@ -621,6 +666,7 @@ fun SettingsScreen(
     if (showQualityDialog) {
         AlertDialog(
             onDismissRequest = { showQualityDialog = false },
+            shape = RoundedCornerShape(if (tokens.isVelorisStyle) 18.dp else 28.dp),
             containerColor = tokens.bgCard,
             titleContentColor = tokens.textPrimary,
             textContentColor = tokens.textSecondary,
@@ -637,15 +683,26 @@ fun SettingsScreen(
                 ) {
                     QUALITY_PRESETS.forEach { preset ->
                         val selected = preset.id == preferences.defaultFormatId
+                        val optionShape = RoundedCornerShape(if (tokens.isVelorisStyle) 12.dp else 16.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (selected) tokens.bgPill else tokens.bgElevated)
+                                .clip(optionShape)
+                                .background(
+                                    when {
+                                        selected && tokens.isVelorisStyle -> tokens.accentTint
+                                        selected -> tokens.bgPill
+                                        else -> tokens.bgElevated
+                                    }
+                                )
                                 .border(
                                     1.dp,
-                                    if (selected) tokens.borderStrong else tokens.borderSubtle,
-                                    RoundedCornerShape(16.dp)
+                                    when {
+                                        selected && tokens.isVelorisStyle -> tokens.accentBorder
+                                        selected -> tokens.borderStrong
+                                        else -> tokens.borderSubtle
+                                    },
+                                    optionShape
                                 )
                                 .clickable {
                                     onDefaultFormatChanged(preset.id)
@@ -695,7 +752,7 @@ private fun SectionCard(
     content: @Composable () -> Unit
 ) {
     val tokens = AppThemeTokens.current
-    TactileSurfaceCard(cornerRadius = 28.dp) {
+    TactileSurfaceCard(cornerRadius = if (tokens.isVelorisStyle) 18.dp else 28.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 text = title,
@@ -755,11 +812,19 @@ private fun MochiSwitch(
 ) {
     val tokens = AppThemeTokens.current
     val trackColor by animateColorAsState(
-        targetValue = if (checked) tokens.accent else tokens.bgPill,
+        targetValue = when {
+            checked -> tokens.accent
+            tokens.isVelorisStyle -> tokens.bgVoid
+            else -> tokens.bgPill
+        },
         label = "mochiSwitchTrack"
     )
     val thumbColor by animateColorAsState(
-        targetValue = if (checked) tokens.onAccent else tokens.textSecondary,
+        targetValue = when {
+            checked -> tokens.onAccent
+            tokens.isVelorisStyle -> tokens.textSecondary.copy(alpha = 0.85f)
+            else -> tokens.textSecondary
+        },
         label = "mochiSwitchThumb"
     )
     val thumbOffset by animateDpAsState(
@@ -780,7 +845,11 @@ private fun MochiSwitch(
             .background(trackColor)
             .border(
                 width = 1.dp,
-                color = if (checked) tokens.accent else tokens.borderMedium,
+                color = when {
+                    checked && tokens.isVelorisStyle -> tokens.accentCream.copy(alpha = 0.65f)
+                    checked -> tokens.accent
+                    else -> tokens.borderMedium
+                },
                 shape = CircleShape
             )
             .toggleable(

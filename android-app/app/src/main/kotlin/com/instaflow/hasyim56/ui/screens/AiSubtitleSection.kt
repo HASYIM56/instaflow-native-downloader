@@ -7,6 +7,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,11 +76,12 @@ fun AiSubtitleSettingsCard(
     val effectiveStatus = modelStatuses[effectiveModel]
     val plan = settings.resolveLanguagePlan()
 
+    val cardShape = RoundedCornerShape(if (tokens.isVelorisStyle) 18.dp else 28.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(tokens.bgCard, RoundedCornerShape(28.dp))
-            .border(1.dp, tokens.borderSubtle, RoundedCornerShape(28.dp))
+            .background(tokens.bgCard, cardShape)
+            .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, cardShape)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -145,16 +147,27 @@ fun AiSubtitleSettingsCard(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SubtitleMode.entries.forEach { mode ->
                         val selected = settings.mode == mode
+                        val modeShape = RoundedCornerShape(if (tokens.isVelorisStyle) 12.dp else 16.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("subtitle_mode_${mode.id}")
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (selected) tokens.bgPill else tokens.bgElevated)
+                                .clip(modeShape)
+                                .background(
+                                    when {
+                                        selected && tokens.isVelorisStyle -> tokens.accentTint
+                                        selected -> tokens.bgPill
+                                        else -> tokens.bgElevated
+                                    }
+                                )
                                 .border(
                                     1.dp,
-                                    if (selected) tokens.borderStrong else tokens.borderSubtle,
-                                    RoundedCornerShape(16.dp)
+                                    when {
+                                        selected && tokens.isVelorisStyle -> tokens.accentBorder
+                                        selected -> tokens.borderStrong
+                                        else -> tokens.borderSubtle
+                                    },
+                                    modeShape
                                 )
                                 .clickable {
                                     val updated = when (mode) {
@@ -273,16 +286,27 @@ fun AiSubtitleSettingsCard(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SubtitleOutputType.entries.forEach { outType ->
                         val selected = settings.outputType == outType
+                        val outShape = RoundedCornerShape(if (tokens.isVelorisStyle) 12.dp else 16.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("subtitle_output_type_${outType.id}")
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (selected) tokens.bgPill else tokens.bgElevated)
+                                .clip(outShape)
+                                .background(
+                                    when {
+                                        selected && tokens.isVelorisStyle -> tokens.accentTint
+                                        selected -> tokens.bgPill
+                                        else -> tokens.bgElevated
+                                    }
+                                )
                                 .border(
                                     1.dp,
-                                    if (selected) tokens.borderStrong else tokens.borderSubtle,
-                                    RoundedCornerShape(16.dp)
+                                    when {
+                                        selected && tokens.isVelorisStyle -> tokens.accentBorder
+                                        selected -> tokens.borderStrong
+                                        else -> tokens.borderSubtle
+                                    },
+                                    outShape
                                 )
                                 .clickable { onSettingsUpdated(settings.copy(outputType = outType)) }
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -329,15 +353,26 @@ fun AiSubtitleSettingsCard(
                 ) {
                     SubtitleFormat.entries.forEach { fmt ->
                         val selected = settings.format == fmt
+                        val fmtChipShape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(CircleShape)
-                                .background(if (selected) tokens.accent else tokens.bgElevated)
+                                .clip(fmtChipShape)
+                                .background(
+                                    when {
+                                        selected && tokens.isVelorisStyle -> tokens.accentTint
+                                        selected -> tokens.accent
+                                        else -> tokens.bgElevated
+                                    }
+                                )
                                 .border(
                                     1.dp,
-                                    if (selected) tokens.accent else tokens.borderSubtle,
-                                    CircleShape
+                                    when {
+                                        selected && tokens.isVelorisStyle -> tokens.accentBorder
+                                        selected -> tokens.accent
+                                        else -> tokens.borderSubtle
+                                    },
+                                    fmtChipShape
                                 )
                                 .clickable { onSettingsUpdated(settings.copy(format = fmt)) }
                                 .padding(vertical = 10.dp),
@@ -347,7 +382,11 @@ fun AiSubtitleSettingsCard(
                                 text = fmt.label,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (selected) tokens.onAccent else tokens.textSecondary
+                                color = when {
+                                    selected && tokens.isVelorisStyle -> tokens.accentCream
+                                    selected -> tokens.onAccent
+                                    else -> tokens.textSecondary
+                                }
                             )
                         }
                     }
@@ -432,15 +471,26 @@ private fun LanguageChipRow(
         ) {
             options.forEach { lang ->
                 val active = lang == selected
+                val langChipShape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(CircleShape)
-                        .background(if (active) tokens.accent else tokens.bgElevated)
+                        .clip(langChipShape)
+                        .background(
+                            when {
+                                active && tokens.isVelorisStyle -> tokens.accentTint
+                                active -> tokens.accent
+                                else -> tokens.bgElevated
+                            }
+                        )
                         .border(
                             1.dp,
-                            if (active) tokens.accent else tokens.borderSubtle,
-                            CircleShape
+                            when {
+                                active && tokens.isVelorisStyle -> tokens.accentBorder
+                                active -> tokens.accent
+                                else -> tokens.borderSubtle
+                            },
+                            langChipShape
                         )
                         .clickable { onSelect(lang) }
                         .padding(vertical = 8.dp, horizontal = 6.dp),
@@ -450,7 +500,11 @@ private fun LanguageChipRow(
                         text = lang.displayName,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (active) tokens.onAccent else tokens.textSecondary,
+                        color = when {
+                            active && tokens.isVelorisStyle -> tokens.accentCream
+                            active -> tokens.onAccent
+                            else -> tokens.textSecondary
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -482,15 +536,26 @@ private fun ModelOptionRow(
         ModelState.NOT_DOWNLOADED -> "Belum diunduh (${formatBytesShort(model.sizeBytes)})"
     }
 
+    val modelShape = RoundedCornerShape(if (tokens.isVelorisStyle) 12.dp else 18.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) tokens.bgPill else tokens.bgElevated)
+            .clip(modelShape)
+            .background(
+                when {
+                    selected && tokens.isVelorisStyle -> tokens.accentTint
+                    selected -> tokens.bgPill
+                    else -> tokens.bgElevated
+                }
+            )
             .border(
                 1.dp,
-                if (selected) tokens.borderStrong else tokens.borderSubtle,
-                RoundedCornerShape(18.dp)
+                when {
+                    selected && tokens.isVelorisStyle -> tokens.accentBorder
+                    selected -> tokens.borderStrong
+                    else -> tokens.borderSubtle
+                },
+                modelShape
             )
             .clickable(onClick = onSelect)
             .padding(14.dp),
@@ -573,7 +638,11 @@ private fun ModelOptionRow(
                 ModelState.NOT_DOWNLOADED, ModelState.CORRUPTED, ModelState.ERROR -> {
                     OutlinedButton(
                         onClick = onDownload,
-                        shape = CircleShape
+                        shape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape,
+                        border = if (tokens.isVelorisStyle) BorderStroke(1.dp, tokens.accentBorderSoft) else ButtonDefaults.outlinedButtonBorder(enabled = true),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.accent
+                        )
                     ) {
                         Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.size(6.dp))
@@ -626,11 +695,12 @@ fun DetailAiSubtitleCard(
     val parsedSource = runCatching { Uri.parse(sourceUri) }.getOrNull()
     val isThisMediaJob = jobState.sourceUri == sourceUri || jobState.sourceUri.isBlank()
 
+    val detailCardShape = RoundedCornerShape(if (tokens.isVelorisStyle) 18.dp else 28.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(tokens.bgCard, RoundedCornerShape(28.dp))
-            .border(1.dp, tokens.borderMedium, RoundedCornerShape(28.dp))
+            .background(tokens.bgCard, detailCardShape)
+            .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderMedium, detailCardShape)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -730,7 +800,8 @@ fun DetailAiSubtitleCard(
                 OutlinedButton(
                     onClick = { onCancelSubtitle(jobState.jobId) },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = CircleShape
+                    shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
+                    border = if (tokens.isVelorisStyle) BorderStroke(1.dp, tokens.error.copy(alpha = 0.4f)) else ButtonDefaults.outlinedButtonBorder(enabled = true)
                 ) {
                     Text("Batal Proses Subtitle", color = tokens.error)
                 }
@@ -794,7 +865,7 @@ fun DetailAiSubtitleCard(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        shape = CircleShape,
+                        shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = tokens.accent,
                             contentColor = tokens.onAccent
@@ -821,7 +892,11 @@ fun DetailAiSubtitleCard(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        shape = CircleShape
+                        shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
+                        border = if (tokens.isVelorisStyle) BorderStroke(1.dp, tokens.accentBorderSoft) else ButtonDefaults.outlinedButtonBorder(enabled = true),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.accent
+                        )
                     ) {
                         Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(6.dp))
@@ -890,7 +965,7 @@ fun DetailAiSubtitleCard(
                     Button(
                         onClick = { onDownloadModel(effectiveModel) },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = CircleShape,
+                        shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = tokens.accent,
                             contentColor = tokens.onAccent
@@ -911,7 +986,7 @@ fun DetailAiSubtitleCard(
                 Button(
                     onClick = { onStartSubtitle(parsedSource, mediaTitle) },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = CircleShape,
+                    shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = tokens.accent,
                         contentColor = tokens.onAccent
@@ -948,16 +1023,27 @@ private fun DetailOutputTypeSelectorRow(
         ) {
             SubtitleOutputType.entries.forEach { outType ->
                 val active = outType == selected
+                val outChipShape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .testTag("detail_output_${outType.id}")
-                        .clip(CircleShape)
-                        .background(if (active) tokens.accent else tokens.bgElevated)
+                        .clip(outChipShape)
+                        .background(
+                            when {
+                                active && tokens.isVelorisStyle -> tokens.accentTint
+                                active -> tokens.accent
+                                else -> tokens.bgElevated
+                            }
+                        )
                         .border(
                             1.dp,
-                            if (active) tokens.accent else tokens.borderSubtle,
-                            CircleShape
+                            when {
+                                active && tokens.isVelorisStyle -> tokens.accentBorder
+                                active -> tokens.accent
+                                else -> tokens.borderSubtle
+                            },
+                            outChipShape
                         )
                         .clickable { onSelect(outType) }
                         .padding(vertical = 8.dp, horizontal = 6.dp),
@@ -967,7 +1053,11 @@ private fun DetailOutputTypeSelectorRow(
                         text = outType.shortLabel,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (active) tokens.onAccent else tokens.textSecondary,
+                        color = when {
+                            active && tokens.isVelorisStyle -> tokens.accentCream
+                            active -> tokens.onAccent
+                            else -> tokens.textSecondary
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

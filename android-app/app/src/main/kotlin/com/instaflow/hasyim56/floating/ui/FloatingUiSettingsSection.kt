@@ -353,9 +353,9 @@ fun FloatingUiSettingsSection(
                 )
                 Text(
                     text = if (supportsNativeBlur) {
-                        "Uses native cross-window blur on Android 12+ when enabled by the system."
+                        "Glass blur is isolated strictly to the floating container on Android 12+ (never blurs the full screen)."
                     } else {
-                        "Cross-window blur requires Android 12+; translucent frosted glass is used on this device."
+                        "Hardware blur requires Android 12+; layered translucent frosted glass is used on this device."
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = tokens.textTertiary

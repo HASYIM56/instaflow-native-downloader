@@ -793,6 +793,7 @@ private fun InstaFlowRoot(
                             onPlatformSelected = viewModel::onPlatformSelected,
                             onInspectClicked = viewModel::inspectCurrentUrl,
                             onFormatSelected = viewModel::onFormatSelected,
+                            onAudioTrackSelected = viewModel::onAudioTrackSelected,
                             onDownloadClicked = viewModel::startDownload,
                             onOpenDetails = {
                                 val target = activeRecord ?: history.firstOrNull()

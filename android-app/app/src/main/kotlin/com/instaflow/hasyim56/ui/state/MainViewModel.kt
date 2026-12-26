@@ -44,6 +44,7 @@ data class HomeUiState(
     val isStartingDownload: Boolean = false,
     val metadata: MediaMetadata? = null,
     val selectedFormatId: String = "hd_1080p",
+    val selectedAudioTrackId: String? = null,
     val errorMessage: String? = null,
     val statusMessage: String? = null
 )
@@ -119,6 +120,11 @@ class MainViewModel @Inject constructor(
         _homeState.update { it.copy(selectedFormatId = formatId) }
     }
 
+    fun onAudioTrackSelected(trackId: String?) {
+        val cleaned = trackId?.trim()?.takeIf { it.isNotEmpty() }
+        _homeState.update { it.copy(selectedAudioTrackId = cleaned) }
+    }
+
     fun inspectCurrentUrl() {
         inspectJob?.cancel()
         val url = _homeState.value.urlInput
@@ -135,11 +141,19 @@ class MainViewModel @Inject constructor(
                     val picked = res.data.formats.firstOrNull { it.id == defaultId }?.id
                         ?: res.data.formats.firstOrNull()?.id
                         ?: "hd_1080p"
+                    val pickedAudioTrackId = when {
+                        res.data.audioTracks.isEmpty() -> null
+                        res.data.audioTracks.size == 1 -> res.data.audioTracks.first().id
+                        else -> res.data.audioTracks.firstOrNull { it.isOriginal }?.id
+                            ?: res.data.audioTracks.firstOrNull { it.isDefault }?.id
+                            ?: res.data.audioTracks.first().id
+                    }
                     _homeState.update {
                         it.copy(
                             isInspecting = false,
                             metadata = res.data,
                             selectedFormatId = picked,
+                            selectedAudioTrackId = pickedAudioTrackId,
                             statusMessage = "Media information loaded"
                         )
                     }
@@ -159,9 +173,14 @@ class MainViewModel @Inject constructor(
     fun startDownload() {
         val meta = _homeState.value.metadata ?: return
         val formatId = _homeState.value.selectedFormatId
+        val audioTrackId = if (meta.audioTracks.isNotEmpty()) {
+            _homeState.value.selectedAudioTrackId
+        } else {
+            null
+        }
         viewModelScope.launch {
             _homeState.update { it.copy(isStartingDownload = true, errorMessage = null) }
-            when (val res = repository.enqueueDownload(meta, formatId)) {
+            when (val res = repository.enqueueDownload(meta, formatId, audioTrackId)) {
                 is AppResult.Success -> {
                     _homeState.update {
                         it.copy(

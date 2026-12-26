@@ -63,6 +63,7 @@ class MediaDownloadWorker @AssistedInject constructor(
         const val KEY_URL = "source_url"
         const val KEY_FORMAT_ID = "format_id"
         const val KEY_SUBFOLDER = "target_subfolder"
+        const val KEY_AUDIO_TRACK_ID = "audio_track_id"
         const val MODE_LOCAL_CHAQUOPY = "local_chaquopy"
         const val MODE_REMOTE_API = "remote_api"
         const val CHANNEL_ID = DownloadNotificationHelper.CHANNEL_PROGRESS
@@ -451,6 +452,7 @@ class MediaDownloadWorker @AssistedInject constructor(
             return Result.failure()
         }
         val formatId = inputData.getString(KEY_FORMAT_ID)?.takeIf { it.isNotBlank() } ?: "hd_1080p"
+        val audioTrackId = inputData.getString(KEY_AUDIO_TRACK_ID)?.trim()?.takeIf { it.isNotEmpty() }
 
         // Buffered channel drops only oldest ticks under saturation while preserving stage transitions
         val progressChannel = Channel<ProgressTick>(
@@ -498,7 +500,8 @@ class MediaDownloadWorker @AssistedInject constructor(
             val downloadResult = localEngine.downloadMedia(
                 jobId = jobId,
                 normalizedUrl = url,
-                formatId = formatId
+                formatId = formatId,
+                audioTrackId = audioTrackId
             ) { pct, dl, total, stage ->
                 if (isStopped) {
                     if (cancelSent.compareAndSet(false, true)) {

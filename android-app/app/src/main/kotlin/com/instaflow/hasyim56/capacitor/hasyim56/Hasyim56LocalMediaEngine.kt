@@ -11,6 +11,7 @@ import java.net.Inet6Address
 import java.net.URI
 import com.instaflow.hasyim56.core.logging.InstaFlowLog
 import com.instaflow.hasyim56.domain.model.AppResult
+import com.instaflow.hasyim56.domain.model.AudioTrackOption
 import com.instaflow.hasyim56.domain.model.MediaFormat
 import com.instaflow.hasyim56.domain.model.MediaMetadata
 import com.instaflow.hasyim56.domain.model.MediaPlatform
@@ -545,6 +546,7 @@ class Hasyim56LocalMediaEngine(
         normalizedUrl: String,
         formatId: String,
         timeoutMs: Long = DEFAULT_STALL_TIMEOUT_MS,
+        audioTrackId: String? = null,
         onProgress: (progress: Int, bytesDownloaded: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _, _ -> }
     ): Result<Hasyim56LocalDownloadOutput> = withContext(ioDispatcher) {
         val effectiveStallMs = timeoutMs.coerceIn(15_000L, 600_000L)
@@ -606,16 +608,31 @@ class Hasyim56LocalMediaEngine(
                         }
                     }
 
-                    pythonBridge.callEngine(
-                        "start_download_hasyim56",
-                        jobId,
-                        normalizedUrl,
-                        workDir,
-                        formatId,
-                        ffmpegPath,
-                        callback,
-                        streamMuxer.isAvailable
-                    )
+                    val selectedAudio = audioTrackId?.trim()?.takeIf { it.isNotEmpty() }
+                    if (selectedAudio != null) {
+                        pythonBridge.callEngine(
+                            "start_download_hasyim56",
+                            jobId,
+                            normalizedUrl,
+                            workDir,
+                            formatId,
+                            ffmpegPath,
+                            callback,
+                            streamMuxer.isAvailable,
+                            selectedAudio
+                        )
+                    } else {
+                        pythonBridge.callEngine(
+                            "start_download_hasyim56",
+                            jobId,
+                            normalizedUrl,
+                            workDir,
+                            formatId,
+                            ffmpegPath,
+                            callback,
+                            streamMuxer.isAvailable
+                        )
+                    }
                 }
                 val obj = JSONObject(rawResult)
                 if (!obj.optBoolean("ok", false)) {
@@ -1168,6 +1185,39 @@ class Hasyim56LocalMediaEngine(
             }
         }
 
+        val audioTracksArr = obj.optJSONArray("audioTracks") ?: JSONArray()
+        val audioTracks = buildList {
+            for (i in 0 until audioTracksArr.length()) {
+                val track = audioTracksArr.optJSONObject(i) ?: continue
+                val trackId = track.optString("id", "").ifBlank {
+                    track.optString("formatId", "")
+                }.trim()
+                if (trackId.isEmpty()) continue
+                add(
+                    AudioTrackOption(
+                        id = trackId,
+                        formatId = track.optString("formatId", trackId).ifBlank { trackId },
+                        language = track.optString("language", "").takeIf { it != "null" }.orEmpty(),
+                        languageName = track.optString("languageName", "Unknown").ifBlank { "Unknown" },
+                        formatNote = track.optString("formatNote", "").takeIf { it != "null" }.orEmpty(),
+                        codec = track.optString("codec", "").takeIf { it != "null" }.orEmpty(),
+                        container = track.optString("container", "").takeIf { it != "null" }.orEmpty(),
+                        bitrateKbps = track.optInt("bitrateKbps", 0),
+                        sampleRate = if (track.has("sampleRate") && !track.isNull("sampleRate")) track.optInt("sampleRate") else null,
+                        channels = if (track.has("channels") && !track.isNull("channels")) track.optInt("channels") else null,
+                        sizeBytes = track.optLong("sizeBytes", 0L),
+                        sizeEstimated = track.optBoolean("sizeEstimated", false),
+                        sizeSource = track.optString("sizeSource", "unknown"),
+                        languagePreference = track.optInt("languagePreference", 0),
+                        isOriginal = track.optBoolean("isOriginal", false),
+                        isDefault = track.optBoolean("isDefault", false),
+                        isAutoDubbed = track.optBoolean("isAutoDubbed", false),
+                        label = track.optString("label", trackId).ifBlank { trackId }
+                    )
+                )
+            }
+        }
+
         val tikTokDetails = if (parsedPlatform == MediaPlatform.TIKTOK) {
             Hasyim56TikTokMediaHelper.parseInspectionMetadata(obj.optJSONObject("tikTokMetadata"))
         } else {
@@ -1198,7 +1248,8 @@ class Hasyim56LocalMediaEngine(
                 platform = parsedPlatform,
                 targetFolder = parsedFolder,
                 tikTokDetails = tikTokDetails,
-                facebookDetails = facebookDetails
+                facebookDetails = facebookDetails,
+                audioTracks = audioTracks
             )
         )
     }

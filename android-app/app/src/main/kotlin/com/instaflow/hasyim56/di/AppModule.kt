@@ -29,7 +29,7 @@ import com.instaflow.hasyim56.subtitle.model.ModelManager
 import com.instaflow.hasyim56.subtitle.translation.MlKitTranslationEngine
 import com.instaflow.hasyim56.subtitle.translation.TranslationEngine
 import com.instaflow.hasyim56.subtitle.whisper.WhisperEngine
-import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import dagger.Binds
 import dagger.Module
 import dagger.Provides

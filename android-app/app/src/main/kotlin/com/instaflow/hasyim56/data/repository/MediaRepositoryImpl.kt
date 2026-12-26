@@ -175,7 +175,8 @@ class MediaRepositoryImpl private constructor(
 
     override suspend fun enqueueDownload(
         metadata: MediaMetadata,
-        formatId: String
+        formatId: String,
+        audioTrackId: String?
     ): AppResult<DownloadRecord> = withContext(Dispatchers.IO) {
         if (localEngine != null) {
             val chosenFormat = metadata.formats.firstOrNull { it.id == formatId }
@@ -240,7 +241,8 @@ class MediaRepositoryImpl private constructor(
                 mode = MediaDownloadWorker.MODE_LOCAL_CHAQUOPY,
                 url = metadata.normalizedUrl,
                 formatId = formatId,
-                subFolder = subFolder
+                subFolder = subFolder,
+                audioTrackId = audioTrackId
             )
             if (scheduleErr != null) {
                 dao.markFailedOrCancelled(
@@ -760,7 +762,8 @@ class MediaRepositoryImpl private constructor(
         url: String = "",
         formatId: String = "hd_1080p",
         policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE,
-        subFolder: String? = null
+        subFolder: String? = null,
+        audioTrackId: String? = null
     ): String? {
         val wifiOnly = runCatching { preferencesStore?.preferences?.first()?.wifiOnlyDownloads ?: false }.getOrDefault(false)
         val networkType = if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
@@ -782,7 +785,8 @@ class MediaRepositoryImpl private constructor(
                     MediaDownloadWorker.KEY_MODE to mode,
                     MediaDownloadWorker.KEY_URL to url,
                     MediaDownloadWorker.KEY_FORMAT_ID to formatId,
-                    MediaDownloadWorker.KEY_SUBFOLDER to (resolvedSubFolder ?: "")
+                    MediaDownloadWorker.KEY_SUBFOLDER to (resolvedSubFolder ?: ""),
+                    MediaDownloadWorker.KEY_AUDIO_TRACK_ID to (audioTrackId ?: "")
                 )
             )
             .addTag("instaflow_download")

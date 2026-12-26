@@ -51,9 +51,12 @@ class TestRepoAudit(unittest.TestCase):
         self.assertTrue(report["summary"]["gradleWrapper"]["sha256Pinned"])
         self.assertFalse(report["summary"]["androidBuild"]["hasLegacyKotlinOptions"])
         self.assertTrue(report["summary"]["androidBuild"]["hasCompilerOptions"])
-        # Deprecated jakewharton converter must remain explicitly tracked as medium
+        # Deprecated jakewharton converter has been migrated to official Square converter-kotlinx-serialization
         dep_components = [f["component"] for f in report["findings"] if f["category"] == "deprecation"]
-        self.assertIn("com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter", dep_components)
+        self.assertNotIn("com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter", dep_components)
+        versions, libs = audit.parse_version_catalog(repo_root / "android-app" / "gradle" / "libs.versions.toml")
+        lib_coords = {(g, n, ver) for g, n, ver in libs}
+        self.assertIn(("com.squareup.retrofit2", "converter-kotlinx-serialization", versions["retrofit"]), lib_coords)
 
     def test_detects_missing_checksum_unpinned_pip_and_eol_runtime(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -66,7 +69,9 @@ class TestRepoAudit(unittest.TestCase):
             )
             (root / "android-app/gradle/libs.versions.toml").write_text(
                 '[versions]\nagp = "8.13.0"\nkotlin = "2.1.0"\nksp = "2.0.21-1.0.28"\nchaquopy = "17.2.0"\n'
-                '[libraries]\nffmpeg = { group = "com.arthenica", name = "ffmpeg-kit-full", version = "6.0" }\n',
+                '[libraries]\n'
+                'ffmpeg = { group = "com.arthenica", name = "ffmpeg-kit-full", version = "6.0" }\n'
+                'retrofit-old = { group = "com.jakewharton.retrofit", name = "retrofit2-kotlinx-serialization-converter", version = "1.0.0" }\n',
                 encoding="utf-8",
             )
             (root / "android-app/app").mkdir(parents=True)
@@ -89,6 +94,7 @@ class TestRepoAudit(unittest.TestCase):
             self.assertIn(("high", "security", "gradle-wrapper"), cats)
             self.assertIn(("critical", "compatibility", "kotlin/ksp"), cats)
             self.assertIn(("critical", "deprecation", "com.arthenica:ffmpeg-kit-full"), cats)
+            self.assertIn(("medium", "deprecation", "com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter"), cats)
             self.assertIn(("high", "pinning", "chaquopy:yt-dlp"), cats)
             self.assertIn(("high", "eol", "backend/go.mod"), cats)
             self.assertIn(("high", "eol", "backend/Dockerfile"), cats)

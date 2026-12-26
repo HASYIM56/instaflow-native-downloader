@@ -77,7 +77,7 @@ fun PlatformSwitcher(
     }
 
     val trackColor = when {
-        tokens.isVelorisStyle -> Color(0xFF0A0A0E)
+        tokens.isVelorisStyle -> tokens.bgVoid
         tokens.isDark -> Color(0xFF202027)
         else -> tokens.bgElevated
     }
@@ -92,7 +92,7 @@ fun PlatformSwitcher(
         else -> tokens.bgCard
     }
     val indicatorBorder = when {
-        tokens.isVelorisStyle -> tokens.accentBorderSoft
+        tokens.isVelorisStyle -> tokens.accentBorder
         tokens.isDark -> Color(0x2EC7B5FF)
         else -> tokens.accent.copy(alpha = 0.30f)
     }
@@ -104,7 +104,7 @@ fun PlatformSwitcher(
         else -> tokens.textPrimary
     }
     val inactiveLabelColor = when {
-        tokens.isVelorisStyle -> tokens.textSecondary
+        tokens.isVelorisStyle -> tokens.textSecondary.copy(alpha = 0.85f)
         tokens.isDark -> Color(0xFFAAA8BA)
         else -> tokens.textSecondary
     }
@@ -112,16 +112,16 @@ fun PlatformSwitcher(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .height(54.dp)
             .clip(outerShape)
             .background(trackColor)
             .border(1.dp, trackBorder, outerShape)
-            .padding(6.dp)
+            .padding(5.dp)
     ) {
         val segmentWidth = maxWidth / 4
         val indicatorOffset by animateDpAsState(
             targetValue = segmentWidth * selectedIndex,
-            animationSpec = tween(durationMillis = 520, easing = SwitcherEasing),
+            animationSpec = tween(durationMillis = 420, easing = SwitcherEasing),
             label = "platformSwitcherOffset"
         )
 
@@ -132,7 +132,17 @@ fun PlatformSwitcher(
                 .width(segmentWidth)
                 .fillMaxHeight()
                 .clip(pillShape)
-                .background(indicatorColor)
+                .then(
+                    if (tokens.isVelorisStyle) {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0x2EE5BE5C), Color(0x14C99A34))
+                            )
+                        )
+                    } else {
+                        Modifier.background(indicatorColor)
+                    }
+                )
                 .border(1.dp, indicatorBorder, pillShape)
         )
 
@@ -247,13 +257,14 @@ private fun PlatformSegmentButton(
         label = "segmentColor_$label"
     )
 
+    val tokens = AppThemeTokens.current
     Row(
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(if (tokens.isVelorisStyle) 10.dp else 22.dp))
             .semantics { selected = isSelected }
             .clickable(
                 interactionSource = interactionSource,

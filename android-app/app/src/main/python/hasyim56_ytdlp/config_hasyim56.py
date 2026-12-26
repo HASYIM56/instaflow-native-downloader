@@ -99,6 +99,282 @@ VIDEO_QUALITY_HEIGHTS: Dict[str, int] = {
 
 AUDIO_QUALITY_TIERS_KBPS: Tuple[int, ...] = (320, 256, 192, 128, 96, 64)
 
+_AUDIO_FORMAT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+_LANGUAGE_DISPLAY_NAMES: Dict[str, str] = {
+    "id": "Bahasa Indonesia",
+    "in": "Bahasa Indonesia",
+    "en": "English",
+    "ms": "Bahasa Melayu",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "zh": "Chinese",
+    "ar": "Arabic",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "pt": "Portuguese",
+    "hi": "Hindi",
+    "th": "Thai",
+    "vi": "Vietnamese",
+    "ru": "Russian",
+    "tr": "Turkish",
+    "it": "Italian",
+    "nl": "Dutch",
+    "pl": "Polish",
+    "fil": "Filipino",
+    "tl": "Filipino",
+    "jv": "Javanese",
+    "su": "Sundanese",
+}
+
+
+def resolve_language_name_hasyim56(lang_code: Optional[str]) -> str:
+    """Resolve an ISO language tag to a readable display name without fabricating missing values."""
+    raw = str(lang_code or "").strip()
+    if not raw or raw.lower() in ("und", "unknown", "none"):
+        return "Unknown"
+    normalized = raw.replace("_", "-").lower()
+    if normalized in _LANGUAGE_DISPLAY_NAMES:
+        return _LANGUAGE_DISPLAY_NAMES[normalized]
+    base = normalized.split("-", 1)[0]
+    if base in _LANGUAGE_DISPLAY_NAMES:
+        name = _LANGUAGE_DISPLAY_NAMES[base]
+        return f"{name} ({raw})" if "-" in raw else name
+    return raw.upper()
+
+
+def sanitize_audio_format_id_hasyim56(audio_format_id: Optional[str]) -> Optional[str]:
+    """Validate an explicit yt-dlp audio format_id to prevent selector injection."""
+    if audio_format_id is None:
+        return None
+    cleaned = str(audio_format_id).strip()
+    if not cleaned:
+        return None
+    if not _AUDIO_FORMAT_ID_RE.match(cleaned):
+        return None
+    return cleaned
+
+
+def _audio_track_flags(fmt: Dict[str, Any]) -> Tuple[bool, bool, bool, int]:
+    """Return (is_original, is_default, is_auto_dubbed, language_preference) for a format."""
+    note = str(fmt.get("format_note") or "").strip().lower()
+    raw_pref = fmt.get("language_preference")
+    try:
+        lang_pref = int(raw_pref) if raw_pref is not None else 0
+    except (TypeError, ValueError):
+        lang_pref = 0
+    is_original = "original" in note or lang_pref >= 10
+    is_default = "default" in note
+    is_auto_dubbed = ("auto-dub" in note) or ("auto dub" in note) or ("dubbed" in note)
+    return is_original, is_default, is_auto_dubbed, lang_pref
+
+
+def _audio_track_sort_key(fmt: Dict[str, Any]) -> Tuple[int, int, int, int, float, str, str]:
+    is_original, is_default, is_auto_dubbed, lang_pref = _audio_track_flags(fmt)
+    mp4_compat = 1 if _is_mp4_compatible_audio(fmt) else 0
+    abr = float(fmt.get("abr") or fmt.get("tbr") or 0.0)
+    lang = str(fmt.get("language") or "").strip().lower()
+    fid = str(fmt.get("format_id") or "").strip()
+    return (
+        1 if is_original else 0,
+        1 if is_default else 0,
+        0 if is_auto_dubbed else 1,
+        1 if lang_pref > 0 else 0,
+        abr + (0.01 if mp4_compat else 0.0),
+        "" if not lang else lang,
+        fid,
+    )
+
+
+def _format_audio_track_entry(fmt: Dict[str, Any]) -> Dict[str, Any]:
+    fid = str(fmt.get("format_id") or "").strip()
+    lang_code = str(fmt.get("language") or "").strip()
+    if lang_code.lower() in ("und", "unknown", "none"):
+        lang_code = ""
+    lang_name = resolve_language_name_hasyim56(lang_code)
+    note = str(fmt.get("format_note") or "").strip()
+    codec = str(fmt.get("acodec") or "").strip()
+    container = str(fmt.get("ext") or "").strip().lower()
+    raw_abr = fmt.get("abr") or fmt.get("tbr") or 0
+    try:
+        abr_kbps = int(round(float(raw_abr))) if raw_abr and float(raw_abr) > 0 else 0
+    except (TypeError, ValueError):
+        abr_kbps = 0
+    raw_asr = fmt.get("asr")
+    sample_rate = int(raw_asr) if isinstance(raw_asr, (int, float)) and raw_asr > 0 else None
+    raw_ch = fmt.get("audio_channels")
+    channels = int(raw_ch) if isinstance(raw_ch, (int, float)) and raw_ch > 0 else None
+    raw_size = fmt.get("filesize")
+    raw_approx = fmt.get("filesize_approx")
+    if isinstance(raw_size, (int, float)) and raw_size > 0:
+        size_bytes = int(raw_size)
+        size_estimated = False
+        size_source = "exact"
+    elif isinstance(raw_approx, (int, float)) and raw_approx > 0:
+        size_bytes = int(raw_approx)
+        size_estimated = True
+        size_source = "estimated"
+    else:
+        size_bytes = 0
+        size_estimated = False
+        size_source = "unknown"
+
+    is_original, is_default, is_auto_dubbed, lang_pref = _audio_track_flags(fmt)
+
+    tags: List[str] = []
+    if is_original:
+        tags.append("Original")
+    if is_default and "Original" not in tags:
+        tags.append("Default")
+    if is_auto_dubbed:
+        tags.append("Auto-dubbed")
+    tag_suffix = f" ({', '.join(tags)})" if tags else ""
+    spec_parts: List[str] = []
+    if codec and codec.lower() != "none":
+        spec_parts.append(codec.upper())
+    if container:
+        spec_parts.append(container.upper())
+    if abr_kbps > 0:
+        spec_parts.append(f"{abr_kbps} kbps")
+    spec_suffix = f" · {' · '.join(spec_parts)}" if spec_parts else ""
+    label = f"{lang_name}{tag_suffix}{spec_suffix}"
+
+    return {
+        "id": fid,
+        "formatId": fid,
+        "language": lang_code,
+        "languageName": lang_name,
+        "formatNote": note,
+        "codec": codec,
+        "container": container,
+        "bitrateKbps": abr_kbps,
+        "sampleRate": sample_rate,
+        "channels": channels,
+        "sizeBytes": size_bytes,
+        "sizeEstimated": size_estimated,
+        "sizeSource": size_source,
+        "languagePreference": lang_pref,
+        "isOriginal": is_original,
+        "isDefault": is_default,
+        "isAutoDubbed": is_auto_dubbed,
+        "label": label,
+    }
+
+
+def extract_audio_tracks_hasyim56(available_formats: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Extract genuinely available audio-only tracks with real language, codec, container,
+    bitrate, sample rate, channel count, and original/default/auto-dubbed metadata.
+    Never fabricates missing languages (e.g. Indonesian) if the source does not expose them.
+    """
+    _, _, audio_only = classify_available_formats_hasyim56(available_formats)
+    seen_ids = set()
+    entries: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+    for fmt in audio_only:
+        fid = str(fmt.get("format_id") or "").strip()
+        if not fid or fid in seen_ids:
+            continue
+        seen_ids.add(fid)
+        entries.append((fmt, _format_audio_track_entry(fmt)))
+
+    entries.sort(
+        key=lambda item: (
+            -(1 if item[1]["isOriginal"] else 0),
+            -(1 if item[1]["isDefault"] else 0),
+            1 if item[1]["isAutoDubbed"] else 0,
+            -(1 if _is_mp4_compatible_audio(item[0]) else 0),
+            -item[1]["bitrateKbps"],
+            item[1]["language"].lower() or "zzz",
+            item[1]["formatId"],
+        )
+    )
+    return [entry for _, entry in entries]
+
+
+def find_audio_track_by_id_hasyim56(
+    available_formats: List[Dict[str, Any]],
+    audio_format_id: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    """Return the exact playable audio-only format dict matching audio_format_id, or None."""
+    target = sanitize_audio_format_id_hasyim56(audio_format_id)
+    if not target:
+        return None
+    _, _, audio_only = classify_available_formats_hasyim56(available_formats)
+    for fmt in audio_only:
+        if str(fmt.get("format_id") or "").strip() == target:
+            return fmt
+    return None
+
+
+def verify_selected_audio_track_hasyim56(
+    requested_audio_format_id: Optional[str],
+    info_dict: Optional[Dict[str, Any]],
+    actual_audio_format_id: Optional[str] = None,
+) -> Tuple[bool, Optional[Dict[str, Any]], Optional[str]]:
+    """
+    Verify that the downloaded audio stream metadata matches the user-selected audio format_id.
+    Returns (ok, track_metadata, mismatch_reason).
+    """
+    target = sanitize_audio_format_id_hasyim56(requested_audio_format_id)
+    if not target:
+        return True, None, None
+
+    # 1. Explicit audio format_id (e.g. from native mux separate-stream download)
+    if actual_audio_format_id is not None:
+        actual_id = str(actual_audio_format_id).strip()
+        if actual_id != target:
+            return False, {"formatId": actual_id}, (
+                f"Selected audio track '{target}' did not match downloaded track '{actual_id}'."
+            )
+        formats_pool = [
+            f for f in ((info_dict or {}).get("formats") or []) if isinstance(f, dict)
+        ]
+        matched = find_audio_track_by_id_hasyim56(formats_pool, target)
+        meta = _format_audio_track_entry(matched) if matched else {"formatId": target, "id": target}
+        return True, meta, None
+
+    if not isinstance(info_dict, dict):
+        return False, None, f"Unable to verify downloaded audio track against requested '{target}'."
+
+    # 2. Merged download via FFmpeg exposes requested_formats containing video and audio dicts
+    req_formats = info_dict.get("requested_formats")
+    if isinstance(req_formats, list) and req_formats:
+        audio_rf = next(
+            (
+                rf for rf in req_formats
+                if isinstance(rf, dict) and rf.get("acodec") not in (None, "none")
+            ),
+            None,
+        )
+        if audio_rf is not None:
+            actual_id = str(audio_rf.get("format_id") or "").strip()
+            if actual_id == target:
+                return True, _format_audio_track_entry(audio_rf), None
+            return False, _format_audio_track_entry(audio_rf), (
+                f"Selected audio track '{target}' did not match merged audio track '{actual_id}'."
+            )
+
+    # 3. Single-stream download or audio-only download exposes format_id (possibly "video+audio")
+    raw_fid = str(info_dict.get("format_id") or "").strip()
+    parts = [p.strip() for p in raw_fid.split("+") if p.strip()]
+    if target in parts:
+        formats_pool = [f for f in (info_dict.get("formats") or []) if isinstance(f, dict)]
+        matched = find_audio_track_by_id_hasyim56(formats_pool, target)
+        meta = (
+            _format_audio_track_entry(matched)
+            if matched is not None
+            else _format_audio_track_entry(info_dict)
+        )
+        meta["formatId"] = target
+        meta["id"] = target
+        return True, meta, None
+
+    actual_meta = _format_audio_track_entry(info_dict) if raw_fid else None
+    return False, actual_meta, (
+        f"Selected audio track '{target}' did not match downloaded format '{raw_fid or 'unknown'}'."
+    )
+
 
 def compute_retry_backoff_sec_hasyim56(
     attempt: int,
@@ -299,11 +575,13 @@ def pick_separate_stream_pair_hasyim56(
     available_formats: List[Dict[str, Any]],
     format_id: str,
     platform: str = "instagram",
+    audio_format_id: Optional[str] = None,
 ) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
     """
     Pick the best (video_only, audio_only) stream pair for native Android muxing.
-    Prefers MP4/H.264 + M4A/AAC so the muxer can perform fast lossless stream copy,
-    falling back to other codecs (VP9/AV1/Opus/Vorbis) that FFmpegKit can transcode.
+    When audio_format_id is explicitly provided, returns the EXACT matching audio track
+    or None (never silently switches to a different language/track).
+    When omitted, prefers original/default audio tracks over arbitrary stream order.
     """
     _ = platform
     fid = (format_id or "hd_1080p").strip().lower()
@@ -329,15 +607,29 @@ def pick_separate_stream_pair_hasyim56(
         dist = px if within else -px
         return (has_fid, within, dist, codec_rank * 2 + mp4_rank, tbr)
 
-    def _audio_score(fmt: Dict[str, Any]) -> Tuple[int, int, float]:
+    picked_v = max(video_only, key=_video_score)
+
+    if audio_format_id is not None and str(audio_format_id).strip():
+        picked_a = find_audio_track_by_id_hasyim56(available_formats, audio_format_id)
+        if picked_a is None:
+            return None
+        return picked_v, picked_a
+
+    def _audio_score(fmt: Dict[str, Any]) -> Tuple[int, int, int, int, int, float]:
         has_fid = 1 if fmt.get("format_id") else 0
+        is_orig, is_def, is_dub, lang_pref = _audio_track_flags(fmt)
         mp4_compat = 1 if _is_mp4_compatible_audio(fmt) else 0
         abr = float(fmt.get("abr") or fmt.get("tbr") or 0.0)
-        if is_lowest:
-            return (has_fid, mp4_compat, -abr if abr > 0 else -999999.0)
-        return (has_fid, mp4_compat, abr)
+        bitrate_score = (-abr if abr > 0 else -999999.0) if is_lowest else abr
+        return (
+            has_fid,
+            1 if is_orig else 0,
+            1 if is_def else 0,
+            0 if is_dub else 1,
+            (1 if lang_pref > 0 else 0) + mp4_compat,
+            bitrate_score,
+        )
 
-    picked_v = max(video_only, key=_video_score)
     picked_a = max(audio_only, key=_audio_score)
     return picked_v, picked_a
 
@@ -348,14 +640,16 @@ def select_adaptive_format_candidates_hasyim56(
     has_ffmpeg: bool,
     platform: str = "instagram",
     native_muxer_available: bool = False,
+    audio_format_id: Optional[str] = None,
 ) -> Tuple[List[str], Optional[str]]:
     """
     Build ordered adaptive yt-dlp fallback selectors strictly from actually available formats
-    without hardcoding static format IDs.
+    without hardcoding static format IDs. When audio_format_id is explicitly provided, locks
+    the audio stream strictly to that exact format_id and never silently switches tracks.
 
     Returns (selectors, blocking_error_code) where blocking_error_code is set only when no
-    compatible output can be produced safely (e.g. NATIVE_MUX_REQUIRED, FFMPEG_UNAVAILABLE,
-    or FORMAT_UNAVAILABLE).
+    compatible output can be produced safely (e.g. AUDIO_TRACK_UNAVAILABLE, NATIVE_MUX_REQUIRED,
+    FFMPEG_UNAVAILABLE, or FORMAT_UNAVAILABLE).
     """
     plat_lower = (platform or "instagram").strip().lower()
     if plat_lower == "tiktok":
@@ -386,6 +680,32 @@ def select_adaptive_format_candidates_hasyim56(
         cleaned = (selector or "").strip()
         if cleaned and cleaned not in candidates:
             candidates.append(cleaned)
+
+    explicit_audio_id: Optional[str] = None
+    if audio_format_id is not None and str(audio_format_id).strip():
+        explicit_audio_id = sanitize_audio_format_id_hasyim56(audio_format_id)
+        if not explicit_audio_id:
+            return [], "AUDIO_TRACK_UNAVAILABLE"
+        matched_audio = find_audio_track_by_id_hasyim56(available_formats, explicit_audio_id)
+        if matched_audio is None:
+            return [], "AUDIO_TRACK_UNAVAILABLE"
+        if is_audio_format_id(fid):
+            return [explicit_audio_id], None
+        if not video_only:
+            return [], "FORMAT_UNAVAILABLE"
+        if not has_ffmpeg:
+            return [], "NATIVE_MUX_REQUIRED" if native_muxer_available else "FFMPEG_UNAVAILABLE"
+        is_lowest_explicit = fid == "video_lowest"
+        max_h_explicit = VIDEO_QUALITY_HEIGHTS.get(fid, 1080)
+        if is_lowest_explicit:
+            _push(f"worstvideo+{explicit_audio_id}")
+        else:
+            _push(
+                f"bestvideo[height<={max_h_explicit}]+{explicit_audio_id}/"
+                f"bestvideo[width<={max_h_explicit}]+{explicit_audio_id}/"
+                f"bestvideo*+{explicit_audio_id}"
+            )
+        return candidates, None
 
     if is_audio_format_id(fid):
         target_kbps = parse_audio_bitrate_from_format_id(fid)
@@ -451,10 +771,7 @@ def select_adaptive_format_candidates_hasyim56(
                 "bestvideo*+bestaudio/best"
             )
         picked_v = _pick_dynamic_format(video_only, prefer_mp4=True)
-        picked_a = next(
-            (f for f in reversed(audio_only) if str(f.get("ext") or "").lower() in ("m4a", "mp4", "aac")),
-            audio_only[-1],
-        )
+        picked_a = max(audio_only, key=_audio_track_sort_key)
         if picked_v and picked_a and picked_v.get("format_id") and picked_a.get("format_id"):
             _push(f"{picked_v['format_id']}+{picked_a['format_id']}")
 
@@ -483,10 +800,13 @@ def build_format_selector_hasyim56(
     format_id: str,
     has_ffmpeg: bool,
     platform: str = "instagram",
+    audio_format_id: Optional[str] = None,
 ) -> str:
     """
     Build deterministic yt-dlp format selector strings with graceful fallback
     across 1080p, 720p, 480p, 360p, 240p, lowest video, and validated audio bitrates.
+    When audio_format_id is explicitly specified, strictly locks selection to that
+    exact audio track ID with no fallback to other audio languages/streams.
     """
     plat = (platform or "instagram").strip().lower()
     if plat == "tiktok":
@@ -499,6 +819,21 @@ def build_format_selector_hasyim56(
         return build_facebook_format_selector_hasyim56(format_id, has_ffmpeg=has_ffmpeg)
     fid = (format_id or "hd_1080p").strip().lower()
     is_youtube = plat == "youtube"
+    safe_audio_id = sanitize_audio_format_id_hasyim56(audio_format_id)
+
+    if safe_audio_id:
+        if is_audio_format_id(fid):
+            return safe_audio_id
+        if fid == "video_lowest":
+            return f"worstvideo[vcodec!=none]+{safe_audio_id}/worstvideo+{safe_audio_id}"
+        max_h_locked = VIDEO_QUALITY_HEIGHTS.get(fid, 1080)
+        return (
+            f"bestvideo[height<={max_h_locked}][ext=mp4]+{safe_audio_id}/"
+            f"bestvideo[height<={max_h_locked}]+{safe_audio_id}/"
+            f"bestvideo[width<={max_h_locked}][ext=mp4]+{safe_audio_id}/"
+            f"bestvideo[width<={max_h_locked}]+{safe_audio_id}/"
+            f"bestvideo*+{safe_audio_id}"
+        )
 
     if is_audio_format_id(fid):
         target_kbps = parse_audio_bitrate_from_format_id(fid)
@@ -590,6 +925,7 @@ def build_ydl_options_hasyim56(
     force_ipv4: bool = True,
     platform: str = "instagram",
     extractor_args: Optional[Dict[str, Dict[str, List[str]]]] = None,
+    audio_format_id: Optional[str] = None,
 ) -> Dict[str, object]:
     """Build deterministic, policy-compliant yt-dlp options for Android Chaquopy."""
     ensure_ssl_cert_env()
@@ -597,7 +933,12 @@ def build_ydl_options_hasyim56(
     fmt_selector = (
         build_inspect_format_selector_hasyim56(has_ffmpeg, platform=platform)
         if extract_only
-        else build_format_selector_hasyim56(format_id, has_ffmpeg, platform=platform)
+        else build_format_selector_hasyim56(
+            format_id,
+            has_ffmpeg,
+            platform=platform,
+            audio_format_id=audio_format_id,
+        )
     )
 
     effective_socket_timeout = (
@@ -608,6 +949,13 @@ def build_ydl_options_hasyim56(
     effective_retries = 1 if extract_only else HASYIM56_MAX_RETRIES
     effective_extractor_retries = 1 if extract_only else HASYIM56_EXTRACTOR_RETRIES
     effective_fragment_retries = 1 if extract_only else HASYIM56_FRAGMENT_RETRIES
+
+    http_headers: Dict[str, str] = {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    }
+    # Do NOT force English Accept-Language on YouTube, which biases multi-track audio metadata/selection.
+    if (platform or "").strip().lower() != "youtube":
+        http_headers["Accept-Language"] = "en-US,en;q=0.9"
 
     opts: Dict[str, object] = {
         "quiet": True,
@@ -634,10 +982,7 @@ def build_ydl_options_hasyim56(
         "cookiesfrombrowser": None,
         "allow_unplayable_formats": False,
         "skip_download": extract_only,
-        "http_headers": {
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9",
-        },
+        "http_headers": http_headers,
     }
 
     if force_ipv4:

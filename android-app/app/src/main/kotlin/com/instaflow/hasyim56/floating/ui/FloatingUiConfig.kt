@@ -109,6 +109,11 @@ data class FloatingUiConfig(
         const val DEFAULT_BLUR_DP = 32
         const val ANDROID_BLUR_MIN_SDK = 31
 
+        /**
+         * Returns true on Android 12+ (`API 31+`) where `RenderEffect` / hardware blur APIs are
+         * available for container-scoped glass rendering. Retained under its existing name for
+         * source and test compatibility.
+         */
         fun supportsCrossWindowBlur(sdkInt: Int): Boolean = sdkInt >= ANDROID_BLUR_MIN_SDK
     }
 }

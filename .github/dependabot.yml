@@ -47,7 +47,6 @@ updates:
       timezone: "UTC"
     open-pull-requests-limit: 5
     rebase-strategy: "auto"
-    versioning-strategy: "auto"
     cooldown:
       default-days: 5
       semver-major-days: 14

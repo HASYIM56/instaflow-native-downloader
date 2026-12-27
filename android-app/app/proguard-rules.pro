@@ -2,6 +2,7 @@
 -keepattributes *Annotation*
 -keep class com.instaflow.hasyim56.core.network.dto.** { *; }
 -keep class com.instaflow.hasyim56.core.network.*Dto** { *; }
+-keep class com.instaflow.hasyim56.core.update.** { *; }
 -keep class com.instaflow.hasyim56.core.security.** { *; }
 -keep class com.chaquo.python.** { *; }
 -keep class com.instaflow.hasyim56.capacitor.hasyim56.** { *; }

@@ -26,5 +26,8 @@
     <string name="floating_popup_retry">Retry</string>
     <string name="floating_popup_done">Done</string>
     <string name="floating_popup_launch_control">Open Floating Control Center</string>
+    <string name="update_banner_title">Versi update baru tersedia: %1$s</string>
+    <string name="update_banner_view_action">Lihat Pembaruan</string>
+    <string name="update_banner_dismiss_cd">Tutup notifikasi pembaruan</string>
 </resources>
 

@@ -9,7 +9,6 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.Operation
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -800,22 +799,16 @@ class MediaRepositoryImpl private constructor(
                 policy,
                 request
             )
-            val state = runCatching {
+            runCatching {
                 operation.result.get(1_500L, TimeUnit.MILLISECONDS)
-            }.getOrElse { err ->
-                val root = (err as? ExecutionException)?.cause ?: err
+            }.onFailure { err ->
                 if (err is ExecutionException) {
+                    val root = err.cause ?: err
                     InstaFlowLog.e(TAG, "WorkManager enqueue failed for jobId=$jobId", root)
                     return root.message ?: "Unable to schedule background download task"
                 }
-                null
             }
-            if (state is Operation.State.FAILURE) {
-                InstaFlowLog.e(TAG, "WorkManager Operation.State.FAILURE for jobId=$jobId", state.throwable)
-                state.throwable.message ?: "Unable to schedule background download task"
-            } else {
-                null
-            }
+            null
         } catch (t: Throwable) {
             InstaFlowLog.e(TAG, "Failed calling enqueueUniqueWork for jobId=$jobId", t)
             t.message ?: "Unable to enqueue background download task"

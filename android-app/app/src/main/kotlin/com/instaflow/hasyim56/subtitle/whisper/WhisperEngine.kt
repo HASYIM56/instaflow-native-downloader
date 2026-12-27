@@ -5,6 +5,7 @@ import com.instaflow.hasyim56.subtitle.model.SubtitleLanguage
 import com.instaflow.hasyim56.subtitle.model.SubtitleSegment
 import com.instaflow.hasyim56.subtitle.model.WhisperModelId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
@@ -143,8 +144,15 @@ class WhisperEngine(
 
         return coroutineScope {
             val progressChannel = Channel<Int>(Channel.CONFLATED)
+            val transcribingStarted = CompletableDeferred<Unit>()
             val progressCollector = launch {
-                var lastPct = -1
+                try {
+                    transcribingStarted.await()
+                } catch (_: CancellationException) {
+                    return@launch
+                }
+                var lastPct = 0
+                onProgress(0)
                 for (pct in progressChannel) {
                     val clamped = pct.coerceIn(0, 100)
                     if (clamped > lastPct) {
@@ -234,7 +242,7 @@ class WhisperEngine(
                             else -> sourceLanguage.code
                         }
 
-                        progressChannel.trySend(0)
+                        transcribingStarted.complete(Unit)
                         val transcribeStartMs = System.currentTimeMillis()
                         InstaFlowLog.i(
                             TAG,
@@ -311,6 +319,7 @@ class WhisperEngine(
                 }
             } finally {
                 cancelHook?.dispose()
+                transcribingStarted.cancel()
                 progressChannel.close()
                 progressCollector.join()
             }

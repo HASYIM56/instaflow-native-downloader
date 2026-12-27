@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.instaflow.hasyim56.BuildConfig
 import com.instaflow.hasyim56.R
+import com.instaflow.hasyim56.core.update.AppUpdateUiState
 import com.instaflow.hasyim56.domain.model.AppTheme
 import com.instaflow.hasyim56.domain.model.UserPreferences
 import com.instaflow.hasyim56.floating.ui.FloatingUiConfig
@@ -129,6 +130,9 @@ fun SettingsScreen(
     onLaunchFloatingPopup: () -> Unit = {},
     onCheckClipboardNow: () -> Unit = {},
     onFloatingUiConfigChanged: (FloatingUiConfig) -> Unit = {},
+    updateState: AppUpdateUiState = AppUpdateUiState(),
+    onCheckForUpdates: () -> Unit = {},
+    onOpenUpdateUrl: (String) -> Unit = {},
     showInlineTitle: Boolean = true,
     scrollToTopTrigger: Int = 0,
     onScrolledChange: (Boolean) -> Unit = {}
@@ -136,7 +140,6 @@ fun SettingsScreen(
     val tokens = AppThemeTokens.current
     val uriHandler = LocalUriHandler.current
     var showQualityDialog by remember { mutableStateOf(false) }
-    var versionStatusText by remember { mutableStateOf<String?>(null) }
     val selectedTheme = AppTheme.fromId(preferences.themeId, fallbackDark = preferences.darkMode)
     val scrollState = rememberScrollState()
     val isScrolled by remember { derivedStateOf { scrollState.value > 8 } }
@@ -572,7 +575,12 @@ fun SettingsScreen(
                         color = tokens.textPrimary
                     )
                     Text(
-                        text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        text = buildString {
+                            append("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                            if (updateState.repositoryFullName.isNotBlank()) {
+                                append(" · ${updateState.repositoryFullName}")
+                            }
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = tokens.textSecondary
                     )
@@ -581,9 +589,10 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .clip(checkBtnShape)
+                        .alpha(if (updateState.isChecking) 0.7f else 1f)
                         .background(tokens.accent)
-                        .clickable {
-                            versionStatusText = "You're up to date · v${BuildConfig.VERSION_NAME}"
+                        .clickable(enabled = !updateState.isChecking) {
+                            onCheckForUpdates()
                         }
                         .padding(horizontal = 13.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -596,7 +605,7 @@ fun SettingsScreen(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "Check Version",
+                        text = if (updateState.isChecking) "Checking…" else "Check Version",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = tokens.onAccent
@@ -604,17 +613,60 @@ fun SettingsScreen(
                 }
             }
 
-            if (!versionStatusText.isNullOrBlank()) {
-                Text(
-                    text = versionStatusText!!,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = tokens.success,
+            val availableUpdate = updateState.availableRelease
+            if (!updateState.statusMessage.isNullOrBlank() || availableUpdate != null) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(tokens.bgElevated, RoundedCornerShape(14.dp))
                         .border(1.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (!updateState.statusMessage.isNullOrBlank()) {
+                        val statusColor = when {
+                            availableUpdate != null -> tokens.accent
+                            updateState.isUpToDate -> tokens.success
+                            updateState.isRateLimited -> tokens.warning
+                            updateState.isChecking -> tokens.textSecondary
+                            else -> tokens.textSecondary
+                        }
+                        Text(
+                            text = updateState.statusMessage,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = statusColor
+                        )
+                    }
+                    if (availableUpdate != null) {
+                        Text(
+                            text = availableUpdate.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary
+                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape)
+                                .background(tokens.accent)
+                                .clickable { onOpenUpdateUrl(availableUpdate.htmlUrl) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.update_banner_view_action),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.onAccent
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = null,
+                                tint = tokens.onAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             HorizontalDivider(color = tokens.borderSubtle)

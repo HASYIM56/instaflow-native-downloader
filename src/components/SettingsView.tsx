@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, ExternalLink, RefreshCw } from 'lucide-react';
+import type { WebUpdateReleaseInfo } from './UpdateBanner';
 import type { ThemeSurface, UserSettings } from '../types/media';
 import type {
   Hasyim56EngineInfo,
@@ -35,6 +36,16 @@ interface SettingsViewProps {
   onDownloadWhisperModel?: (modelId: WhisperModelId) => void;
   onDeleteWhisperModel?: (modelId: WhisperModelId) => void;
   instaloaderStatusSlot?: import('react').ReactNode;
+  updateState?: {
+    isChecking: boolean;
+    currentVersion: string;
+    repositoryFullName: string;
+    statusMessage: string | null;
+    isUpToDate: boolean;
+    isRateLimited: boolean;
+    release: WebUpdateReleaseInfo | null;
+  };
+  onCheckForUpdates?: () => void;
 }
 
 const THEME_OPTIONS: Array<{
@@ -120,8 +131,10 @@ export function SettingsView({
   onDownloadWhisperModel,
   onDeleteWhisperModel,
   instaloaderStatusSlot,
+  updateState,
+  onCheckForUpdates,
 }: SettingsViewProps) {
-  const [versionChecked, setVersionChecked] = useState(false);
+  const [fallbackChecked, setFallbackChecked] = useState(false);
   const currentTheme: ThemeSurface =
     settings.themeId ?? (settings.darkMode ? 'pitch' : 'light');
   const aiSub = settings.aiSubtitle ?? DEFAULT_SUBTITLE_SETTINGS;
@@ -335,26 +348,66 @@ export function SettingsView({
                     InstaFlow
                   </p>
                   <p className="text-xs text-[var(--text-secondary)] font-mono-tabular">
-                    Version 1.0.0
+                    Version {updateState?.currentVersion || '1.0.0'}
+                    {updateState?.repositoryFullName ? ` · ${updateState.repositoryFullName}` : ''}
                   </p>
                 </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => setVersionChecked(true)}
-                className="min-h-[38px] px-4 py-1.5 rounded-full bg-[var(--accent-sage)] text-[var(--accent-fg)] font-display text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 whitespace-nowrap cursor-pointer"
+                disabled={Boolean(updateState?.isChecking)}
+                onClick={() => {
+                  if (onCheckForUpdates) {
+                    onCheckForUpdates();
+                  } else {
+                    setFallbackChecked(true);
+                  }
+                }}
+                className="min-h-[38px] px-4 py-1.5 rounded-full bg-[var(--accent-sage)] text-[var(--accent-fg)] font-display text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-60 whitespace-nowrap cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Check Version
+                <RefreshCw className={`w-3.5 h-3.5 ${updateState?.isChecking ? 'animate-spin' : ''}`} />
+                {updateState?.isChecking ? 'Checking…' : 'Check Version'}
               </button>
             </div>
 
-            {versionChecked && (
-              <p className="text-xs text-[var(--success)] bg-[var(--bg-midnight)] border border-[var(--border-sage)] rounded-2xl px-3.5 py-2.5">
-                You&apos;re up to date · Version 1.0.0
+            {updateState && (updateState.statusMessage || updateState.release) ? (
+              <div className="bg-[var(--bg-midnight)] border border-[var(--border-sage)] rounded-2xl px-3.5 py-2.5 space-y-2">
+                {updateState.statusMessage && (
+                  <p
+                    className={`text-xs ${
+                      updateState.release
+                        ? 'text-[var(--text-primary)] font-semibold'
+                        : updateState.isUpToDate
+                        ? 'text-[var(--success)]'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {updateState.statusMessage}
+                  </p>
+                )}
+                {updateState.release && (
+                  <>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {updateState.release.description}
+                    </p>
+                    <a
+                      href={updateState.release.htmlUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="min-h-[32px] px-3 py-1 rounded-full bg-[var(--accent-sage)] text-[var(--accent-fg)] font-display text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
+                    >
+                      <span>Lihat Pembaruan</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </>
+                )}
+              </div>
+            ) : fallbackChecked ? (
+              <p className="text-xs text-[var(--text-secondary)] bg-[var(--bg-midnight)] border border-[var(--border-sage)] rounded-2xl px-3.5 py-2.5">
+                Pemeriksaan versi belum tersedia di mode offline.
               </p>
-            )}
+            ) : null}
 
             <a
               href="https://www.instagram.com/hasyim56_modder/"

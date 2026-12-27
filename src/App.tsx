@@ -4,6 +4,7 @@ import { HistoryView } from './components/HistoryView';
 import { HomeView } from './components/HomeView';
 import { OnboardingView } from './components/OnboardingView';
 import { SettingsView } from './components/SettingsView';
+import { UpdateBanner, type WebUpdateReleaseInfo } from './components/UpdateBanner';
 import { InstaloaderSection, InstaloaderSettingsCard } from './components/InstaloaderSection';
 import { BrandWordmark, GlossyOrb } from './components/BrandHeading';
 import { useHasyim56YtDlp } from './hooks/useHasyim56YtDlp';
@@ -32,6 +33,7 @@ type ActiveTab = 'home' | 'history' | 'settings';
 
 const SETTINGS_KEY = 'instaflow-settings-v1';
 const ONBOARDING_KEY = 'instaflow-onboarding-done-v1';
+const DISMISSED_UPDATE_KEY = 'instaflow-dismissed-update-tag-v1';
 
 const DEFAULT_SETTINGS: UserSettings = {
   darkMode: true,
@@ -100,6 +102,30 @@ export default function App() {
   const [subtitleModels, setSubtitleModels] = useState<WhisperModelStatus[]>([]);
   const [subtitleStorageBytes, setSubtitleStorageBytes] = useState(0);
   const [subtitleModelError, setSubtitleModelError] = useState<string | null>(null);
+  const [updateState, setUpdateState] = useState<{
+    isChecking: boolean;
+    currentVersion: string;
+    repositoryFullName: string;
+    statusMessage: string | null;
+    isUpToDate: boolean;
+    isRateLimited: boolean;
+    release: WebUpdateReleaseInfo | null;
+  }>({
+    isChecking: false,
+    currentVersion: '',
+    repositoryFullName: '',
+    statusMessage: null,
+    isUpToDate: false,
+    isRateLimited: false,
+    release: null,
+  });
+  const [dismissedUpdateTag, setDismissedUpdateTag] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(DISMISSED_UPDATE_KEY);
+    } catch {
+      return null;
+    }
+  });
   const subtitleNativeAvailable = isHasyim56SubtitleNativeAvailable();
 
   const handleNativeJobEvent = useCallback((event: Hasyim56JobEvent) => {
@@ -225,6 +251,65 @@ export default function App() {
       void refreshHistory();
     }
   }, [nativeActive, refreshHistory]);
+
+  const checkForAppUpdates = useCallback(async (force = false) => {
+    setUpdateState((prev) => ({
+      ...prev,
+      isChecking: true,
+      statusMessage: force ? 'Memeriksa pembaruan di GitHub…' : prev.statusMessage,
+    }));
+    if (force) {
+      setDismissedUpdateTag(null);
+      try {
+        localStorage.removeItem(DISMISSED_UPDATE_KEY);
+      } catch {
+        // ignore storage errors
+      }
+    }
+    try {
+      const resp = await fetch(`/api/v1/updates/check${force ? '?force=1' : ''}`);
+      if (!resp.ok) {
+        setUpdateState((prev) => ({
+          ...prev,
+          isChecking: false,
+          statusMessage: force ? 'Gagal memeriksa pembaruan GitHub.' : prev.statusMessage,
+        }));
+        return;
+      }
+      const data = (await resp.json()) as {
+        status: 'update_available' | 'up_to_date' | 'unavailable';
+        currentVersion: string;
+        hasUpdate: boolean;
+        rateLimited: boolean;
+        message: string;
+        repository: { fullName: string };
+        release: WebUpdateReleaseInfo | null;
+      };
+      setUpdateState({
+        isChecking: false,
+        currentVersion: data.currentVersion,
+        repositoryFullName: data.repository?.fullName || '',
+        statusMessage: data.message,
+        isUpToDate: data.status === 'up_to_date',
+        isRateLimited: Boolean(data.rateLimited),
+        release: data.hasUpdate && data.release ? data.release : null,
+      });
+    } catch {
+      setUpdateState((prev) => ({
+        ...prev,
+        isChecking: false,
+        statusMessage: force ? 'Tidak dapat terhubung ke layanan pembaruan.' : prev.statusMessage,
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!onboardingDone) return;
+    const timer = window.setTimeout(() => {
+      void checkForAppUpdates(false);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [onboardingDone, checkForAppUpdates]);
 
   const refreshSubtitleState = useCallback(async () => {
     try {
@@ -710,6 +795,25 @@ export default function App() {
         </div>
       </header>
 
+      {updateState.release && updateState.release.displayTag !== dismissedUpdateTag && (
+        <div className="relative z-20 px-4 sm:px-6">
+          <UpdateBanner
+            release={updateState.release}
+            onDismiss={() => {
+              const tag = updateState.release?.displayTag ?? null;
+              setDismissedUpdateTag(tag);
+              if (tag) {
+                try {
+                  localStorage.setItem(DISMISSED_UPDATE_KEY, tag);
+                } catch {
+                  // ignore storage errors
+                }
+              }
+            }}
+          />
+        </div>
+      )}
+
       <main className="relative z-10 max-w-5xl mx-auto px-5 sm:px-8 pt-10 pb-8">
         {activeTab === 'home' && (
           <HomeView
@@ -783,6 +887,8 @@ export default function App() {
             onDownloadWhisperModel={(modelId) => void handleDownloadWhisperModel(modelId)}
             onDeleteWhisperModel={(modelId) => void handleDeleteWhisperModel(modelId)}
             instaloaderStatusSlot={<InstaloaderSettingsCard />}
+            updateState={updateState}
+            onCheckForUpdates={() => void checkForAppUpdates(true)}
           />
         )}
       </main>

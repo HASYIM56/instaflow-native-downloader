@@ -241,6 +241,34 @@ object NetworkAndStorageModule {
             directDownloadHandler = downloadHandler,
             linkDetector = detector
         )
+
+    @Provides
+    @Singleton
+    fun provideAppRepositoryMetadata(): com.instaflow.hasyim56.core.update.AppRepositoryMetadata =
+        com.instaflow.hasyim56.core.update.AppRepositoryMetadata.fromBuildConfig()
+
+    @Provides
+    @Singleton
+    fun provideUpdateCacheStore(
+        @ApplicationContext context: Context,
+        json: Json
+    ): com.instaflow.hasyim56.core.update.UpdateCacheStore =
+        com.instaflow.hasyim56.core.update.SharedPrefsUpdateCacheStore(context = context, json = json)
+
+    @Provides
+    @Singleton
+    fun provideGitHubUpdateChecker(
+        metadata: com.instaflow.hasyim56.core.update.AppRepositoryMetadata,
+        okHttpClient: OkHttpClient,
+        cacheStore: com.instaflow.hasyim56.core.update.UpdateCacheStore,
+        json: Json
+    ): com.instaflow.hasyim56.core.update.GitHubUpdateChecker =
+        com.instaflow.hasyim56.core.update.GitHubUpdateChecker(
+            metadata = metadata,
+            baseHttpClient = okHttpClient,
+            cacheStore = cacheStore,
+            json = json
+        )
 }
 
 @Module

@@ -1,3 +1,5 @@
+import java.util.concurrent.TimeUnit
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -23,6 +25,113 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+
+        // Dynamically detect repository metadata without hardcoding owner/repo/URL
+        val repoRootDir = rootDir.parentFile ?: rootDir
+        val githubSlugRegex = Regex(
+            pattern = "^(?:https?://github\\.com/|git@github\\.com:|ssh://git@github\\.com/)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\\.git)?/?$",
+            option = RegexOption.IGNORE_CASE
+        )
+        val bareSlugRegex = Regex("^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\\.git)?$")
+        val releaseUrlRegex = Regex(
+            pattern = "https://github\\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/releases",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        fun parseSlug(raw: String?): Pair<String, String>? {
+            val cleaned = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            githubSlugRegex.matchEntire(cleaned)?.let { m ->
+                return m.groupValues[1] to m.groupValues[2]
+            }
+            bareSlugRegex.matchEntire(cleaned)?.let { m ->
+                return m.groupValues[1] to m.groupValues[2]
+            }
+            return null
+        }
+
+        fun escapeBuildConfig(raw: String): String =
+            raw.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "")
+
+        val propRepo = providers.gradleProperty("githubRepo").orNull
+        val envRepo = System.getenv("GITHUB_REPOSITORY")
+        val gitRemoteRepo = runCatching {
+            val proc = ProcessBuilder("git", "-C", repoRootDir.absolutePath, "remote", "get-url", "origin")
+                .redirectErrorStream(true)
+                .start()
+            val finished = proc.waitFor(5, TimeUnit.SECONDS)
+            if (finished && proc.exitValue() == 0) {
+                proc.inputStream.bufferedReader().readText().trim()
+            } else {
+                null
+            }
+        }.getOrNull()
+
+        val pkgJsonRepo = runCatching {
+            val pkgFile = File(repoRootDir, "package.json")
+            if (pkgFile.isFile) {
+                val content = pkgFile.readText()
+                Regex("\"repository\"\\s*:\\s*(?:\\{[^}]*\"url\"\\s*:\\s*)?\"([^\"]+)\"")
+                    .find(content)?.groupValues?.getOrNull(1)
+            } else {
+                null
+            }
+        }.getOrNull()
+
+        val readmeReleaseRepo = runCatching {
+            val candidates = mutableListOf<String>()
+            val readmeFile = File(repoRootDir, "README.md")
+            if (readmeFile.isFile) {
+                releaseUrlRegex.findAll(readmeFile.readText()).forEach { m ->
+                    candidates.add("${m.groupValues[1]}/${m.groupValues[2]}")
+                }
+            }
+            val workflowsDir = File(repoRootDir, ".github/workflows")
+            if (workflowsDir.isDirectory) {
+                workflowsDir.listFiles { f -> f.isFile && (f.name.endsWith(".yml") || f.name.endsWith(".yaml")) }
+                    ?.forEach { wf ->
+                        releaseUrlRegex.findAll(wf.readText()).forEach { m ->
+                            candidates.add("${m.groupValues[1]}/${m.groupValues[2]}")
+                        }
+                    }
+            }
+            candidates.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+        }.getOrNull()
+
+        val detectedRepo = parseSlug(propRepo)
+            ?: parseSlug(envRepo)
+            ?: parseSlug(gitRemoteRepo)
+            ?: parseSlug(pkgJsonRepo)
+            ?: parseSlug(readmeReleaseRepo)
+
+        val repoOwner = detectedRepo?.first.orEmpty()
+        val repoName = detectedRepo?.second.orEmpty()
+        val repoUrl = if (repoOwner.isNotEmpty() && repoName.isNotEmpty()) {
+            "https://github.com/$repoOwner/$repoName"
+        } else {
+            ""
+        }
+        val relBuildConfigPath = runCatching {
+            buildFile.relativeTo(repoRootDir).invariantSeparatorsPath
+        }.getOrElse { "android-app/app/build.gradle.kts" }
+        val workflowsDirFile = File(repoRootDir, ".github/workflows")
+        val relWorkflowDir = if (workflowsDirFile.isDirectory) {
+            runCatching { workflowsDirFile.relativeTo(repoRootDir).invariantSeparatorsPath }
+                .getOrElse { ".github/workflows" }
+        } else {
+            ""
+        }
+        val allowPrerelease = (
+            providers.gradleProperty("allowPrereleaseUpdates").orNull
+                ?: System.getenv("ALLOW_PRERELEASE_UPDATES")
+                ?: "false"
+        ).trim().equals("true", ignoreCase = true)
+
+        buildConfigField("String", "GITHUB_REPO_OWNER", "\"${escapeBuildConfig(repoOwner)}\"")
+        buildConfigField("String", "GITHUB_REPO_NAME", "\"${escapeBuildConfig(repoName)}\"")
+        buildConfigField("String", "GITHUB_REPO_URL", "\"${escapeBuildConfig(repoUrl)}\"")
+        buildConfigField("String", "BUILD_CONFIG_PATH", "\"${escapeBuildConfig(relBuildConfigPath)}\"")
+        buildConfigField("String", "WORKFLOW_DIR", "\"${escapeBuildConfig(relWorkflowDir)}\"")
+        buildConfigField("boolean", "ALLOW_PRERELEASE_UPDATES", allowPrerelease.toString())
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")

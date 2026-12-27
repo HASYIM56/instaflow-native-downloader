@@ -177,10 +177,10 @@ jobs:
         working-directory: android-app
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest lintDebug --no-daemon --stacktrace
+          ./gradlew testDebugUnitTest lintDebug -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
       - name: Build Debug & Release APKs
         working-directory: android-app
-        run: ./gradlew assembleDebug assembleRelease -PversionCode=${{ github.run_number }} --no-daemon --stacktrace
+        run: ./gradlew assembleDebug assembleRelease -PversionCode=${{ github.run_number }} -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
       - name: Stage & Verify Consistent debug.apk Output
         run: |
           rm -rf android-app/release-assets

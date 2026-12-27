@@ -60,6 +60,43 @@ func (s *JobStore) Update(id string, fn func(*domain.DownloadJob)) (*domain.Down
 	return &clone, true
 }
 
+func (s *JobStore) UpdateIfAttempt(id string, attempt int, fn func(*domain.DownloadJob)) (*domain.DownloadJob, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, ok := s.jobs[id]
+	if !ok || j.Attempt != attempt {
+		return nil, false
+	}
+	fn(j)
+	clone := *j
+	return &clone, true
+}
+
+func (s *JobStore) RetryIfEligible(id string, cancel context.CancelFunc, fn func(*domain.DownloadJob)) (*domain.DownloadJob, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, ok := s.jobs[id]
+	if !ok {
+		return nil, false
+	}
+	if j.Status != domain.JobStatusFailed && j.Status != domain.JobStatusCancelled {
+		return nil, false
+	}
+	fn(j)
+	if cancel != nil {
+		s.cancels[id] = cancel
+	}
+	clone := *j
+	return &clone, true
+}
+
+func (s *JobStore) IsCurrentAttempt(id string, attempt int) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	j, ok := s.jobs[id]
+	return ok && j.Attempt == attempt
+}
+
 func (s *JobStore) SetCancel(id string, cancel context.CancelFunc) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -68,6 +105,16 @@ func (s *JobStore) SetCancel(id string, cancel context.CancelFunc) {
 		return
 	}
 	s.cancels[id] = cancel
+}
+
+func (s *JobStore) ClearCancelIfAttempt(id string, attempt int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, ok := s.jobs[id]
+	if !ok || j.Attempt != attempt {
+		return
+	}
+	delete(s.cancels, id)
 }
 
 func (s *JobStore) Cancel(id string) bool {

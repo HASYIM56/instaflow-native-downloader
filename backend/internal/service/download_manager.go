@@ -113,7 +113,7 @@ func (m *DownloadManager) StartDownload(ctx context.Context, rawURL, formatID st
 	jobCtx, cancel := context.WithTimeout(context.Background(), m.downloadTimeout)
 	m.store.Create(job, cancel)
 
-	go m.runJob(jobCtx, jobID, chosen)
+	go m.runJob(jobCtx, jobID, job.Attempt, chosen)
 	return job, nil
 }
 
@@ -133,7 +133,6 @@ func (m *DownloadManager) RetryDownload(id string) (*domain.DownloadJob, error) 
 	}
 
 	jobCtx, cancel := context.WithTimeout(context.Background(), m.downloadTimeout)
-	m.store.SetCancel(id, cancel)
 
 	chosen := domain.MediaFormat{
 		ID:        job.FormatID,
@@ -143,7 +142,7 @@ func (m *DownloadManager) RetryDownload(id string) (*domain.DownloadJob, error) 
 		IsAudio:   job.Container == "m4a",
 	}
 
-	updated, _ := m.store.Update(id, func(j *domain.DownloadJob) {
+	updated, ok := m.store.RetryIfEligible(id, cancel, func(j *domain.DownloadJob) {
 		j.Status = domain.JobStatusQueued
 		j.Progress = 0
 		j.BytesDownloaded = 0
@@ -152,8 +151,16 @@ func (m *DownloadManager) RetryDownload(id string) (*domain.DownloadJob, error) 
 		j.ErrorMessage = ""
 		j.UpdatedAt = time.Now().UTC()
 	})
+	if !ok {
+		cancel()
+		<-m.sem
+		if _, exists := m.store.Get(id); !exists {
+			return nil, ErrJobNotFound
+		}
+		return nil, ErrJobNotRetryable
+	}
 
-	go m.runJob(jobCtx, id, chosen)
+	go m.runJob(jobCtx, id, updated.Attempt, chosen)
 	return updated, nil
 }
 
@@ -166,12 +173,18 @@ func (m *DownloadManager) CancelDownload(id string) (*domain.DownloadJob, error)
 		return job, nil
 	}
 	m.store.Cancel(id)
-	updated, _ := m.store.Update(id, func(j *domain.DownloadJob) {
+	updated, ok := m.store.Update(id, func(j *domain.DownloadJob) {
+		if j.Status == domain.JobStatusCompleted {
+			return
+		}
 		j.Status = domain.JobStatusCancelled
 		j.ErrorCode = domain.ErrCancelled
 		j.ErrorMessage = "Download cancelled by user"
 		j.UpdatedAt = time.Now().UTC()
 	})
+	if !ok {
+		return nil, ErrJobNotFound
+	}
 	return updated, nil
 }
 
@@ -207,33 +220,49 @@ func (m *DownloadManager) ClearHistory() {
 	}
 }
 
-func (m *DownloadManager) runJob(ctx context.Context, jobID string, format domain.MediaFormat) {
+func (m *DownloadManager) runJob(ctx context.Context, jobID string, attempt int, format domain.MediaFormat) {
 	defer func() {
 		<-m.sem
-		m.store.SetCancel(jobID, nil)
+		m.store.ClearCancelIfAttempt(jobID, attempt)
 	}()
 
-	m.store.Update(jobID, func(j *domain.DownloadJob) {
+	if ctx.Err() != nil {
+		m.markCancelledOrTimeout(jobID, attempt, ctx.Err())
+		return
+	}
+	if _, ok := m.store.UpdateIfAttempt(jobID, attempt, func(j *domain.DownloadJob) {
 		j.Status = domain.JobStatusFetching
 		j.Progress = 15
 		j.UpdatedAt = time.Now().UTC()
-	})
-
-	if err := sleepWithContext(ctx, 250*time.Millisecond); err != nil {
-		m.markCancelledOrTimeout(jobID, err)
+	}); !ok {
 		return
 	}
 
-	m.store.Update(jobID, func(j *domain.DownloadJob) {
+	if err := sleepWithContext(ctx, 250*time.Millisecond); err != nil {
+		m.markCancelledOrTimeout(jobID, attempt, err)
+		return
+	}
+
+	if _, ok := m.store.UpdateIfAttempt(jobID, attempt, func(j *domain.DownloadJob) {
 		j.Progress = 45
 		j.BytesDownloaded = j.TotalBytes / 2
 		j.Status = domain.JobStatusProcessing
 		j.UpdatedAt = time.Now().UTC()
-	})
+	}); !ok {
+		return
+	}
 
 	width, height := 1080, 1920
 	if format.ID == "sd_720p" {
 		width, height = 720, 1280
+	}
+
+	if ctx.Err() != nil {
+		m.markCancelledOrTimeout(jobID, attempt, ctx.Err())
+		return
+	}
+	if !m.store.IsCurrentAttempt(jobID, attempt) {
+		return
 	}
 
 	var outPath string
@@ -247,11 +276,11 @@ func (m *DownloadManager) runJob(ctx context.Context, jobID string, format domai
 
 	if err != nil {
 		if ctx.Err() != nil {
-			m.markCancelledOrTimeout(jobID, ctx.Err())
+			m.markCancelledOrTimeout(jobID, attempt, ctx.Err())
 			return
 		}
 		m.logger.Error("media processing failed", "jobId", jobID, "error", err)
-		m.store.Update(jobID, func(j *domain.DownloadJob) {
+		m.store.UpdateIfAttempt(jobID, attempt, func(j *domain.DownloadJob) {
 			j.Status = domain.JobStatusFailed
 			j.ErrorCode = domain.ErrInternal
 			j.ErrorMessage = "Media processing failed"
@@ -260,13 +289,23 @@ func (m *DownloadManager) runJob(ctx context.Context, jobID string, format domai
 		return
 	}
 
+	if ctx.Err() != nil {
+		m.markCancelledOrTimeout(jobID, attempt, ctx.Err())
+		return
+	}
+	if !m.store.IsCurrentAttempt(jobID, attempt) {
+		return
+	}
+
 	info, statErr := os.Stat(outPath)
 	var actualSize int64
 	if statErr == nil {
 		actualSize = info.Size()
 		if actualSize > m.maxMediaBytes {
-			_ = os.Remove(outPath)
-			m.store.Update(jobID, func(j *domain.DownloadJob) {
+			if m.store.IsCurrentAttempt(jobID, attempt) {
+				_ = os.Remove(outPath)
+			}
+			m.store.UpdateIfAttempt(jobID, attempt, func(j *domain.DownloadJob) {
 				j.Status = domain.JobStatusFailed
 				j.ErrorCode = domain.ErrStorageFull
 				j.ErrorMessage = "Media exceeds configured maximum file size"
@@ -277,7 +316,7 @@ func (m *DownloadManager) runJob(ctx context.Context, jobID string, format domai
 	}
 
 	doneAt := time.Now().UTC()
-	m.store.Update(jobID, func(j *domain.DownloadJob) {
+	m.store.UpdateIfAttempt(jobID, attempt, func(j *domain.DownloadJob) {
 		j.Status = domain.JobStatusCompleted
 		j.Progress = 100
 		j.TotalBytes = actualSize
@@ -306,8 +345,8 @@ func (m *DownloadManager) writeFallbackArtifact(jobID, ext string) (string, erro
 	return p, nil
 }
 
-func (m *DownloadManager) markCancelledOrTimeout(jobID string, err error) {
-	m.store.Update(jobID, func(j *domain.DownloadJob) {
+func (m *DownloadManager) markCancelledOrTimeout(jobID string, attempt int, err error) {
+	m.store.UpdateIfAttempt(jobID, attempt, func(j *domain.DownloadJob) {
 		if errors.Is(err, context.DeadlineExceeded) {
 			j.Status = domain.JobStatusFailed
 			j.ErrorCode = domain.ErrTimeout

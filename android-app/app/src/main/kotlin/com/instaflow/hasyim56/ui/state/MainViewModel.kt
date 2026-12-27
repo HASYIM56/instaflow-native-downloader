@@ -6,6 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56StorageManager
 import com.instaflow.hasyim56.core.datastore.UserPreferencesStore
 import com.instaflow.hasyim56.core.logging.InstaFlowLog
+import com.instaflow.hasyim56.core.update.AppRepositoryMetadata
+import com.instaflow.hasyim56.core.update.AppUpdateUiState
+import com.instaflow.hasyim56.core.update.GitHubUpdateChecker
+import com.instaflow.hasyim56.core.update.UpdateCheckResult
 import com.instaflow.hasyim56.domain.model.AppResult
 import com.instaflow.hasyim56.domain.model.AppTheme
 import com.instaflow.hasyim56.domain.model.DownloadRecord
@@ -55,7 +59,9 @@ class MainViewModel @Inject constructor(
     private val preferencesStore: UserPreferencesStore,
     private val storageManager: Hasyim56StorageManager,
     private val modelManager: ModelManager,
-    private val subtitleJobManager: SubtitleJobManager
+    private val subtitleJobManager: SubtitleJobManager,
+    private val repoMetadata: AppRepositoryMetadata,
+    private val updateChecker: GitHubUpdateChecker
 ) : ViewModel() {
 
     private val _homeState = MutableStateFlow(HomeUiState())
@@ -84,7 +90,19 @@ class MainViewModel @Inject constructor(
     private val _modelStorageBytes = MutableStateFlow(0L)
     val modelStorageBytes: StateFlow<Long> = _modelStorageBytes.asStateFlow()
 
+    private val _updateState = MutableStateFlow(
+        AppUpdateUiState(
+            repositoryFullName = repoMetadata.fullName,
+            repositoryUrl = repoMetadata.repoUrl,
+            currentVersion = repoMetadata.currentVersionName,
+            dismissedTag = updateChecker.getDismissedTag(),
+            lastCheckedEpochMs = updateChecker.getCachedSnapshot()?.checkedAtEpochMs ?: 0L
+        )
+    )
+    val updateState: StateFlow<AppUpdateUiState> = _updateState.asStateFlow()
+
     private var inspectJob: Job? = null
+    private var updateCheckJob: Job? = null
     private val modelDownloadJobs = mutableMapOf<WhisperModelId, Job>()
 
     init {
@@ -386,5 +404,71 @@ class MainViewModel @Inject constructor(
                 statusMessage = statusNote
             )
         }
+    }
+
+    fun checkForUpdates(force: Boolean = false) {
+        if (updateCheckJob?.isActive == true && !force) return
+        updateCheckJob?.cancel()
+        updateCheckJob = viewModelScope.launch {
+            val cachedDismissed = updateChecker.getDismissedTag()
+            _updateState.update {
+                it.copy(
+                    isChecking = true,
+                    repositoryFullName = repoMetadata.fullName,
+                    repositoryUrl = repoMetadata.repoUrl,
+                    currentVersion = repoMetadata.currentVersionName,
+                    dismissedTag = if (force) null else cachedDismissed,
+                    statusMessage = if (force) "Memeriksa pembaruan di GitHub…" else it.statusMessage
+                )
+            }
+            when (val result = runCatching { updateChecker.checkForUpdate(force = force) }
+                .getOrElse { UpdateCheckResult.Unavailable("Gagal memeriksa pembaruan.") }) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _updateState.update {
+                        it.copy(
+                            isChecking = false,
+                            availableRelease = result.release,
+                            isUpToDate = false,
+                            isRateLimited = false,
+                            fromCache = result.fromCache,
+                            dismissedTag = if (force) null else updateChecker.getDismissedTag(),
+                            lastCheckedEpochMs = updateChecker.getCachedSnapshot()?.checkedAtEpochMs ?: System.currentTimeMillis(),
+                            statusMessage = "Versi update baru tersedia: ${result.release.displayTag}"
+                        )
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _updateState.update {
+                        it.copy(
+                            isChecking = false,
+                            availableRelease = null,
+                            isUpToDate = true,
+                            isRateLimited = false,
+                            fromCache = result.fromCache,
+                            lastCheckedEpochMs = updateChecker.getCachedSnapshot()?.checkedAtEpochMs ?: System.currentTimeMillis(),
+                            statusMessage = "Aplikasi sudah versi terbaru (v${result.currentVersion})."
+                        )
+                    }
+                }
+                is UpdateCheckResult.Unavailable -> {
+                    _updateState.update {
+                        it.copy(
+                            isChecking = false,
+                            availableRelease = null,
+                            isUpToDate = false,
+                            isRateLimited = result.rateLimited,
+                            fromCache = result.fallbackRelease != null,
+                            statusMessage = result.reason
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        val tag = _updateState.value.availableRelease?.displayTag ?: return
+        updateChecker.dismissTag(tag)
+        _updateState.update { it.copy(dismissedTag = tag) }
     }
 }

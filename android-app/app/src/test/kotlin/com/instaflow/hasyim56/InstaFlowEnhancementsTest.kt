@@ -60,7 +60,7 @@ class InstaFlowEnhancementsTest {
     fun `enqueueDownload applies UNMETERED network constraint when wifiOnlyDownloads is enabled`() = runTest {
         val context = mockk<Context>(relaxed = true)
         every { context.applicationContext } returns context
-        every { context.filesDir } returns File(System.getProperty("java.io.tmpdir"))
+        every { context.filesDir } returns File(checkNotNull(System.getProperty("java.io.tmpdir")) { "java.io.tmpdir is not set" })
         every { context.applicationInfo } returns android.content.pm.ApplicationInfo().apply {
             nativeLibraryDir = System.getProperty("java.io.tmpdir")
         }
@@ -177,7 +177,7 @@ class InstaFlowEnhancementsTest {
     fun `localEngine triggers cooperative python cancel promptly on download timeout`() = runTest {
         val context = mockk<Context>(relaxed = true)
         every { context.applicationContext } returns context
-        every { context.filesDir } returns File(System.getProperty("java.io.tmpdir"))
+        every { context.filesDir } returns File(checkNotNull(System.getProperty("java.io.tmpdir")) { "java.io.tmpdir is not set" })
         every { context.applicationInfo } returns android.content.pm.ApplicationInfo().apply {
             nativeLibraryDir = System.getProperty("java.io.tmpdir")
         }

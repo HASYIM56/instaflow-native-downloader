@@ -211,7 +211,6 @@ updates:
           - "express"
           - "dotenv"
           - "lucide-react"
-          - "@google/genai"
         update-types:
           - "minor"
           - "patch"
@@ -229,8 +228,6 @@ updates:
       - dependency-name: "dotenv"
         update-types: ["version-update:semver-major"]
       - dependency-name: "lucide-react"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "@google/genai"
         update-types: ["version-update:semver-major"]
       - dependency-name: "esbuild"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]

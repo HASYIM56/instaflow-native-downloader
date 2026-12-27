@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.PowerManager
 import java.net.Inet4Address
@@ -34,10 +35,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
@@ -226,6 +230,43 @@ class Hasyim56LocalMediaEngine(
     }
 
     private val lastNetworkHandle = AtomicLong(-1L)
+    private val internetNetworks: MutableSet<Network> = ConcurrentHashMap.newKeySet()
+    private val networkCallbackRegistered = AtomicBoolean(false)
+    private val initialNetworkLatch = CountDownLatch(1)
+
+    private fun ensureNetworkCallbackRegistered(cm: ConnectivityManager): Boolean {
+        if (!networkCallbackRegistered.compareAndSet(false, true)) return false
+        val registered = runCatching {
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    internetNetworks.add(network)
+                    initialNetworkLatch.countDown()
+                }
+
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                        internetNetworks.add(network)
+                        initialNetworkLatch.countDown()
+                    } else {
+                        internetNetworks.remove(network)
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    internetNetworks.remove(network)
+                }
+            }
+            cm.registerNetworkCallback(request, callback)
+        }.isSuccess
+        if (!registered) {
+            networkCallbackRegistered.set(false)
+        }
+        return registered
+    }
 
     private fun inspectActiveNetworkState(): ActiveNetworkState {
         return runCatching {
@@ -248,14 +289,18 @@ class Hasyim56LocalMediaEngine(
                 false
             }
 
-            val allNetworks: List<Network> = runCatching { cm.allNetworks.toList() }.getOrDefault(emptyList())
+            val justRegistered = ensureNetworkCallbackRegistered(cm)
             val activeNetwork = cm.activeNetwork
-            val resolvedNetwork = activeNetwork ?: allNetworks.firstOrNull { net ->
+            if (activeNetwork == null && justRegistered && internetNetworks.isEmpty()) {
+                runCatching { initialNetworkLatch.await(150L, TimeUnit.MILLISECONDS) }
+            }
+            val trackedNetworks: List<Network> = internetNetworks.toList()
+            val resolvedNetwork = activeNetwork ?: trackedNetworks.firstOrNull { net ->
                 val c = runCatching { cm.getNetworkCapabilities(net) }.getOrNull()
                 c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             }
             if (resolvedNetwork == null) {
-                val diag = "active=none,allNets=${allNetworks.size},dataSaver=$dataSaverRestricted,powerSave=$powerSaveMode,doze=$deviceIdleMode"
+                val diag = "active=none,allNets=${trackedNetworks.size},dataSaver=$dataSaverRestricted,powerSave=$powerSaveMode,doze=$deviceIdleMode"
                 return@runCatching ActiveNetworkState(
                     diag = diag,
                     isDefinitelyOffline = true,
@@ -269,7 +314,7 @@ class Hasyim56LocalMediaEngine(
 
             val caps = cm.getNetworkCapabilities(resolvedNetwork)
                 ?: return@runCatching ActiveNetworkState(
-                    diag = "caps=none,fromAll=${activeNetwork == null},allNets=${allNetworks.size},dataSaver=$dataSaverRestricted,powerSave=$powerSaveMode,doze=$deviceIdleMode",
+                    diag = "caps=none,fromAll=${activeNetwork == null},allNets=${trackedNetworks.size},dataSaver=$dataSaverRestricted,powerSave=$powerSaveMode,doze=$deviceIdleMode",
                     isValidated = false,
                     ipv4Confirmed = false,
                     dataSaverRestricted = dataSaverRestricted,
@@ -299,12 +344,12 @@ class Hasyim56LocalMediaEngine(
             } else {
                 false
             }
-            val anyInternet = internet || allNetworks.any { net ->
+            val anyInternet = internet || trackedNetworks.any { net ->
                 val c = runCatching { cm.getNetworkCapabilities(net) }.getOrNull()
                 c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             }
             val handle = runCatching { resolvedNetwork.networkHandle }.getOrDefault(-1L)
-            val diag = "transport=$transport,fromAll=${activeNetwork == null},allNets=${allNetworks.size},vpn=$vpn,internet=$anyInternet,validated=$validated,notMetered=$notMetered,ipv4=$hasIpv4,ipv6=$hasIpv6,ipv4Ok=$ipv4Confirmed,privDns=$privateDns,dataSaver=$dataSaverRestricted,powerSave=$powerSaveMode,doze=$deviceIdleMode"
+            val diag = "transport=$transport,fromAll=${activeNetwork == null},allNets=${trackedNetworks.size},vpn=$vpn,internet=$anyInternet,validated=$validated,notMetered=$notMetered,ipv4=$hasIpv4,ipv6=$hasIpv6,ipv4Ok=$ipv4Confirmed,privDns=$privateDns,dataSaver=$dataSaverRestricted,powerSave=$powerSaveMode,doze=$deviceIdleMode"
             ActiveNetworkState(
                 diag = diag,
                 isDefinitelyOffline = !anyInternet,

@@ -93,6 +93,7 @@ import com.instaflow.hasyim56.floating.LinkDetectionResult
 import com.instaflow.hasyim56.floating.LinkSource
 import com.instaflow.hasyim56.floating.OverlayPermissionManager
 import com.instaflow.hasyim56.floating.SocialLinkDetector
+import com.instaflow.hasyim56.ui.components.UpdateNotificationBanner
 import com.instaflow.hasyim56.ui.navigation.AppDestination
 import com.instaflow.hasyim56.ui.navigation.AppTab
 import com.instaflow.hasyim56.ui.navigation.InstaFlowBottomNavBar
@@ -512,6 +513,8 @@ private fun InstaFlowRoot(
     val subtitleJobState by viewModel.subtitleJobState.collectAsState()
     val modelStatuses by viewModel.modelStatuses.collectAsState()
     val modelStorageUsageBytes by viewModel.modelStorageBytes.collectAsState()
+    val updateState by viewModel.updateState.collectAsState()
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
 
     var isContentScrolled by remember { mutableStateOf(false) }
     var lastDarkThemeId by rememberSaveable { mutableStateOf(AppTheme.PITCH_BLACK.id) }
@@ -623,6 +626,9 @@ private fun InstaFlowRoot(
         ) {
             legacyWritePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
+        if (prefs.onboardingCompleted) {
+            viewModel.checkForUpdates(force = false)
+        }
     }
 
     // Handle cold-launch, notification taps, and shared URLs directly without pushing history entries.
@@ -726,12 +732,22 @@ private fun InstaFlowRoot(
                     onBack = { navigator.handleBack() }
                 )
             } else {
-                InstaFlowTopAppBar(
-                    title = navState.currentTab.topBarTitle,
-                    scrolled = isContentScrolled,
-                    onToggleTheme = toggleThemeQuick,
-                    onOpenSettings = { selectTab(AppTab.SETTINGS) }
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    InstaFlowTopAppBar(
+                        title = navState.currentTab.topBarTitle,
+                        scrolled = isContentScrolled,
+                        onToggleTheme = toggleThemeQuick,
+                        onOpenSettings = { selectTab(AppTab.SETTINGS) }
+                    )
+                    UpdateNotificationBanner(
+                        visible = updateState.shouldShowBanner,
+                        release = updateState.availableRelease,
+                        onViewUpdate = { url ->
+                            runCatching { uriHandler.openUri(url) }
+                        },
+                        onDismiss = viewModel::dismissUpdateBanner
+                    )
+                }
             }
         },
         bottomBar = {
@@ -927,6 +943,9 @@ private fun InstaFlowRoot(
                                 viewModel.updateFloatingUiConfig(updatedConfig)
                                 floatingPopupManager?.refreshOverlayStyle()
                             },
+                            updateState = updateState,
+                            onCheckForUpdates = { viewModel.checkForUpdates(force = true) },
+                            onOpenUpdateUrl = { url -> runCatching { uriHandler.openUri(url) } },
                             showInlineTitle = false,
                             scrollToTopTrigger = if (navState.currentTab == AppTab.SETTINGS) navState.tabReselectNonce else 0,
                             onScrolledChange = { isContentScrolled = it }

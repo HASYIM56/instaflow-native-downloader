@@ -20,6 +20,10 @@ import {
   parseAndValidateYouTubeUrl,
 } from './src/utils/youtubeUrl.ts';
 import { createInstaloaderRouter } from './server/instaloaderEngine.ts';
+import {
+  createGitHubUpdateChecker,
+  type GitHubUpdateCheckerOptions,
+} from './server/githubUpdateChecker.ts';
 
 dotenv.config();
 
@@ -37,6 +41,7 @@ export interface ServerConfig {
   maxMediaBytes: number;
   oembedToken: string;
   allowedOrigins: string[];
+  updateCheckerOptions?: GitHubUpdateCheckerOptions;
 }
 
 export function loadConfig(): ServerConfig {
@@ -801,6 +806,41 @@ export function createApiApp(customConfig?: Partial<ServerConfig>) {
     if (job.filePath) fs.rmSync(job.filePath, { force: true });
     jobs.delete(job.id);
     res.json({ deleted: req.params.id });
+  });
+
+  // Isolated GitHub auto-update checker route using dynamic repository metadata
+  const updateChecker = createGitHubUpdateChecker(cfg.updateCheckerOptions);
+  app.get('/api/v1/updates/check', async (req, res) => {
+    const force = req.query.force === '1' || req.query.force === 'true';
+    try {
+      const result = await updateChecker.checkForUpdate(force);
+      res.json(result);
+    } catch {
+      res.status(500).json({
+        status: 'unavailable',
+        currentVersion: updateChecker.metadata.currentVersion,
+        latestVersion: null,
+        hasUpdate: false,
+        fromCache: false,
+        rateLimited: false,
+        retryAfterEpochMs: 0,
+        checkedAtEpochMs: Date.now(),
+        message: 'Gagal memeriksa pembaruan GitHub.',
+        repository: {
+          owner: updateChecker.metadata.owner,
+          repoName: updateChecker.metadata.repoName,
+          fullName: updateChecker.metadata.fullName,
+          repoUrl: updateChecker.metadata.repoUrl,
+          releasesPageUrl: updateChecker.metadata.releasesPageUrl,
+          buildConfigPath: updateChecker.metadata.buildConfigPath,
+          workflowDir: updateChecker.metadata.workflowDir,
+          detectionSource: updateChecker.metadata.detectionSource,
+          allowPrerelease: updateChecker.metadata.allowPrerelease,
+          isConfigured: updateChecker.metadata.isConfigured,
+        },
+        release: null,
+      });
+    }
   });
 
   // Isolated Instaloader image & carousel engine routes (additive; does not alter existing endpoints)

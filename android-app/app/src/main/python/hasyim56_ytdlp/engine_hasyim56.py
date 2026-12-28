@@ -242,6 +242,25 @@ def _is_audio_present(fmt: Dict[str, Any]) -> bool:
     return acodec != "none"
 
 
+def _safe_int(val: Any, default: int = 0) -> int:
+    try:
+        if val is None or isinstance(val, bool):
+            return default
+        return int(float(val))
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_float(val: Any) -> Optional[float]:
+    try:
+        if val is None or isinstance(val, bool):
+            return None
+        parsed = float(val)
+        return parsed if parsed == parsed else None  # guard NaN
+    except (TypeError, ValueError):
+        return None
+
+
 def _probe_format_size_bytes(
     fmt: Dict[str, Any],
     info: Dict[str, Any],
@@ -250,11 +269,11 @@ def _probe_format_size_bytes(
     probe_budget: Optional[Dict[str, Any]] = None,
 ) -> Tuple[int, bool, str]:
     """Resolve exact filesize, bounded HTTP Content-Length via HEAD/Range, or bitrate*duration estimate."""
-    explicit = int(fmt.get("filesize") or 0)
+    explicit = _safe_int(fmt.get("filesize"))
     if explicit > 0:
         return explicit, False, "exact"
 
-    approx = int(fmt.get("filesize_approx") or 0)
+    approx = _safe_int(fmt.get("filesize_approx"))
     if approx > 0:
         return approx, True, "estimated"
 
@@ -462,31 +481,72 @@ def _normalize_formats(
             return
         seen_ids.add(opt_id)
         v_size, v_est, v_src = _probe_format_size_bytes(fmt, info, ydl, size_cache, probe_budget)
-        total_size = v_size + (best_audio_size if include_audio_track_size and v_size > 0 and best_audio_size > 0 else 0)
-        est = v_est or (include_audio_track_size and best_audio_est)
-        src = "estimated" if est and total_size > 0 else v_src
-        w = int(fmt.get("width") or 0)
-        h = int(fmt.get("height") or 0)
+        if include_audio_track_size and v_size > 0 and best_audio_size > 0:
+            total_size = v_size + best_audio_size
+            est = v_est or best_audio_est
+            src = "estimated" if est else v_src
+        elif v_size > 0:
+            total_size = v_size
+            est = v_est
+            src = v_src
+        else:
+            total_size = 0
+            est = False
+            src = "unknown"
+        w = _safe_int(fmt.get("width"))
+        h = _safe_int(fmt.get("height"))
         if not w and not h and max_dash_h > 0 and _is_audio_present(fmt):
             w, h = max_dash_w, max_dash_h
-        res_str = f"{w}x{h}" if (w and h) else (f"{h}p" if h else ("1080x1350" if media_type == "POST" else "1080x1920"))
-        vcodec_raw = str(fmt.get("vcodec") or "H.264")
-        acodec_raw = str(fmt.get("acodec") or ("AAC" if _is_audio_present(fmt) else "none"))
+        res_str = f"{w}x{h}" if (w and h) else (f"{h}p" if h else "")
+        raw_vcodec = fmt.get("vcodec")
+        raw_acodec = fmt.get("acodec")
+        vcodec_str = str(raw_vcodec).strip() if raw_vcodec and str(raw_vcodec).lower() != "none" else ""
+        acodec_str = str(raw_acodec).strip() if raw_acodec and str(raw_acodec).lower() != "none" else ""
+        has_audio_flag = _is_audio_present(fmt) or include_audio_track_size
+        actual_ext = str(fmt.get("ext") or "mp4").lower()
+        fps_val = _safe_float(fmt.get("fps"))
+        if fps_val is not None and fps_val <= 0:
+            fps_val = None
+        codec_parts = [c for c in (vcodec_str, acodec_str if has_audio_flag else "") if c]
+        codec_display = " + ".join(codec_parts) if codec_parts else ""
+        bitrate_raw = _safe_float(fmt.get("tbr")) or _safe_float(fmt.get("vbr"))
+        bitrate_kbps = int(round(bitrate_raw)) if bitrate_raw and bitrate_raw > 0 else 0
+        # Build clear human-readable label while retaining raw format_id internally
+        human_parts = []
+        if res_str:
+            short_edge = min(w, h) if (w and h) else h
+            human_parts.append(f"{short_edge}p" if short_edge > 0 else res_str)
+        elif label:
+            human_parts.append(label)
+        if fps_val is not None:
+            human_parts.append(f"{int(round(fps_val))} fps" if abs(fps_val - round(fps_val)) < 0.05 else f"{fps_val:.1f} fps")
+        if actual_ext:
+            human_parts.append(actual_ext.upper())
+        human_parts.append("Video + Audio" if has_audio_flag else "Video Only")
+        display_label = " · ".join(human_parts) if human_parts else label
         video_results.append(
             {
                 "id": opt_id,
-                "label": label,
-                "container": "mp4",
+                "label": display_label,
+                "container": actual_ext,
                 "resolution": res_str,
-                "codec": f"{vcodec_raw} + {acodec_raw}",
+                "codec": codec_display,
                 "sizeBytes": total_size,
                 "sizeEstimated": est,
                 "sizeSource": src,
-                "hasAudio": _is_audio_present(fmt) or include_audio_track_size,
+                "hasVideo": True,
+                "hasAudio": has_audio_flag,
                 "isAudioOnly": False,
-                "bitrateKbps": int(round(float(fmt.get("tbr") or fmt.get("vbr") or 0))),
-                "verifiedBitrate": bool(fmt.get("tbr") or fmt.get("vbr")),
+                "requiresMuxing": bool(include_audio_track_size),
+                "bitrateKbps": bitrate_kbps,
+                "verifiedBitrate": bitrate_kbps > 0,
                 "qualityTag": quality_tag,
+                "fps": fps_val,
+                "dynamicRange": str(fmt.get("dynamic_range") or "").strip() or None,
+                "aspectRatio": f"{w}:{h}" if (w and h) else None,
+                "rawFormatId": str(fmt.get("format_id") or "").strip() or None,
+                "formatNote": str(fmt.get("format_note") or "").strip() or None,
+                "protocol": str(fmt.get("protocol") or "").strip() or None,
             }
         )
 
@@ -545,23 +605,33 @@ def _normalize_formats(
             include_audio = can_mux_separate and not _is_audio_present(lowest_fmt) and best_audio is not None
             _add_video_option("video_lowest", "Lowest Available Video", "Lowest", lowest_fmt, include_audio_track_size=include_audio)
 
-    if not video_results:
+    if not video_results and (info.get("url") or info.get("ext")):
         fallback_size, fallback_est, fallback_src = _probe_format_size_bytes(info, info, ydl, size_cache, probe_budget)
+        fb_w = _safe_int(info.get("width"))
+        fb_h = _safe_int(info.get("height"))
+        fb_res = f"{fb_w}x{fb_h}" if (fb_w and fb_h) else (f"{fb_h}p" if fb_h else "")
+        fb_vcodec = str(info.get("vcodec") or "").strip()
+        fb_acodec = str(info.get("acodec") or "").strip()
+        fb_has_audio = _is_audio_present(info) if "acodec" in info else False
+        fb_ext = str(info.get("ext") or "").lower()
+        fb_codec_parts = [c for c in (fb_vcodec if fb_vcodec.lower() != "none" else "", fb_acodec if fb_acodec.lower() != "none" else "") if c]
+        fb_label_parts = [p for p in (f"{min(fb_w, fb_h)}p" if (fb_w and fb_h) else "", fb_ext.upper(), "Video + Audio" if fb_has_audio else "") if p]
         video_results.append(
             {
                 "id": "hd_1080p",
-                "label": "1080p Full HD MP4",
-                "container": "mp4",
-                "resolution": "1080x1350" if media_type == "POST" else "1080x1920",
-                "codec": "H.264 + AAC",
+                "label": " · ".join(fb_label_parts) if fb_label_parts else "Sumber Media",
+                "container": fb_ext or "mp4",
+                "resolution": fb_res,
+                "codec": " + ".join(fb_codec_parts),
                 "sizeBytes": fallback_size,
                 "sizeEstimated": fallback_est,
                 "sizeSource": fallback_src,
-                "hasAudio": True,
+                "hasVideo": _is_video_present(info),
+                "hasAudio": fb_has_audio,
                 "isAudioOnly": False,
-                "bitrateKbps": 0,
-                "verifiedBitrate": False,
-                "qualityTag": "Best",
+                "bitrateKbps": int(round(_safe_float(info.get("tbr")) or 0.0)),
+                "verifiedBitrate": bool(_safe_float(info.get("tbr"))),
+                "qualityTag": "Source",
             }
         )
 
@@ -776,13 +846,30 @@ def _cleanup_files_safe(*paths: Optional[str]) -> None:
             pass
 
 
+def _matches_job_prefix(candidate_path: str, base_prefix: str) -> bool:
+    return (
+        candidate_path == base_prefix
+        or candidate_path.startswith(base_prefix + ".")
+        or candidate_path.startswith(base_prefix + "_")
+    )
+
+
 def _cleanup_prefix_temp_files(base_prefix: str) -> None:
+    if not base_prefix:
+        return
     for candidate in glob.glob(base_prefix + "*"):
-        if os.path.isfile(candidate):
+        if os.path.isfile(candidate) and _matches_job_prefix(candidate, base_prefix):
             try:
                 os.remove(candidate)
             except OSError:
                 pass
+    try:
+        parent_dir = os.path.dirname(base_prefix)
+        tmp_dir = os.path.join(parent_dir, ".tmp")
+        if os.path.isdir(tmp_dir) and not os.listdir(tmp_dir):
+            os.rmdir(tmp_dir)
+    except OSError:
+        pass
 
 
 def _validate_downloaded_file(file_path: str) -> int:
@@ -1150,7 +1237,7 @@ def inspect_media_hasyim56(
         if isinstance(ts, (int, float)) and ts > 0:
             published_at = datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat().replace("+00:00", "Z")
         else:
-            published_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            published_at = ""
 
         available_raw_for_tracks = [f for f in (info.get("formats") or []) if isinstance(f, dict)]
         audio_tracks = extract_audio_tracks_hasyim56(available_raw_for_tracks)
@@ -1170,7 +1257,7 @@ def inspect_media_hasyim56(
             "authorName": author_name,
             "caption": caption,
             "thumbnailUrl": best_thumb,
-            "durationSec": float(info.get("duration") or 0),
+            "durationSec": _safe_float(info.get("duration")) if (_safe_float(info.get("duration")) or -1) >= 0 else None,
             "publishedAt": published_at,
             "sourceMode": "embedded_ytdlp_chaquopy",
             "requiresAuth": False,
@@ -1343,7 +1430,20 @@ def start_download_hasyim56(
                         retryable=False,
                         stage="VALIDATING",
                     )
-            if not is_audio_format_id(format_id) and not has_ffmpeg and not can_native_mux:
+                if not is_youtube and not is_audio_format_id(format_id) and check_raw:
+                    c_prog_chk, _, c_aud_chk = classify_available_formats_hasyim56(check_raw)
+                    manual_raw_id = format_id[4:].strip() if format_id.lower().startswith("fmt:") else ""
+                    manual_fmt = next(
+                        (f for f in check_raw if str(f.get("format_id") or "").strip() == manual_raw_id),
+                        None,
+                    ) if manual_raw_id else None
+                    manual_has_audio = bool(
+                        manual_fmt is not None
+                        and str(manual_fmt.get("acodec") or "").strip().lower() not in ("", "none")
+                    )
+                    if manual_has_audio or (c_prog_chk and len(c_aud_chk) <= 1):
+                        selected_audio_id = None
+            if selected_audio_id and not is_audio_format_id(format_id) and not has_ffmpeg and not can_native_mux:
                 raise Hasyim56EngineError(
                     "FFMPEG_UNAVAILABLE",
                     "Merging a manually selected audio track with video requires FFmpeg or the native stream muxer.",
@@ -1352,11 +1452,13 @@ def start_download_hasyim56(
                 )
 
         def _resolve_stream_output_file(prepared_path: str, stream_prefix: str) -> str:
-            if prepared_path and os.path.isfile(prepared_path) and not prepared_path.endswith((".part", ".ytdl", ".tmp")):
+            if prepared_path and os.path.isfile(prepared_path) and not prepared_path.endswith((".part", ".ytdl", ".tmp", ".aria2")):
                 return prepared_path
             matches = [
                 p for p in glob.glob(stream_prefix + "*")
-                if os.path.isfile(p) and not p.endswith((".part", ".ytdl", ".tmp"))
+                if os.path.isfile(p)
+                and _matches_job_prefix(p, stream_prefix)
+                and not p.endswith((".part", ".ytdl", ".tmp", ".aria2"))
             ]
             if matches:
                 matches.sort(key=lambda p: os.path.getsize(p), reverse=True)
@@ -1533,7 +1635,9 @@ def start_download_hasyim56(
             video_selectors: List[str] = []
             if picked_v.get("format_id"):
                 video_selectors.append(str(picked_v["format_id"]))
-            video_selectors.append("bestvideo[ext=mp4]/bestvideo")
+            video_selectors.append(
+                "bestvideo[vcodec^=avc1][ext=mp4]/bestvideo[vcodec^=h264][ext=mp4]/bestvideo[ext=mp4]/bestvideo"
+            )
             audio_selectors: List[str] = []
             if selected_audio_id:
                 # Strictly download ONLY the user-selected audio track; never fall back to another track.
@@ -1582,8 +1686,20 @@ def start_download_hasyim56(
                 v_size = os.path.getsize(v_path)
                 a_size = os.path.getsize(a_path)
                 info_unwrapped = _unwrap_primary_entry(v_info)
-                fallback_handle = "@youtube_creator" if is_youtube else "@instagram_creator"
-                raw_handle = str(info_unwrapped.get("channel") or info_unwrapped.get("uploader_id") or fallback_handle)
+                fallback_handle = (
+                    "@tiktok_creator"
+                    if is_tiktok
+                    else (
+                        "@facebook_creator"
+                        if is_facebook
+                        else ("@youtube_creator" if is_youtube else "@instagram_creator")
+                    )
+                )
+                raw_handle = str(
+                    (info_unwrapped.get("uploader_id") or info_unwrapped.get("uploader") or info_unwrapped.get("channel") or fallback_handle)
+                    if (is_tiktok or is_facebook)
+                    else (info_unwrapped.get("channel") or info_unwrapped.get("uploader_id") or fallback_handle)
+                )
                 if not raw_handle.startswith("@"):
                     raw_handle = "@" + raw_handle.lstrip("@")
 
@@ -1733,9 +1849,14 @@ def start_download_hasyim56(
                 ) from original_exc
 
             if not candidates:
+                stale_note = (
+                    "The previously selected format is no longer available after re-inspecting; please inspect again and choose an available format. "
+                    if str(format_id or "").lower().startswith("fmt:")
+                    else ""
+                )
                 raise Hasyim56EngineError(
                     "FORMAT_UNAVAILABLE",
-                    f"Requested format is not available for this media ({summary}). {original_exc}",
+                    f"{stale_note}Requested format is not available for this media ({summary}). {original_exc}",
                     retryable=False,
                     stage="EXTRACTING",
                 ) from original_exc
@@ -1846,6 +1967,24 @@ def start_download_hasyim56(
                 platform=platform,
                 audio_format_id=selected_audio_id,
             )
+            if (
+                not selected_audio_id
+                and str(format_id or "").lower().startswith("fmt:")
+                and isinstance(cached_info, dict)
+                and cached_info.get("formats")
+            ):
+                manual_raw_id = format_id[4:].strip()
+                manual_fmt = next(
+                    (
+                        f for f in (_unwrap_primary_entry(cached_info).get("formats") or [])
+                        if isinstance(f, dict) and str(f.get("format_id") or "").strip() == manual_raw_id
+                    ),
+                    None,
+                )
+                if manual_fmt is not None:
+                    m_acodec = str(manual_fmt.get("acodec") or "").strip().lower()
+                    if m_acodec not in ("", "none"):
+                        opts["format"] = manual_raw_id
             opts["logger"] = Hasyim56YdlLogger()
             opts["progress_hooks"] = [
                 make_progress_hook_hasyim56(
@@ -1981,7 +2120,9 @@ def start_download_hasyim56(
             prefix = os.path.join(os.path.realpath(work_dir), f"{file_prefix}_{post_id}_{job_id}")
             matches = [
                 p for p in glob.glob(prefix + "*")
-                if os.path.isfile(p) and not p.endswith((".part", ".ytdl", ".tmp"))
+                if os.path.isfile(p)
+                and _matches_job_prefix(p, prefix)
+                and not p.endswith((".part", ".ytdl", ".tmp", ".aria2"))
             ]
             if matches:
                 final_path = matches[0]
@@ -1990,7 +2131,7 @@ def start_download_hasyim56(
 
         # Safety net: if yt-dlp returned a video-only stream while audio-only streams exist and native muxer is ready,
         # fetch the matching audio track and request native muxing so audio is never silently lost.
-        if can_native_mux and str(info.get("acodec") or "").lower() == "none":
+        if can_native_mux and not is_audio_format_id(format_id) and str(info.get("acodec") or "").lower() == "none":
             avail_after = [f for f in (info.get("formats") or raw_info.get("formats") or []) if isinstance(f, dict)]
             _, _, a_only_after = classify_available_formats_hasyim56(avail_after)
             if a_only_after:
@@ -2015,18 +2156,30 @@ def start_download_hasyim56(
 
         verified_audio_track_meta: Optional[Dict[str, Any]] = None
         if selected_audio_id:
-            ok_track, verified_audio_track_meta, mismatch_reason = verify_selected_audio_track_hasyim56(
-                selected_audio_id,
-                info,
+            avail_verify = [f for f in (info.get("formats") or raw_info.get("formats") or []) if isinstance(f, dict)]
+            _, _, a_only_verify = classify_available_formats_hasyim56(avail_verify)
+            acodec_now = str(info.get("acodec") or "").strip().lower()
+            vcodec_now = str(info.get("vcodec") or "").strip().lower()
+            is_single_track_progressive = (
+                not is_youtube
+                and not is_audio_format_id(format_id)
+                and len(a_only_verify) <= 1
+                and vcodec_now not in ("", "none")
+                and acodec_now not in ("", "none")
             )
-            if not ok_track:
-                _cleanup_files_safe(final_path)
-                raise Hasyim56EngineError(
-                    "AUDIO_TRACK_MISMATCH",
-                    mismatch_reason or "Downloaded audio track did not match the selected track.",
-                    retryable=False,
-                    stage="FINALIZING",
+            if not is_single_track_progressive:
+                ok_track, verified_audio_track_meta, mismatch_reason = verify_selected_audio_track_hasyim56(
+                    selected_audio_id,
+                    info,
                 )
+                if not ok_track:
+                    _cleanup_files_safe(final_path)
+                    raise Hasyim56EngineError(
+                        "AUDIO_TRACK_MISMATCH",
+                        mismatch_reason or "Downloaded audio track did not match the selected track.",
+                        retryable=False,
+                        stage="FINALIZING",
+                    )
 
         actual_ext = os.path.splitext(final_path)[1].lstrip(".").lower() or ext
         fallback_handle = (

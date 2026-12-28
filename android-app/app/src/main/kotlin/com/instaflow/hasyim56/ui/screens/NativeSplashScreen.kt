@@ -336,6 +336,48 @@ fun resolveSplashPalette(tokens: MochiThemeTokens): SplashPalette = when (tokens
         playBg = Color(0x22E5BE5C),
         playBorder = Color(0x55E5BE5C)
     )
+
+    AppTheme.DARK_SMOOTH_MINT -> SplashPalette(
+        bgPure = Color(0xFF000000),
+        instaText = Color(0xFFE7ECEA),
+        instaShadow = Color(0x298AD6BE),
+        flowGradient = listOf(
+            Color(0xFFC8EFE2),
+            Color(0xFF9DE0CA),
+            Color(0xFF8AD6BE),
+            Color(0xFFC8EFE2),
+            Color(0xFF6AB59E)
+        ),
+        glowColor = Color(0xFF8AD6BE),
+        cardTop = Color(0xD9111416),
+        cardBottom = Color(0xC80B0D0E),
+        cardBorder = Color(0x1FFFFFFF),
+        labelMuted = Color(0xFFA2B0AC),
+        textStrong = Color(0xFFE7ECEA),
+        skeletonStrong = Color(0x248AD6BE),
+        skeletonSoft = Color(0x14FFFFFF),
+        mediaBgTop = Color(0x1A8AD6BE),
+        mediaBgBottom = Color(0x0A000000),
+        mediaBorder = Color(0x2B8AD6BE),
+        glassBg = Color(0x148AD6BE),
+        glassBorder = Color(0x368AD6BE),
+        creditMuted = Color(0xFF73827E),
+        creditLink = Color(0xFF9DE0CA),
+        particleColor = Color(0xFF8AD6BE),
+        rippleColor = Color(0x478AD6BE),
+        widgetAccent = Color(0xFF8AD6BE),
+        storyRingColors = listOf(
+            Color(0xFFC8EFE2),
+            Color(0xFF8AD6BE),
+            Color(0x268AD6BE),
+            Color(0xFF6AB59E),
+            Color(0xFFC8EFE2)
+        ),
+        storyCoreBg = Color(0xFF0B0D0E),
+        storyCoreBorder = Color(0xFF000000),
+        playBg = Color(0x1F8AD6BE),
+        playBorder = Color(0x478AD6BE)
+    )
 }
 
 private data class SplashParticle(

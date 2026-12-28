@@ -43,7 +43,10 @@ data class VideoProbeInfo(
     val hasAudio: Boolean,
     val audioCodec: String?,
     val hasSubtitleStream: Boolean = false,
-    val bitrateBps: Long = 0L
+    val bitrateBps: Long = 0L,
+    val pixelFormat: String? = null,
+    val fps: Double? = null,
+    val formatName: String? = null
 ) {
     val displayWidth: Int
         get() = if (rotationDegrees == 90 || rotationDegrees == 270) height else width
@@ -190,6 +193,9 @@ class FFmpegKitBackend : FFmpegBackend {
         var hasAudio = false
         var audioCodec: String? = null
         var hasSubtitle = false
+        var pixelFormat: String? = null
+        var fps: Double? = null
+        val formatName = runCatching { info.format }.getOrNull()?.takeIf { it.isNotBlank() }
 
         streamList.forEachIndexed { idx, stream ->
             val streamType = stream.type?.lowercase(Locale.US)
@@ -212,6 +218,22 @@ class FFmpegKitBackend : FFmpegBackend {
                         videoCodec = stream.codec
                         width = (stream.width ?: 0L).toInt().coerceAtLeast(0)
                         height = (stream.height ?: 0L).toInt().coerceAtLeast(0)
+                        pixelFormat = runCatching { stream.getStringProperty("pix_fmt") }.getOrNull()
+                            ?.takeIf { it.isNotBlank() && it != "null" }
+                        val rawRate = runCatching { stream.averageFrameRate }.getOrNull()
+                            ?.takeIf { it.isNotBlank() && it != "0/0" }
+                            ?: runCatching { stream.realFrameRate }.getOrNull()
+                                ?.takeIf { it.isNotBlank() && it != "0/0" }
+                        if (rawRate != null) {
+                            val parts = rawRate.split("/")
+                            fps = if (parts.size == 2) {
+                                val n = parts[0].toDoubleOrNull()
+                                val d = parts[1].toDoubleOrNull()
+                                if (n != null && d != null && d > 0.0 && n > 0.0) n / d else null
+                            } else {
+                                rawRate.toDoubleOrNull()?.takeIf { it > 0.0 }
+                            }
+                        }
                         val directRotStr = runCatching { stream.getStringProperty("rotation") }.getOrNull()
                         val directRotNum = runCatching { stream.getNumberProperty("rotation") }.getOrNull()
                         val tags = runCatching { stream.tags }.getOrNull()
@@ -238,9 +260,9 @@ class FFmpegKitBackend : FFmpegBackend {
 
         InstaFlowLog.i(
             TAG,
-            "FFprobe summary path=$filePath rc=$rc streams=${streamList.size} hasVideo=$hasVideo " +
-                "videoCodec=$videoCodec ${width}x${height} rot=$rotation hasAudio=$hasAudio " +
-                "audioCodec=$audioCodec durationMs=$durationMs bitrateBps=$bitrateBps"
+            "FFprobe summary path=$filePath rc=$rc format=$formatName streams=${streamList.size} " +
+                "hasVideo=$hasVideo videoCodec=$videoCodec pixFmt=$pixelFormat fps=$fps ${width}x${height} " +
+                "rot=$rotation hasAudio=$hasAudio audioCodec=$audioCodec durationMs=$durationMs bitrateBps=$bitrateBps"
         )
 
         return VideoProbeInfo(
@@ -253,7 +275,10 @@ class FFmpegKitBackend : FFmpegBackend {
             hasAudio = hasAudio,
             audioCodec = audioCodec,
             hasSubtitleStream = hasSubtitle,
-            bitrateBps = bitrateBps
+            bitrateBps = bitrateBps,
+            pixelFormat = pixelFormat,
+            fps = fps,
+            formatName = formatName
         )
     }
 
@@ -847,7 +872,8 @@ class FFmpegProcessor(
         isoLanguage: String,
         probeInfo: VideoProbeInfo
     ): List<CommandPlan> {
-        val copyCompatibleAudio = probeInfo.audioCodec?.lowercase(Locale.US) in setOf("aac", "mp3", "alac")
+        val audioLower = probeInfo.audioCodec?.lowercase(Locale.US).orEmpty()
+        val copyCompatibleAudio = audioLower in setOf("aac", "mp3", "alac") || audioLower.startsWith("mp4a")
         val fastCopyArgs = buildList {
             add("-y")
             add("-i"); add(inputVideoFile.absolutePath)
@@ -928,7 +954,8 @@ class FFmpegProcessor(
             "ass=$escapedAssPath"
         }
         val bitrate = resolveVideoBitrate(probeInfo)
-        val copyAudio = probeInfo.audioCodec.equals("aac", ignoreCase = true)
+        val hardAudioLower = probeInfo.audioCodec?.lowercase(Locale.US).orEmpty()
+        val copyAudio = hardAudioLower == "aac" || hardAudioLower.startsWith("mp4a")
 
         fun createPlanArgs(videoEncoder: String): Array<String> = buildList {
             add("-y")

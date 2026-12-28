@@ -488,12 +488,30 @@ class Hasyim56YtDlpService(
             container = resultObj.optString("container", "mp4")
         }
 
-        if (!tempFile.isFile || tempFile.length() <= 0L) {
+        val lowerTempName = tempFile.name.lowercase()
+        val isTempArtifact = lowerTempName.endsWith(".part") ||
+            lowerTempName.endsWith(".ytdl") ||
+            lowerTempName.endsWith(".tmp") ||
+            lowerTempName.endsWith(".aria2")
+        val looksLikeHtml = runCatching {
+            val head = ByteArray(128)
+            val read = tempFile.inputStream().use { it.read(head) }
+            if (read <= 0) false else {
+                val prefix = String(head, 0, read, Charsets.UTF_8).trimStart().lowercase()
+                prefix.startsWith("<!doctype html") || prefix.startsWith("<html")
+            }
+        }.getOrDefault(false)
+        if (!tempFile.isFile || tempFile.length() <= 0L || isTempArtifact || looksLikeHtml) {
+            val reason = when {
+                isTempArtifact -> "Downloaded file is an incomplete temporary artifact"
+                looksLikeHtml -> "Downloaded file contains HTML error content instead of media"
+                else -> "Downloaded media file is empty or missing"
+            }
             val failed = updateJob(jobId) {
                 copy(
                     stage = Hasyim56JobStage.FAILED,
                     errorCode = "OUTPUT_INVALID",
-                    errorMessage = "Downloaded media file is empty or missing",
+                    errorMessage = reason,
                     message = "Invalid output file"
                 )
             }

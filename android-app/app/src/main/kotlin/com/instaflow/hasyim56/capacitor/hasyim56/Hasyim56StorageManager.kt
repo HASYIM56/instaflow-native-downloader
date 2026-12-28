@@ -120,7 +120,18 @@ class Hasyim56StorageManager(
             throw IOException("Processed media file is missing or empty: ${sourceFile.name}")
         }
 
-        val cleanName = desiredFileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val rawBase = File(desiredFileName).name
+        val dotIdx = rawBase.lastIndexOf('.')
+        val stem = (if (dotIdx > 0) rawBase.substring(0, dotIdx) else rawBase)
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('_', '.', ' ')
+            .ifBlank { "instaflow_media" }
+            .take(160)
+        val ext = (if (dotIdx > 0 && dotIdx < rawBase.lastIndex) rawBase.substring(dotIdx + 1) else container)
+            .replace(Regex("[^A-Za-z0-9]"), "")
+            .lowercase()
+            .take(12)
+        val cleanName = if (ext.isNotEmpty()) "$stem.$ext" else stem
         val safeSub = sanitizeSubFolder(subFolder)
         val totalBytes = sourceFile.length()
         val safTreeUri = getPersistedTreeUri()

@@ -65,6 +65,34 @@ import androidx.compose.ui.unit.sp
 import com.instaflow.hasyim56.domain.model.AppTheme
 
 /**
+ * Calm absolute-black backdrop with a restrained top radial mint wash
+ * rendered strictly when the Dark Smooth Mint theme is active.
+ */
+@Composable
+fun MintAmbientBackdrop(modifier: Modifier = Modifier) {
+    val tokens = AppThemeTokens.current
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .background(tokens.bgVoid)
+    ) {
+        val w = size.width
+        val h = size.height
+
+        // Top-center restrained mint atmospheric wash matching reference body gradient
+        drawRect(
+            brush = Brush.radialGradient(
+                0.0f to Color(0x108AD6BE),
+                0.42f to Color(0x068AD6BE),
+                0.78f to Color.Transparent,
+                center = Offset(w * 0.50f, -h * 0.08f),
+                radius = maxOf(w, h) * 0.68f
+            )
+        )
+    }
+}
+
+/**
  * Ambient layered obsidian backdrop with pale-gold radial mesh lighting and subtle
  * architectural 64dp grid rendered strictly when the Veloris theme is active.
  */
@@ -342,11 +370,17 @@ fun TactileSurfaceCard(
     content: @Composable () -> Unit
 ) {
     val tokens = AppThemeTokens.current
-    val resolvedRadius = if (tokens.isVelorisStyle) minOf(cornerRadius, 18.dp) else cornerRadius
+    val resolvedRadius = when {
+        tokens.isVelorisStyle -> minOf(cornerRadius, 18.dp)
+        tokens.isMintStyle -> minOf(cornerRadius, 26.dp)
+        else -> cornerRadius
+    }
     val shape = RoundedCornerShape(resolvedRadius)
     val borderColor = when {
         tokens.isVelorisStyle && highlighted -> tokens.accentBorder
         tokens.isVelorisStyle -> tokens.borderSubtle
+        tokens.isMintStyle && highlighted -> tokens.accentBorderSoft
+        tokens.isMintStyle -> tokens.borderSubtle
         highlighted -> tokens.borderMedium
         else -> tokens.borderSubtle
     }
@@ -372,6 +406,12 @@ fun TactileSurfaceCard(
                         )
                         tokens.isVelorisStyle -> Brush.verticalGradient(
                             colors = listOf(tokens.bgCardHover.copy(alpha = 0.92f), tokens.bgCard)
+                        )
+                        tokens.isMintStyle && highlighted -> Brush.verticalGradient(
+                            colors = listOf(tokens.bgCardHover, tokens.bgCard)
+                        )
+                        tokens.isMintStyle -> Brush.verticalGradient(
+                            colors = listOf(tokens.bgCard, tokens.bgCard)
                         )
                         tokens.isCartoonStyle -> Brush.verticalGradient(
                             colors = listOf(tokens.bgCardHover.copy(alpha = 0.75f), tokens.bgCard)
@@ -430,7 +470,11 @@ fun TactileActionButton(
         ),
         label = "tactileBtnScale"
     )
-    val buttonShape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape
+    val buttonShape = when {
+        tokens.isVelorisStyle -> RoundedCornerShape(12.dp)
+        tokens.isMintStyle -> RoundedCornerShape(18.dp)
+        else -> CircleShape
+    }
 
     Box(
         modifier = modifier
@@ -529,8 +573,8 @@ fun TactileActionButton(
                 colors = ButtonDefaults.buttonColors(
                     containerColor = tokens.accent,
                     contentColor = tokens.onAccent,
-                    disabledContainerColor = tokens.accent.copy(alpha = 0.55f),
-                    disabledContentColor = tokens.onAccent.copy(alpha = 0.7f)
+                    disabledContainerColor = if (tokens.isMintStyle) tokens.bgPill else tokens.accent.copy(alpha = 0.55f),
+                    disabledContentColor = if (tokens.isMintStyle) tokens.textTertiary else tokens.onAccent.copy(alpha = 0.7f)
                 ),
                 content = content
             )
@@ -630,12 +674,17 @@ private fun ThemePreviewCard(
         targetValue = when {
             selected -> tokens.accent
             theme == AppTheme.VELORIS -> preview.accentBorderSoft
+            theme == AppTheme.DARK_SMOOTH_MINT -> preview.accentBorderSoft
             else -> tokens.borderSubtle
         },
         label = "themeCardBorder_${theme.id}"
     )
     val cardBg by animateColorAsState(
-        targetValue = if (selected) tokens.bgPill else tokens.bgElevated,
+        targetValue = when {
+            selected && tokens.isMintStyle -> tokens.accentTint
+            selected -> tokens.bgPill
+            else -> tokens.bgElevated
+        },
         label = "themeCardBg_${theme.id}"
     )
     val scale by animateFloatAsState(
@@ -646,7 +695,11 @@ private fun ThemePreviewCard(
         ),
         label = "themeCardScale_${theme.id}"
     )
-    val cardCorner = if (tokens.isVelorisStyle || theme == AppTheme.VELORIS) 16.dp else 22.dp
+    val cardCorner = when {
+        tokens.isVelorisStyle || theme == AppTheme.VELORIS -> 16.dp
+        tokens.isMintStyle || theme == AppTheme.DARK_SMOOTH_MINT -> 24.dp
+        else -> 22.dp
+    }
 
     Column(
         modifier = modifier
@@ -664,22 +717,44 @@ private fun ThemePreviewCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (featured) 86.dp else 74.dp)
-                .clip(RoundedCornerShape(if (preview.isVelorisStyle) 12.dp else 15.dp))
+                .clip(
+                    RoundedCornerShape(
+                        when {
+                            preview.isVelorisStyle -> 12.dp
+                            preview.isMintStyle -> 16.dp
+                            else -> 15.dp
+                        }
+                    )
+                )
                 .background(
-                    if (preview.isVelorisStyle) {
-                        Brush.radialGradient(
+                    when {
+                        preview.isVelorisStyle -> Brush.radialGradient(
                             colors = listOf(Color(0x36E5BE5C), preview.bgVoid),
                             center = Offset(140f, 0f),
                             radius = 320f
                         )
-                    } else {
-                        Brush.verticalGradient(colors = listOf(preview.bgBase, preview.bgBase))
+                        preview.isMintStyle -> Brush.radialGradient(
+                            colors = listOf(Color(0x1E8AD6BE), preview.bgVoid),
+                            center = Offset(140f, 0f),
+                            radius = 340f
+                        )
+                        else -> Brush.verticalGradient(colors = listOf(preview.bgBase, preview.bgBase))
                     }
                 )
                 .border(
                     1.dp,
-                    if (preview.isVelorisStyle) preview.accentBorder else preview.borderMedium,
-                    RoundedCornerShape(if (preview.isVelorisStyle) 12.dp else 15.dp)
+                    when {
+                        preview.isVelorisStyle -> preview.accentBorder
+                        preview.isMintStyle -> preview.accentBorderSoft
+                        else -> preview.borderMedium
+                    },
+                    RoundedCornerShape(
+                        when {
+                            preview.isVelorisStyle -> 12.dp
+                            preview.isMintStyle -> 16.dp
+                            else -> 15.dp
+                        }
+                    )
                 )
                 .padding(if (featured) 10.dp else 8.dp)
         ) {
@@ -721,12 +796,12 @@ private fun ThemePreviewCard(
                     Box(
                         modifier = Modifier
                             .background(
-                                if (preview.isVelorisStyle) preview.accentTint else preview.bgPill,
+                                if (preview.isVelorisStyle || preview.isMintStyle) preview.accentTint else preview.bgPill,
                                 CircleShape
                             )
                             .border(
                                 0.8.dp,
-                                if (preview.isVelorisStyle) preview.accentBorderSoft else preview.borderSubtle,
+                                if (preview.isVelorisStyle || preview.isMintStyle) preview.accentBorderSoft else preview.borderSubtle,
                                 CircleShape
                             )
                             .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -736,7 +811,11 @@ private fun ThemePreviewCard(
                             fontFamily = preview.monoFontFamily,
                             fontSize = 8.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (preview.isVelorisStyle) preview.accentCream else preview.textSecondary
+                            color = when {
+                                preview.isVelorisStyle -> preview.accentCream
+                                preview.isMintStyle -> preview.accent
+                                else -> preview.textSecondary
+                            }
                         )
                     }
                 }
@@ -834,7 +913,10 @@ private fun ThemePreviewCard(
             ) {
                 Text(
                     text = theme.label,
-                    fontFamily = if (theme == AppTheme.VELORIS) preview.displayFontFamily else MaterialTheme.typography.titleSmall.fontFamily,
+                    fontFamily = when (theme) {
+                        AppTheme.VELORIS, AppTheme.DARK_SMOOTH_MINT -> preview.displayFontFamily
+                        else -> MaterialTheme.typography.titleSmall.fontFamily
+                    },
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.textPrimary,

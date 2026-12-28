@@ -191,6 +191,12 @@ enum class AppTheme(
         label = "Veloris",
         description = "Pure Obsidian Gold & M3 surfaces with Bricolage Grotesque & IBM Plex Mono",
         isDark = true
+    ),
+    DARK_SMOOTH_MINT(
+        id = "dark_smooth_mint",
+        label = "Dark Smooth Mint",
+        description = "Absolute black canvas with calm dark tonal layers, controlled mint accents, Nunito & Plus Jakarta Sans",
+        isDark = true
     );
 
     companion object {

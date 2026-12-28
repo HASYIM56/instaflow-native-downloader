@@ -421,7 +421,7 @@ def _estimate_size_bytes(fmt: Dict[str, Any], duration_sec: Optional[float]) -> 
         estimated = int(round((tbr * 1000.0 / 8.0) * duration_sec))
         if estimated > 0:
             return estimated, True, "bitrate_estimate"
-    return 0, True, "unknown"
+    return 0, False, "unknown"
 
 
 def _quality_estimate_label(has_v: bool, has_a: bool, short_px: int, watermarked: bool, abr: Optional[float]) -> str:
@@ -646,7 +646,22 @@ def inspect_tiktok_formats_hasyim56(
         if not _SAFE_FORMAT_ID_RE.match(raw_fid) or raw_fid in seen_manual:
             continue
         seen_manual.add(raw_fid)
-        manual_label = f"Manual: {fmt['qualityEstimate']} [{raw_fid}]"
+        parts = []
+        if fmt.get("qualityEstimate"):
+            parts.append(str(fmt["qualityEstimate"]))
+        if fmt.get("fps"):
+            fps_val = fmt["fps"]
+            parts.append(f"{int(round(fps_val))} fps" if abs(fps_val - round(fps_val)) < 0.05 else f"{fps_val:.1f} fps")
+        ext_val = fmt.get("ext") or fmt.get("container")
+        if ext_val:
+            parts.append(str(ext_val).upper())
+        if fmt.get("hasVideo") and fmt.get("hasAudio"):
+            parts.append("Video + Audio")
+        elif fmt.get("hasVideo"):
+            parts.append("Video Only")
+        elif fmt.get("isAudioOnly"):
+            parts.append("Audio Only")
+        manual_label = " · ".join(parts) if parts else str(fmt.get("qualityEstimate") or "Media")
         options.append(
             _to_option(f"fmt:{raw_fid}", manual_label, "MANUAL", fmt)
         )
@@ -745,6 +760,7 @@ def select_tiktok_adaptive_candidates_hasyim56(
                 return [f"{rid}+bestaudio", "bestvideo*+bestaudio/best"], None
             if native_muxer_available:
                 return [], "NATIVE_MUX_REQUIRED"
+            return [], "FFMPEG_UNAVAILABLE"
         return [rid, build_tiktok_format_selector_hasyim56(format_id, has_ffmpeg=has_ffmpeg)], None
 
     if lower in ("tiktok_best", "tiktok_medium", "tiktok_low"):

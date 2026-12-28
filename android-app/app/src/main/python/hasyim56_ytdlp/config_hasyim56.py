@@ -989,8 +989,17 @@ def build_ydl_options_hasyim56(
         # Force IPv4 (--force-ipv4 equivalent) to avoid broken IPv6 routing stalls on Android ISPs
         opts["source_address"] = "0.0.0.0"
 
-    if config.work_dir and not (output_template and os.path.isabs(output_template)):
-        opts["paths"] = {"home": config.work_dir, "temp": config.work_dir}
+    if config.work_dir:
+        real_work_dir = os.path.realpath(config.work_dir)
+        temp_dir = os.path.join(real_work_dir, ".tmp")
+        if not extract_only:
+            try:
+                os.makedirs(real_work_dir, exist_ok=True)
+                os.makedirs(temp_dir, exist_ok=True)
+            except OSError:
+                temp_dir = real_work_dir
+        if not (output_template and os.path.isabs(output_template)):
+            opts["paths"] = {"home": real_work_dir, "temp": temp_dir}
 
     if extract_only:
         # Skip active format-URL probing during metadata inspection to avoid multi-socket hangs
@@ -1016,14 +1025,14 @@ def build_ydl_options_hasyim56(
     if has_ffmpeg and config.ffmpeg_location:
         opts["ffmpeg_location"] = config.ffmpeg_location
         if is_audio_format_id(format_id):
-            target_kbps = parse_audio_bitrate_from_format_id(format_id) or 128
-            opts["postprocessors"] = [
-                {
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": "m4a",
-                    "preferredquality": str(target_kbps),
-                }
-            ]
+            target_kbps = parse_audio_bitrate_from_format_id(format_id)
+            pp: Dict[str, object] = {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "m4a",
+            }
+            if target_kbps is not None and target_kbps > 0:
+                pp["preferredquality"] = str(target_kbps)
+            opts["postprocessors"] = [pp]
         else:
             opts["merge_output_format"] = "mp4"
 

@@ -111,6 +111,7 @@ import com.instaflow.hasyim56.ui.screens.SettingsScreen
 import com.instaflow.hasyim56.ui.state.MainViewModel
 import com.instaflow.hasyim56.ui.theme.AppThemeTokens
 import com.instaflow.hasyim56.ui.theme.InstaFlowTheme
+import com.instaflow.hasyim56.ui.theme.MintAmbientBackdrop
 import com.instaflow.hasyim56.ui.theme.MochiPalettes
 import com.instaflow.hasyim56.ui.theme.ThemeSyncPrefs
 import com.instaflow.hasyim56.ui.theme.VelorisAmbientBackdrop
@@ -695,6 +696,8 @@ private fun InstaFlowRoot(
         ) {
             if (tokens.isVelorisStyle) {
                 VelorisAmbientBackdrop()
+            } else if (tokens.isMintStyle) {
+                MintAmbientBackdrop()
             }
             Box(
                 modifier = Modifier
@@ -720,9 +723,11 @@ private fun InstaFlowRoot(
     ) {
         if (tokens.isVelorisStyle) {
             VelorisAmbientBackdrop()
+        } else if (tokens.isMintStyle) {
+            MintAmbientBackdrop()
         }
         Scaffold(
-            containerColor = if (tokens.isVelorisStyle) androidx.compose.ui.graphics.Color.Transparent else tokens.bgBase,
+            containerColor = if (tokens.isVelorisStyle || tokens.isMintStyle) androidx.compose.ui.graphics.Color.Transparent else tokens.bgBase,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             if (navState.hasDetailOpen) {

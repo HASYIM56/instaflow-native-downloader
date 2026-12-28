@@ -347,6 +347,13 @@ class DefaultHasyim56StreamMuxBackend : Hasyim56StreamMuxBackend {
             val vInfo = MediaCodec.BufferInfo()
             val aInfo = MediaCodec.BufferInfo()
 
+            val outParent = outputFile.parentFile
+            if (outParent != null && !outParent.exists() && !outParent.mkdirs() && !outParent.isDirectory) {
+                throw Hasyim56MuxException(
+                    "STORAGE_ERROR",
+                    "Cannot create mux output directory: ${outParent.absolutePath}"
+                )
+            }
             if (outputFile.exists()) outputFile.delete()
             muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             if (rotation in setOf(0, 90, 180, 270)) {
@@ -519,6 +526,9 @@ class Hasyim56StreamMuxer(
 ) {
     private val muxMutex = Mutex()
 
+    internal val probeBackend: Hasyim56StreamMuxBackend
+        get() = backend
+
     val isAvailable: Boolean
         get() = backend.isAvailable
 
@@ -574,7 +584,11 @@ class Hasyim56StreamMuxer(
             }
 
             val canCopyVideo = isMp4CopyCompatibleVideoCodec(videoProbe?.videoCodec)
-            val needsTranscodeEstimate = videoProbe != null && !canCopyVideo
+            val playerCompatibleVideo = videoProbe == null || isPlayerCompatibleVideoStream(
+                codec = videoProbe.videoCodec,
+                pixelFormat = videoProbe.pixelFormat
+            )
+            val needsTranscodeEstimate = videoProbe != null && (!canCopyVideo || !playerCompatibleVideo)
             checkStorageAvailable(outDir, canonicalVideo.length() + canonicalAudio.length(), needsTranscodeEstimate)
 
             val expectedDurationMs = max(videoProbe?.durationMs ?: 0L, audioProbe?.durationMs ?: 0L)
@@ -610,6 +624,7 @@ class Hasyim56StreamMuxer(
                                 audioProbe = audioProbe,
                                 applyShortest = applyShortest,
                                 expectedDurationMs = expectedDurationMs,
+                                preferPlayerCompatibleTranscode = !playerCompatibleVideo,
                                 onProgressPercent = emitRawProgress
                             )
                             if (ffmpegOutcome != null) {
@@ -692,6 +707,7 @@ class Hasyim56StreamMuxer(
         audioProbe: VideoProbeInfo?,
         applyShortest: Boolean,
         expectedDurationMs: Long,
+        preferPlayerCompatibleTranscode: Boolean = false,
         onProgressPercent: (Int) -> Unit
     ): Hasyim56MuxResult? {
         val plans = buildMuxCommandPlans(
@@ -700,7 +716,8 @@ class Hasyim56StreamMuxer(
             outputFile = outputFile,
             videoProbe = videoProbe,
             audioProbe = audioProbe,
-            applyShortest = applyShortest
+            applyShortest = applyShortest,
+            preferPlayerCompatibleTranscode = preferPlayerCompatibleTranscode
         )
         var lastErrorTail = ""
 
@@ -770,11 +787,12 @@ class Hasyim56StreamMuxer(
         outputFile: File,
         videoProbe: VideoProbeInfo?,
         audioProbe: VideoProbeInfo?,
-        applyShortest: Boolean
+        applyShortest: Boolean,
+        preferPlayerCompatibleTranscode: Boolean = false
     ): List<MuxCommandPlan> {
         val vCodec = videoProbe?.videoCodec
         val aCodec = audioProbe?.audioCodec
-        val canCopyVideo = vCodec == null || isMp4CopyCompatibleVideoCodec(vCodec)
+        val canCopyVideo = !preferPlayerCompatibleTranscode && (vCodec == null || isMp4CopyCompatibleVideoCodec(vCodec))
         val canCopyAudio = aCodec == null || isMp4CopyCompatibleAudioCodec(aCodec)
         val plans = mutableListOf<MuxCommandPlan>()
 
@@ -891,6 +909,12 @@ class Hasyim56StreamMuxer(
                 "Merged MP4 output is missing its video stream."
             )
         }
+        if (probed.displayWidth <= 0 || probed.displayHeight <= 0) {
+            throw Hasyim56MuxException(
+                "OUTPUT_VALIDATION_FAILED",
+                "Merged MP4 output has invalid video dimensions (${probed.width}x${probed.height})."
+            )
+        }
         if (!probed.hasAudio) {
             throw Hasyim56MuxException(
                 "AUDIO_LOST_IN_OUTPUT",
@@ -995,6 +1019,32 @@ class Hasyim56StreamMuxer(
 
         internal fun isMediaMuxerCompatibleAudioMime(mime: String): Boolean {
             return mime.lowercase(Locale.US) == "audio/mp4a-latm"
+        }
+
+        internal fun isPlayerCompatibleVideoStream(
+            codec: String?,
+            pixelFormat: String? = null,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): Boolean {
+            val normCodec = codec?.trim()?.lowercase(Locale.US).orEmpty()
+            if (normCodec.isEmpty()) return true
+            if (normCodec.startsWith("vp8") || normCodec.startsWith("vp9")) {
+                return false
+            }
+            if ((normCodec.startsWith("av01") || normCodec.startsWith("av1")) && sdkInt in 1..33) {
+                return false
+            }
+            val normPix = pixelFormat?.trim()?.lowercase(Locale.US).orEmpty()
+            if (normPix.isNotEmpty()) {
+                val isHighBitDepth = normPix.contains("10le") ||
+                    normPix.contains("10be") ||
+                    normPix.contains("p010") ||
+                    normPix.contains("yuv420p10") ||
+                    normPix.contains("yuv422p10") ||
+                    normPix.contains("yuv444p10")
+                if (isHighBitDepth) return false
+            }
+            return true
         }
 
         internal fun shouldUseShortestFlag(videoDurationMs: Long, audioDurationMs: Long): Boolean {

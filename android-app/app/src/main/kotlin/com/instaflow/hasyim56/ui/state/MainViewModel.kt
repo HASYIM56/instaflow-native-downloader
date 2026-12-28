@@ -159,8 +159,10 @@ class MainViewModel @Inject constructor(
                     val picked = res.data.formats.firstOrNull { it.id == defaultId }?.id
                         ?: res.data.formats.firstOrNull()?.id
                         ?: "hd_1080p"
+                    val shouldExposeAudioPicker = res.data.audioTracks.size > 1 ||
+                        (res.data.platform == MediaPlatform.YOUTUBE && res.data.audioTracks.isNotEmpty())
                     val pickedAudioTrackId = when {
-                        res.data.audioTracks.isEmpty() -> null
+                        !shouldExposeAudioPicker -> null
                         res.data.audioTracks.size == 1 -> res.data.audioTracks.first().id
                         else -> res.data.audioTracks.firstOrNull { it.isOriginal }?.id
                             ?: res.data.audioTracks.firstOrNull { it.isDefault }?.id
@@ -191,7 +193,12 @@ class MainViewModel @Inject constructor(
     fun startDownload() {
         val meta = _homeState.value.metadata ?: return
         val formatId = _homeState.value.selectedFormatId
-        val audioTrackId = if (meta.audioTracks.isNotEmpty()) {
+        val selectedFormat = meta.formats.firstOrNull { it.id == formatId }
+        val shouldForwardAudioTrack = (
+            meta.audioTracks.size > 1 ||
+                (meta.platform == MediaPlatform.YOUTUBE && meta.audioTracks.isNotEmpty())
+            ) && (selectedFormat == null || !selectedFormat.isAudioOnly || meta.audioTracks.size > 1)
+        val audioTrackId = if (shouldForwardAudioTrack) {
             _homeState.value.selectedAudioTrackId
         } else {
             null

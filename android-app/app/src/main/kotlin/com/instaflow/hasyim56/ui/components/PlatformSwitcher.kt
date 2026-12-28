@@ -78,33 +78,51 @@ fun PlatformSwitcher(
 
     val trackColor = when {
         tokens.isVelorisStyle -> tokens.bgVoid
+        tokens.isMintStyle -> tokens.bgElevated
         tokens.isDark -> Color(0xFF202027)
         else -> tokens.bgElevated
     }
     val trackBorder = when {
         tokens.isVelorisStyle -> tokens.borderSubtle
+        tokens.isMintStyle -> tokens.borderSubtle
         tokens.isDark -> Color(0x14FFFFFF)
         else -> tokens.borderSubtle
     }
     val indicatorColor = when {
         tokens.isVelorisStyle -> tokens.accentTint
+        tokens.isMintStyle -> tokens.accentTint
         tokens.isDark -> Color(0xFF39334E)
         else -> tokens.bgCard
     }
     val indicatorBorder = when {
         tokens.isVelorisStyle -> tokens.accentBorder
+        tokens.isMintStyle -> tokens.accentBorderSoft
         tokens.isDark -> Color(0x2EC7B5FF)
         else -> tokens.accent.copy(alpha = 0.30f)
     }
-    val outerShape = RoundedCornerShape(if (tokens.isVelorisStyle) 14.dp else 28.dp)
-    val pillShape = RoundedCornerShape(if (tokens.isVelorisStyle) 10.dp else 23.dp)
+    val outerShape = RoundedCornerShape(
+        when {
+            tokens.isVelorisStyle -> 14.dp
+            tokens.isMintStyle -> 20.dp
+            else -> 28.dp
+        }
+    )
+    val pillShape = RoundedCornerShape(
+        when {
+            tokens.isVelorisStyle -> 10.dp
+            tokens.isMintStyle -> 15.dp
+            else -> 23.dp
+        }
+    )
     val activeLabelColor = when {
         tokens.isVelorisStyle -> tokens.accentCream
+        tokens.isMintStyle -> tokens.accent
         tokens.isDark -> Color(0xFFF4F1FF)
         else -> tokens.textPrimary
     }
     val inactiveLabelColor = when {
         tokens.isVelorisStyle -> tokens.textSecondary.copy(alpha = 0.85f)
+        tokens.isMintStyle -> tokens.textSecondary
         tokens.isDark -> Color(0xFFAAA8BA)
         else -> tokens.textSecondary
     }
@@ -264,7 +282,15 @@ private fun PlatformSegmentButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(if (tokens.isVelorisStyle) 10.dp else 22.dp))
+            .clip(
+                RoundedCornerShape(
+                    when {
+                        tokens.isVelorisStyle -> 10.dp
+                        tokens.isMintStyle -> 15.dp
+                        else -> 22.dp
+                    }
+                )
+            )
             .semantics { selected = isSelected }
             .clickable(
                 interactionSource = interactionSource,

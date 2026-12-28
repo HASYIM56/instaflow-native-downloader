@@ -718,7 +718,13 @@ fun SettingsScreen(
     if (showQualityDialog) {
         AlertDialog(
             onDismissRequest = { showQualityDialog = false },
-            shape = RoundedCornerShape(if (tokens.isVelorisStyle) 18.dp else 28.dp),
+            shape = RoundedCornerShape(
+                when {
+                    tokens.isVelorisStyle -> 18.dp
+                    tokens.isMintStyle -> 26.dp
+                    else -> 28.dp
+                }
+            ),
             containerColor = tokens.bgCard,
             titleContentColor = tokens.textPrimary,
             textContentColor = tokens.textSecondary,
@@ -735,14 +741,20 @@ fun SettingsScreen(
                 ) {
                     QUALITY_PRESETS.forEach { preset ->
                         val selected = preset.id == preferences.defaultFormatId
-                        val optionShape = RoundedCornerShape(if (tokens.isVelorisStyle) 12.dp else 16.dp)
+                        val optionShape = RoundedCornerShape(
+                            when {
+                                tokens.isVelorisStyle -> 12.dp
+                                tokens.isMintStyle -> 14.dp
+                                else -> 16.dp
+                            }
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(optionShape)
                                 .background(
                                     when {
-                                        selected && tokens.isVelorisStyle -> tokens.accentTint
+                                        selected && (tokens.isVelorisStyle || tokens.isMintStyle) -> tokens.accentTint
                                         selected -> tokens.bgPill
                                         else -> tokens.bgElevated
                                     }
@@ -751,6 +763,7 @@ fun SettingsScreen(
                                     1.dp,
                                     when {
                                         selected && tokens.isVelorisStyle -> tokens.accentBorder
+                                        selected && tokens.isMintStyle -> tokens.accentBorderSoft
                                         selected -> tokens.borderStrong
                                         else -> tokens.borderSubtle
                                     },
@@ -804,7 +817,13 @@ private fun SectionCard(
     content: @Composable () -> Unit
 ) {
     val tokens = AppThemeTokens.current
-    TactileSurfaceCard(cornerRadius = if (tokens.isVelorisStyle) 18.dp else 28.dp) {
+    TactileSurfaceCard(
+        cornerRadius = when {
+            tokens.isVelorisStyle -> 18.dp
+            tokens.isMintStyle -> 26.dp
+            else -> 28.dp
+        }
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 text = title,
@@ -865,6 +884,7 @@ private fun MochiSwitch(
     val tokens = AppThemeTokens.current
     val trackColor by animateColorAsState(
         targetValue = when {
+            checked && tokens.isMintStyle -> tokens.accentTint
             checked -> tokens.accent
             tokens.isVelorisStyle -> tokens.bgVoid
             else -> tokens.bgPill
@@ -873,6 +893,7 @@ private fun MochiSwitch(
     )
     val thumbColor by animateColorAsState(
         targetValue = when {
+            checked && tokens.isMintStyle -> tokens.accent
             checked -> tokens.onAccent
             tokens.isVelorisStyle -> tokens.textSecondary.copy(alpha = 0.85f)
             else -> tokens.textSecondary
@@ -899,6 +920,7 @@ private fun MochiSwitch(
                 width = 1.dp,
                 color = when {
                     checked && tokens.isVelorisStyle -> tokens.accentCream.copy(alpha = 0.65f)
+                    checked && tokens.isMintStyle -> tokens.accentBorderSoft
                     checked -> tokens.accent
                     else -> tokens.borderMedium
                 },

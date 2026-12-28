@@ -150,7 +150,7 @@ object Hasyim56FacebookMediaHelper {
                     filesize = item.optLongOrNull("filesize"),
                     filesizeApprox = item.optLongOrNull("filesizeApprox"),
                     sizeBytes = item.optLong("sizeBytes", 0L).coerceAtLeast(0L),
-                    sizeEstimated = item.optBoolean("sizeEstimated", true),
+                    sizeEstimated = item.optBoolean("sizeEstimated", false),
                     sizeSource = item.optString("sizeSource", "unknown"),
                     ext = ext,
                     protocol = item.optNullableString("protocol"),
@@ -293,6 +293,43 @@ object Hasyim56FacebookMediaHelper {
         val height = probe?.displayHeight?.takeIf { it > 0 } ?: fallbackInfo?.height
         val resolution = if (width != null && height != null) "${width}x$height" else fallbackInfo?.resolution
         val durSec = probe?.durationMs?.takeIf { it > 0L }?.let { it / 1000.0 } ?: fallbackInfo?.durationSec
+
+        if (probe != null && !probe.hasVideo && !probe.hasAudio) {
+            return FacebookFinalFileInfo(
+                filePath = file.absolutePath,
+                fileName = file.name,
+                sizeBytes = size,
+                extension = ext,
+                mimeType = mime,
+                resolution = resolution,
+                width = width,
+                height = height,
+                videoCodec = probe.videoCodec ?: fallbackInfo?.videoCodec,
+                audioCodec = probe.audioCodec ?: fallbackInfo?.audioCodec,
+                durationSec = durSec,
+                durationFormatted = formatDurationHuman(durSec) ?: fallbackInfo?.durationFormatted,
+                valid = false,
+                validationMessage = "File hasil download Facebook tidak memiliki stream video maupun audio yang dapat dibaca."
+            )
+        }
+        if (probe != null && probe.hasVideo && (probe.displayWidth <= 0 || probe.displayHeight <= 0)) {
+            return FacebookFinalFileInfo(
+                filePath = file.absolutePath,
+                fileName = file.name,
+                sizeBytes = size,
+                extension = ext,
+                mimeType = mime,
+                resolution = resolution,
+                width = width,
+                height = height,
+                videoCodec = probe.videoCodec ?: fallbackInfo?.videoCodec,
+                audioCodec = probe.audioCodec ?: fallbackInfo?.audioCodec,
+                durationSec = durSec,
+                durationFormatted = formatDurationHuman(durSec) ?: fallbackInfo?.durationFormatted,
+                valid = false,
+                validationMessage = "Stream video Facebook rusak atau memiliki dimensi 0x0."
+            )
+        }
 
         return FacebookFinalFileInfo(
             filePath = file.absolutePath,

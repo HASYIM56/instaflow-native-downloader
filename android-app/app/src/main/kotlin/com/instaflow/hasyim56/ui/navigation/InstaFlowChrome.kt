@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Download
@@ -89,6 +90,8 @@ fun InstaFlowTopAppBar(
         targetValue = when {
             tokens.isVelorisStyle && scrolled -> tokens.bgGlassStrong
             tokens.isVelorisStyle -> Color(0xCC050507)
+            tokens.isMintStyle && scrolled -> tokens.bgGlassStrong
+            tokens.isMintStyle -> tokens.bgGlass
             scrolled -> tokens.bgElevated
             else -> tokens.bgBase
         },
@@ -98,6 +101,7 @@ fun InstaFlowTopAppBar(
     val dividerColor by animateColorAsState(
         targetValue = when {
             scrolled && tokens.isVelorisStyle -> tokens.accentBorderSoft
+            scrolled && tokens.isMintStyle -> tokens.borderSubtle
             scrolled && tokens.isCartoonStyle -> tokens.borderMedium
             scrolled -> tokens.borderSubtle
             else -> Color.Transparent
@@ -144,14 +148,16 @@ fun InstaFlowTopAppBar(
                         onClick = onToggleTheme,
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(CircleShape)
+                            .clip(if (tokens.isMintStyle) RoundedCornerShape(14.dp) else CircleShape)
                             .then(
-                                if (tokens.isVelorisStyle) {
-                                    Modifier
+                                when {
+                                    tokens.isVelorisStyle -> Modifier
                                         .background(tokens.bgCard, CircleShape)
                                         .border(1.dp, tokens.borderSubtle, CircleShape)
-                                } else {
-                                    Modifier
+                                    tokens.isMintStyle -> Modifier
+                                        .background(tokens.bgCard, RoundedCornerShape(14.dp))
+                                        .border(1.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
+                                    else -> Modifier
                                 }
                             )
                             .testTag("top_bar_theme_toggle")
@@ -167,8 +173,12 @@ fun InstaFlowTopAppBar(
                             } else {
                                 "Switch to dark theme"
                             },
-                            tint = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.textSecondary,
-                            modifier = Modifier.size(if (tokens.isVelorisStyle) 19.dp else 22.dp)
+                            tint = when {
+                                tokens.isVelorisStyle -> tokens.accentSoft
+                                tokens.isMintStyle -> tokens.accent
+                                else -> tokens.textSecondary
+                            },
+                            modifier = Modifier.size(if (tokens.isVelorisStyle || tokens.isMintStyle) 19.dp else 22.dp)
                         )
                     }
 
@@ -177,12 +187,16 @@ fun InstaFlowTopAppBar(
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (tokens.isVelorisStyle) tokens.bgCard else tokens.bgPill)
+                            .clip(if (tokens.isMintStyle) RoundedCornerShape(14.dp) else CircleShape)
+                            .background(if (tokens.isVelorisStyle || tokens.isMintStyle) tokens.bgCard else tokens.bgPill)
                             .border(
                                 width = 1.dp,
-                                color = if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle,
-                                shape = CircleShape
+                                color = when {
+                                    tokens.isVelorisStyle -> tokens.accentBorderSoft
+                                    tokens.isMintStyle -> tokens.borderSubtle
+                                    else -> tokens.borderSubtle
+                                },
+                                shape = if (tokens.isMintStyle) RoundedCornerShape(14.dp) else CircleShape
                             )
                             .semantics {
                                 contentDescription = "Open Settings"
@@ -248,6 +262,8 @@ fun InstaFlowDetailTopBar(
         targetValue = when {
             tokens.isVelorisStyle && scrolled -> tokens.bgGlassStrong
             tokens.isVelorisStyle -> Color(0xCC050507)
+            tokens.isMintStyle && scrolled -> tokens.bgGlassStrong
+            tokens.isMintStyle -> tokens.bgGlass
             scrolled -> tokens.bgElevated
             else -> tokens.bgBase
         },
@@ -257,6 +273,7 @@ fun InstaFlowDetailTopBar(
     val dividerColor by animateColorAsState(
         targetValue = when {
             scrolled && tokens.isVelorisStyle -> tokens.accentBorderSoft
+            scrolled && tokens.isMintStyle -> tokens.borderSubtle
             scrolled && tokens.isCartoonStyle -> tokens.borderMedium
             scrolled -> tokens.borderSubtle
             else -> Color.Transparent
@@ -286,19 +303,23 @@ fun InstaFlowDetailTopBar(
                     onClick = onBack,
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(CircleShape)
-                        .background(tokens.bgCard, CircleShape)
+                        .clip(if (tokens.isMintStyle) RoundedCornerShape(14.dp) else CircleShape)
+                        .background(tokens.bgCard, if (tokens.isMintStyle) RoundedCornerShape(14.dp) else CircleShape)
                         .border(
                             1.dp,
                             if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle,
-                            CircleShape
+                            if (tokens.isMintStyle) RoundedCornerShape(14.dp) else CircleShape
                         )
                         .testTag("detail_back_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = "Back",
-                        tint = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.textPrimary,
+                        tint = when {
+                            tokens.isVelorisStyle -> tokens.accentSoft
+                            tokens.isMintStyle -> tokens.accent
+                            else -> tokens.textPrimary
+                        },
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -363,11 +384,12 @@ fun InstaFlowBottomNavBar(
     val topDividerColor = if (tokens.isCartoonStyle) tokens.borderMedium else tokens.borderSubtle
 
     Surface(
-        color = if (tokens.isVelorisStyle) tokens.bgGlassStrong else tokens.bgElevated,
+        color = if (tokens.isVelorisStyle || tokens.isMintStyle) tokens.bgGlassStrong else tokens.bgElevated,
         tonalElevation = 0.dp,
         shadowElevation = when {
             tokens.isCartoonStyle -> 8.dp
             tokens.isVelorisStyle -> 6.dp
+            tokens.isMintStyle -> 4.dp
             else -> 0.dp
         },
         modifier = modifier
@@ -405,10 +427,10 @@ fun InstaFlowBottomNavBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .height(if (tokens.isVelorisStyle) 74.dp else 80.dp)
-                    .padding(horizontal = if (tokens.isVelorisStyle) 16.dp else 12.dp),
+                    .height(if (tokens.isVelorisStyle || tokens.isMintStyle) 74.dp else 80.dp)
+                    .padding(horizontal = if (tokens.isVelorisStyle || tokens.isMintStyle) 16.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (tokens.isVelorisStyle) 8.dp else 4.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (tokens.isVelorisStyle || tokens.isMintStyle) 8.dp else 4.dp)
             ) {
                 InstaFlowNavBarItem(
                     tab = AppTab.HOME,
@@ -483,8 +505,10 @@ private fun InstaFlowNavBarItem(
     val iconTint by animateColorAsState(
         targetValue = when {
             isSelected && tokens.isVelorisStyle -> tokens.accentCream
+            isSelected && tokens.isMintStyle -> tokens.accent
             isSelected -> tokens.onAccent
             tokens.isVelorisStyle -> tokens.textSecondary.copy(alpha = 0.78f)
+            tokens.isMintStyle -> tokens.textTertiary
             else -> tokens.textSecondary
         },
         animationSpec = tween(durationMillis = 180, easing = M3StandardEasing),
@@ -493,8 +517,10 @@ private fun InstaFlowNavBarItem(
     val labelColor by animateColorAsState(
         targetValue = when {
             isSelected && tokens.isVelorisStyle -> tokens.accentCream
+            isSelected && tokens.isMintStyle -> tokens.accent
             isSelected -> tokens.textPrimary
             tokens.isVelorisStyle -> tokens.textSecondary.copy(alpha = 0.78f)
+            tokens.isMintStyle -> tokens.textTertiary
             else -> tokens.textSecondary
         },
         animationSpec = tween(durationMillis = 180, easing = M3StandardEasing),
@@ -566,8 +592,8 @@ private fun InstaFlowNavBarItem(
                     }
                     .clip(CircleShape)
                     .then(
-                        if (tokens.isVelorisStyle) {
-                            Modifier
+                        when {
+                            tokens.isVelorisStyle -> Modifier
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
@@ -578,8 +604,10 @@ private fun InstaFlowNavBarItem(
                                     CircleShape
                                 )
                                 .border(1.dp, tokens.accentBorder, CircleShape)
-                        } else {
-                            Modifier.background(tokens.accent, CircleShape)
+                            tokens.isMintStyle -> Modifier
+                                .background(tokens.accentTint, CircleShape)
+                                .border(1.dp, tokens.accentBorderSoft, CircleShape)
+                            else -> Modifier.background(tokens.accent, CircleShape)
                         }
                     )
             )
@@ -589,12 +617,12 @@ private fun InstaFlowNavBarItem(
                     if (badgeCount > 0) {
                         Badge(
                             containerColor = when {
-                                tokens.isVelorisStyle -> tokens.accent
+                                tokens.isVelorisStyle || tokens.isMintStyle -> tokens.accent
                                 isSelected -> tokens.onAccent
                                 else -> tokens.pastelPeach
                             },
                             contentColor = when {
-                                tokens.isVelorisStyle -> tokens.onAccent
+                                tokens.isVelorisStyle || tokens.isMintStyle -> tokens.onAccent
                                 isSelected -> tokens.accent
                                 else -> Color(0xFF101115)
                             }

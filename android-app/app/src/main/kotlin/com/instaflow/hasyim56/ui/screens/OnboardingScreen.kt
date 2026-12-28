@@ -70,10 +70,10 @@ fun OnboardingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (tokens.isVelorisStyle) androidx.compose.ui.graphics.Color.Transparent else tokens.bgBase)
+            .background(if (tokens.isVelorisStyle || tokens.isMintStyle) androidx.compose.ui.graphics.Color.Transparent else tokens.bgBase)
     ) {
         // Subtle organic background blobs inspired by mochi.ui
-        if (!tokens.isVelorisStyle) {
+        if (!tokens.isVelorisStyle && !tokens.isMintStyle) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawCircle(
                     color = tokens.blobTint,
@@ -98,7 +98,11 @@ fun OnboardingScreen(
         ) {
             // Official InstaFlow Hero Showcase Card
             TactileSurfaceCard(
-                cornerRadius = if (tokens.isVelorisStyle) 22.dp else 32.dp,
+                cornerRadius = when {
+                    tokens.isVelorisStyle -> 22.dp
+                    tokens.isMintStyle -> 26.dp
+                    else -> 32.dp
+                },
                 highlighted = true,
                 modifier = Modifier.scale(heroScale)
             ) {
@@ -112,27 +116,35 @@ fun OnboardingScreen(
                             Box(
                                 modifier = Modifier
                                     .size(9.dp)
-                                    .background(if (tokens.isVelorisStyle) tokens.accent else tokens.pastelMint, CircleShape)
+                                    .background(if (tokens.isVelorisStyle || tokens.isMintStyle) tokens.accent else tokens.pastelMint, CircleShape)
                             )
                             Box(
                                 modifier = Modifier
                                     .size(9.dp)
-                                    .background(if (tokens.isVelorisStyle) tokens.accentCream else tokens.pastelLilac, CircleShape)
+                                    .background(if (tokens.isVelorisStyle || tokens.isMintStyle) tokens.accentCream else tokens.pastelLilac, CircleShape)
                             )
                             Box(
                                 modifier = Modifier
                                     .size(9.dp)
-                                    .background(if (tokens.isVelorisStyle) tokens.accentMuted else tokens.pastelPeach, CircleShape)
+                                    .background(if (tokens.isVelorisStyle || tokens.isMintStyle) tokens.accentMuted else tokens.pastelPeach, CircleShape)
                             )
                         }
-                        val badgeShape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape
+                        val badgeShape = when {
+                            tokens.isVelorisStyle -> RoundedCornerShape(10.dp)
+                            tokens.isMintStyle -> RoundedCornerShape(14.dp)
+                            else -> CircleShape
+                        }
                         Text(
                             text = "instaflow",
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.textSecondary,
+                            color = when {
+                                tokens.isVelorisStyle -> tokens.accentSoft
+                                tokens.isMintStyle -> tokens.accent
+                                else -> tokens.textSecondary
+                            },
                             modifier = Modifier
-                                .background(if (tokens.isVelorisStyle) tokens.accentTintSoft else tokens.bgPill, badgeShape)
-                                .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, badgeShape)
+                                .background(if (tokens.isVelorisStyle || tokens.isMintStyle) tokens.accentTintSoft else tokens.bgPill, badgeShape)
+                                .border(1.dp, if (tokens.isVelorisStyle || tokens.isMintStyle) tokens.accentBorderSoft else tokens.borderSubtle, badgeShape)
                                 .padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                     }

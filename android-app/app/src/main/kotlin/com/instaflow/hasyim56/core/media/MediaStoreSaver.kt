@@ -77,10 +77,14 @@ class MediaStoreSaver @Inject constructor(
     }
 
     private fun resolveMimeType(container: String): String = when (container.lowercase()) {
-        "m4a" -> "audio/mp4"
+        "m4a", "mp4a" -> "audio/mp4"
         "mp3" -> "audio/mpeg"
-        "opus" -> "audio/ogg"
+        "aac" -> "audio/aac"
+        "opus", "ogg" -> "audio/ogg"
+        "flac" -> "audio/flac"
+        "wav" -> "audio/wav"
         "webm" -> "video/webm"
+        "mkv" -> "video/x-matroska"
         "mov" -> "video/quicktime"
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
@@ -230,11 +234,16 @@ class MediaStoreSaver @Inject constructor(
         }
         val targetDir = if (subFolder != null) File(baseDir, subFolder) else baseDir
 
-        if (!targetDir.exists() && !targetDir.mkdirs()) {
+        if (!targetDir.exists() && !targetDir.mkdirs() && !targetDir.isDirectory) {
             throw IOException("Unable to create media output directory: ${targetDir.absolutePath}")
         }
 
-        val targetFile = File(targetDir, fileName)
+        val safeFileName = File(fileName).name
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .trim()
+            .ifBlank { "instaflow_media" }
+            .take(180)
+        val targetFile = File(targetDir, safeFileName)
         var written = 0L
         try {
             FileOutputStream(targetFile).use { out ->

@@ -759,10 +759,19 @@ class Hasyim56LocalMediaEngine(
                         IllegalStateException("OUTPUT_INVALID: Downloaded media file is empty or unreadable")
                     )
                 }
+                val lowerName = tempFile.name.lowercase()
+                if (lowerName.endsWith(".part") || lowerName.endsWith(".ytdl") || lowerName.endsWith(".tmp") || lowerName.endsWith(".aria2")) {
+                    return@withActivityWatchdog Result.failure(
+                        IllegalStateException("OUTPUT_INVALID: Downloaded file is still a temporary partial artifact")
+                    )
+                }
+                val probeBackend = streamMuxer.probeBackend
+                val isAudioRequest = formatId.startsWith("audio_", ignoreCase = true)
                 if (parsedPlatform == MediaPlatform.TIKTOK) {
                     val finalCheck = Hasyim56TikTokMediaHelper.inspectFinalFile(
                         file = tempFile,
-                        fallbackInfo = Hasyim56TikTokMediaHelper.parseFinalFileInfo(obj.optJSONObject("finalFileInfo"))
+                        fallbackInfo = Hasyim56TikTokMediaHelper.parseFinalFileInfo(obj.optJSONObject("finalFileInfo")),
+                        probeBackend = probeBackend
                     )
                     if (!finalCheck.valid) {
                         return@withActivityWatchdog Result.failure(
@@ -772,12 +781,32 @@ class Hasyim56LocalMediaEngine(
                 } else if (parsedPlatform == MediaPlatform.FACEBOOK) {
                     val finalCheck = Hasyim56FacebookMediaHelper.inspectFinalFile(
                         file = tempFile,
-                        fallbackInfo = Hasyim56FacebookMediaHelper.parseFinalFileInfo(obj.optJSONObject("finalFileInfo"))
+                        fallbackInfo = Hasyim56FacebookMediaHelper.parseFinalFileInfo(obj.optJSONObject("finalFileInfo")),
+                        probeBackend = probeBackend
                     )
                     if (!finalCheck.valid) {
                         return@withActivityWatchdog Result.failure(
                             IllegalStateException("OUTPUT_INVALID: ${finalCheck.validationMessage}")
                         )
+                    }
+                } else if (parsedPlatform == MediaPlatform.INSTAGRAM) {
+                    val probed = runCatching { probeBackend.probeMedia(tempFile.absolutePath) }.getOrNull()
+                    if (probed != null) {
+                        if (!probed.hasVideo && !probed.hasAudio) {
+                            return@withActivityWatchdog Result.failure(
+                                IllegalStateException("OUTPUT_INVALID: Downloaded Instagram file contains no readable video or audio stream.")
+                            )
+                        }
+                        if (!isAudioRequest && probed.hasVideo && (probed.displayWidth <= 0 || probed.displayHeight <= 0)) {
+                            return@withActivityWatchdog Result.failure(
+                                IllegalStateException("OUTPUT_INVALID: Downloaded Instagram video has invalid dimensions (0x0).")
+                            )
+                        }
+                        if (isAudioRequest && !probed.hasAudio) {
+                            return@withActivityWatchdog Result.failure(
+                                IllegalStateException("OUTPUT_INVALID: Downloaded Instagram audio file contains no audio stream.")
+                            )
+                        }
                     }
                 }
 
@@ -1193,24 +1222,34 @@ class Hasyim56LocalMediaEngine(
                     vcodec != null && acodec != null && vcodec != "none" && acodec != "none" -> "$vcodec + $acodec"
                     vcodec != null && vcodec != "none" -> vcodec
                     acodec != null && acodec != "none" -> acodec
-                    else -> "H.264 + AAC"
+                    else -> ""
                 }
                 val resolvedCodec = item.optString("codec", "").ifBlank { fallbackCodec }
                 val width = item.optInt("width", 0)
                 val height = item.optInt("height", 0)
+                val isAudioOnly = item.optBoolean("isAudioOnly", false)
                 val resolvedRes = item.optString("resolution", "").ifBlank {
-                    if (width > 0 && height > 0) "${width}x$height" else if (item.optBoolean("isAudioOnly", false)) "audio only" else "original"
+                    if (width > 0 && height > 0) "${width}x$height" else if (isAudioOnly) "audio only" else ""
+                }
+                val resolvedHasAudio = when {
+                    item.has("hasAudio") && !item.isNull("hasAudio") -> item.optBoolean("hasAudio", false)
+                    isAudioOnly -> true
+                    acodec != null -> !acodec.equals("none", ignoreCase = true)
+                    else -> false
+                }
+                val resolvedContainer = item.optString("container", "").ifBlank {
+                    if (isAudioOnly) "m4a" else "mp4"
                 }
                 add(
                     MediaFormat(
                         id = resolvedId,
                         label = item.optString("label", resolvedId),
-                        container = item.optString("container", "mp4"),
+                        container = resolvedContainer,
                         resolution = resolvedRes,
                         codec = resolvedCodec,
                         sizeBytes = item.optLong("sizeBytes", 0L),
-                        hasAudio = item.optBoolean("hasAudio", true),
-                        isAudioOnly = item.optBoolean("isAudioOnly", false),
+                        hasAudio = resolvedHasAudio,
+                        isAudioOnly = isAudioOnly,
                         sizeEstimated = item.optBoolean("sizeEstimated", false),
                         sizeSource = item.optString("sizeSource", "unknown"),
                         bitrateKbps = item.optInt("bitrateKbps", 0),
@@ -1283,7 +1322,7 @@ class Hasyim56LocalMediaEngine(
                 authorName = obj.optString("authorName", defaultName),
                 caption = obj.optString("caption", ""),
                 thumbnailUrl = thumbRaw,
-                durationSec = obj.optDouble("durationSec", 0.0),
+                durationSec = obj.optDouble("durationSec", 0.0).takeIf { !it.isNaN() && !it.isInfinite() && it >= 0.0 } ?: 0.0,
                 publishedAt = obj.optString("publishedAt", ""),
                 sourceMode = obj.optString("sourceMode", "embedded_ytdlp_chaquopy"),
                 requiresAuth = obj.optBoolean("requiresAuth", false),

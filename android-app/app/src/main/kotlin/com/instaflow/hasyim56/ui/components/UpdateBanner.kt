@@ -72,16 +72,30 @@ fun UpdateNotificationBanner(
     ) {
         release?.let { info ->
             val tokens = AppThemeTokens.current
-            val cardShape = RoundedCornerShape(if (tokens.isVelorisStyle) 16.dp else 22.dp)
-            val buttonShape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape
+            val cardShape = RoundedCornerShape(
+                when {
+                    tokens.isVelorisStyle -> 16.dp
+                    tokens.isMintStyle -> 20.dp
+                    else -> 22.dp
+                }
+            )
+            val buttonShape = when {
+                tokens.isVelorisStyle -> RoundedCornerShape(10.dp)
+                tokens.isMintStyle -> RoundedCornerShape(14.dp)
+                else -> CircleShape
+            }
             val borderColor = when {
                 tokens.isVelorisStyle -> tokens.accentBorder
+                tokens.isMintStyle -> tokens.accentBorderSoft
                 tokens.isCartoonStyle -> tokens.borderMedium
                 else -> tokens.borderMedium
             }
             val bgBrush = when {
                 tokens.isVelorisStyle -> Brush.verticalGradient(
                     colors = listOf(Color(0x24E5BE5C), tokens.bgCard, tokens.bgElevated)
+                )
+                tokens.isMintStyle -> Brush.verticalGradient(
+                    colors = listOf(tokens.bgCardHover, tokens.bgCard)
                 )
                 tokens.isCartoonStyle -> Brush.verticalGradient(
                     colors = listOf(tokens.bgCardHover, tokens.bgCard)
@@ -133,10 +147,10 @@ fun UpdateNotificationBanner(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(RoundedCornerShape(if (tokens.isVelorisStyle) 10.dp else 12.dp))
-                                .background(if (tokens.isVelorisStyle) tokens.accentTint else tokens.bgPill)
+                                .background(if (tokens.isVelorisStyle || tokens.isMintStyle) tokens.accentTint else tokens.bgPill)
                                 .border(
                                     1.dp,
-                                    if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle,
+                                    if (tokens.isVelorisStyle || tokens.isMintStyle) tokens.accentBorderSoft else tokens.borderSubtle,
                                     RoundedCornerShape(if (tokens.isVelorisStyle) 10.dp else 12.dp)
                                 ),
                             contentAlignment = Alignment.Center

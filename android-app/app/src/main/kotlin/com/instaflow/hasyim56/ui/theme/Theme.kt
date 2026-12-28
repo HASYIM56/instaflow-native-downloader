@@ -83,6 +83,14 @@ val IbmPlexMonoFontFamily = FontFamily(
     Font(R.font.ibm_plex_mono_medium, FontWeight.Medium)
 )
 
+// Dark Smooth Mint UI display typeface (offline static TTFs: 400, 500, 600, 700)
+val NunitoFontFamily = FontFamily(
+    Font(R.font.nunito_regular, FontWeight.Normal),
+    Font(R.font.nunito_medium, FontWeight.Medium),
+    Font(R.font.nunito_semibold, FontWeight.SemiBold),
+    Font(R.font.nunito_bold, FontWeight.Bold)
+)
+
 /**
  * Design tokens calibrated to all supported InstaFlow surfaces:
  * - Pitch Black (#080808 base, #101012 elevated, #151518 card, #FFFFFF accent)
@@ -90,6 +98,7 @@ val IbmPlexMonoFontFamily = FontFamily(
  * - Minimal White (#FAFAFB base, #F1F1F4 elevated, #FFFFFF card, #09090B accent)
  * - Dark Silver (#0D0D10 smoky base, #141418 card, #E6E8ED metallic silver, pastel accents)
  * - Veloris Obsidian Gold (#070709 pure obsidian base, #101014 tonal surface, #E5BE5C/#C99A34 metallic gold accents, Bricolage Grotesque & IBM Plex Mono)
+ * - Dark Smooth Mint (#000000 absolute black base, #0B0D0E/#111416/#171C1E soft dark tonal ladder, #8AD6BE controlled mint accent, Nunito & Plus Jakarta Sans)
  */
 data class MochiThemeTokens(
     val theme: AppTheme,
@@ -121,6 +130,7 @@ data class MochiThemeTokens(
     val pastelSky: Color = Color(0xFFA8D8F0),
     val isCartoonStyle: Boolean = false,
     val isVelorisStyle: Boolean = false,
+    val isMintStyle: Boolean = false,
     val badgeLabel: String = "Theme",
     val accentCream: Color = accentSoft,
     val accentGold: Color = accent,
@@ -317,12 +327,64 @@ object MochiPalettes {
         monoFontFamily = IbmPlexMonoFontFamily
     )
 
+    val DarkSmoothMint = MochiThemeTokens(
+        theme = AppTheme.DARK_SMOOTH_MINT,
+        // Absolute black canvas with soft dark-gray tonal ladder (Material Design 3 dark containers)
+        bgVoid = Color(0xFF000000),
+        bgBase = Color(0xFF000000),
+        bgElevated = Color(0xFF0B0D0E),
+        bgCard = Color(0xFF111416),
+        bgCardHover = Color(0xFF171C1E),
+        bgPill = Color(0xFF1D2326),
+        bgGlass = Color(0xE00B0D0E),
+        bgGlassStrong = Color(0xF00F1213),
+        // Restrained calm mint accent palette (no neon / excessive glow)
+        accent = Color(0xFF8AD6BE),
+        accentSoft = Color(0xFF9DE0CA),
+        accentCream = Color(0xFFC8EFE2),
+        accentGold = Color(0xFF6AB59E),
+        accentMuted = Color(0xAD8AD6BE),
+        accentTint = Color(0x248AD6BE),
+        accentTintSoft = Color(0x148AD6BE),
+        accentBorder = Color(0x478AD6BE),
+        accentBorderSoft = Color(0x268AD6BE),
+        onAccent = Color(0xFF0B1C17),
+        // Calm sage-tinted neutral typography matching Dark Smooth Mint reference
+        textPrimary = Color(0xFFE7ECEA),
+        textSecondary = Color(0xFFA2B0AC),
+        textTertiary = Color(0xFF73827E),
+        // Subtle hairline borders and whisper inner highlight
+        borderSubtle = Color(0x0DFFFFFF),
+        borderMedium = Color(0x1FFFFFFF),
+        borderStrong = Color(0x3D8AD6BE),
+        innerHighlight = Color(0x0AFFFFFF),
+        // Harmonized calm semantic colors
+        success = Color(0xFF8AD6BE),
+        warning = Color(0xFFE5C489),
+        error = Color(0xFFE88C8C),
+        blobTint = Color(0x0E8AD6BE),
+        accentBottomLip = Color(0x24000000),
+        cardShadowLip = Color(0x66000000),
+        pastelMint = Color(0xFF8AD6BE),
+        pastelLilac = Color(0xFF9DE0CA),
+        pastelPeach = Color(0xFFC8EFE2),
+        pastelSky = Color(0xFF6AB59E),
+        isCartoonStyle = false,
+        isVelorisStyle = false,
+        isMintStyle = true,
+        badgeLabel = "Mint",
+        displayFontFamily = NunitoFontFamily,
+        bodyFontFamily = PlusJakartaSansFontFamily,
+        monoFontFamily = JetBrainsMonoFontFamily
+    )
+
     fun forTheme(theme: AppTheme): MochiThemeTokens = when (theme) {
         AppTheme.PITCH_BLACK -> PitchBlack
         AppTheme.SOFT_CHARCOAL -> SoftCharcoal
         AppTheme.MINIMAL_WHITE -> MinimalWhite
         AppTheme.DARK_SILVER -> DarkSilver
         AppTheme.VELORIS -> Veloris
+        AppTheme.DARK_SMOOTH_MINT -> DarkSmoothMint
     }
 }
 
@@ -337,16 +399,28 @@ private fun MochiThemeTokens.toColorScheme() = if (isDark) {
     darkColorScheme(
         primary = accent,
         onPrimary = onAccent,
-        primaryContainer = if (isVelorisStyle) accentTint else bgPill,
-        onPrimaryContainer = if (isVelorisStyle) accentCream else accentSoft,
+        primaryContainer = when {
+            isVelorisStyle -> accentTint
+            isMintStyle -> accentTint
+            else -> bgPill
+        },
+        onPrimaryContainer = when {
+            isVelorisStyle -> accentCream
+            isMintStyle -> accent
+            else -> accentSoft
+        },
         secondary = accentSoft,
         onSecondary = onAccent,
-        secondaryContainer = bgElevated,
+        secondaryContainer = if (isMintStyle) bgCardHover else bgElevated,
         onSecondaryContainer = textPrimary,
         tertiary = accentGold,
         onTertiary = onAccent,
-        tertiaryContainer = if (isVelorisStyle) accentTintSoft else bgElevated,
-        onTertiaryContainer = accentSoft,
+        tertiaryContainer = when {
+            isVelorisStyle -> accentTintSoft
+            isMintStyle -> accentTintSoft
+            else -> bgElevated
+        },
+        onTertiaryContainer = if (isMintStyle) accentCream else accentSoft,
         background = bgBase,
         onBackground = textPrimary,
         surface = bgCard,
@@ -571,6 +645,119 @@ private val VelorisShapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp)
 )
 
+private val DarkSmoothMintTypography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 36.sp,
+        lineHeight = 42.sp,
+        letterSpacing = (-0.6).sp
+    ),
+    displayMedium = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.45).sp
+    ),
+    displaySmall = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.35).sp
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.3).sp
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.25).sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.2).sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        letterSpacing = (-0.15).sp
+    ),
+    titleMedium = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.1).sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.5.sp,
+        lineHeight = 20.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = PlusJakartaSansFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.5.sp,
+        lineHeight = 23.sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = PlusJakartaSansFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.5.sp,
+        lineHeight = 21.5.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = PlusJakartaSansFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 19.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.05.sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = PlusJakartaSansFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = JetBrainsMonoFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.25.sp,
+        fontFeatureSettings = "tnum"
+    )
+)
+
+// Soft bubble radii from Dark Smooth Mint reference (--radius-sm: 14, --radius-md: 20, --radius-lg: 26)
+private val DarkSmoothMintShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(30.dp)
+)
+
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -599,10 +786,10 @@ fun InstaFlowTheme(
             @Suppress("DEPRECATION")
             window.statusBarColor = tokens.bgBase.toArgb()
             @Suppress("DEPRECATION")
-            window.navigationBarColor = if (tokens.isVelorisStyle) {
-                tokens.bgGlassStrong.toArgb()
-            } else {
-                tokens.bgElevated.toArgb()
+            window.navigationBarColor = when {
+                tokens.isVelorisStyle -> tokens.bgGlassStrong.toArgb()
+                tokens.isMintStyle -> tokens.bgGlassStrong.toArgb()
+                else -> tokens.bgElevated.toArgb()
             }
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = !tokens.isDark
@@ -613,8 +800,16 @@ fun InstaFlowTheme(
     CompositionLocalProvider(LocalMochiTokens provides tokens) {
         MaterialTheme(
             colorScheme = tokens.toColorScheme(),
-            typography = if (tokens.isVelorisStyle) VelorisTypography else MochiTypography,
-            shapes = if (tokens.isVelorisStyle) VelorisShapes else MochiShapes,
+            typography = when {
+                tokens.isVelorisStyle -> VelorisTypography
+                tokens.isMintStyle -> DarkSmoothMintTypography
+                else -> MochiTypography
+            },
+            shapes = when {
+                tokens.isVelorisStyle -> VelorisShapes
+                tokens.isMintStyle -> DarkSmoothMintShapes
+                else -> MochiShapes
+            },
             content = content
         )
     }

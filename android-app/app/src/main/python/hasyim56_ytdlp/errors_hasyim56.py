@@ -10,7 +10,7 @@ from .config_hasyim56 import HASYIM56_PLUGIN_SIGNATURE
 
 _SECRET_PATTERNS = (
     (re.compile(r"(?i)(cookie|set-cookie|authorization)\s*[:=]\s*[^\r\n;]+"), r"\1=[REDACTED]"),
-    (re.compile(r"(?i)\b(sessionid|csrftoken|ds_user_id|mid|ig_did|rur|token|access_token|password|api_key|apikey)=([^&\s;\"']+)"), r"\1=[REDACTED]"),
+    (re.compile(r"(?i)\b(sessionid|csrftoken|ds_user_id|mid|ig_did|rur|token|access_token|password|api_key|apikey|sig|lsig|signature|sparams|x-goog-signature|x-amz-signature)=([^&\s;\"']+)"), r"\1=[REDACTED]"),
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-+/=]+"), "Bearer [REDACTED]"),
     (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,}\b"), "[REDACTED_TOKEN]"),
     (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"), "[REDACTED_TOKEN]"),

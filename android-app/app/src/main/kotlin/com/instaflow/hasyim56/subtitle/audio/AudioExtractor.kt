@@ -281,13 +281,18 @@ class AudioExtractor(
             if (pcmScratch.size() > 0) {
                 val raw = pcmScratch.toByteArray()
                 pcmScratch.reset()
-                val converted = PcmResampler.pcm16LeToMono16kFloat(
-                    pcmBytes = raw,
-                    sourceSampleRate = currentSampleRate,
-                    channelCount = currentChannels
-                )
-                appendChunkCapped(floatChunks, converted, totalSamplesAccumulated)?.let {
-                    totalSamplesAccumulated = it
+                val frameByteSize = (2 * currentChannels).coerceAtLeast(2)
+                val alignedLen = (raw.size / frameByteSize) * frameByteSize
+                if (alignedLen > 0) {
+                    val converted = PcmResampler.pcm16LeToMono16kFloat(
+                        pcmBytes = raw,
+                        bytesLength = alignedLen,
+                        sourceSampleRate = currentSampleRate,
+                        channelCount = currentChannels
+                    )
+                    appendChunkCapped(floatChunks, converted, totalSamplesAccumulated)?.let {
+                        totalSamplesAccumulated = it
+                    }
                 }
             }
 
@@ -401,8 +406,14 @@ class AudioExtractor(
                     runCatching { part.delete() }
                     throw AudioExtractionException("UNREADABLE_SOURCE", "Salinan media sumber untuk ekstraksi audio kosong.")
                 }
+                val expectedPartLen = part.length()
                 if (!part.renameTo(copy)) {
                     part.copyTo(copy, overwrite = true)
+                    if (copy.length() != expectedPartLen) {
+                        runCatching { copy.delete() }
+                        runCatching { part.delete() }
+                        throw AudioExtractionException("UNREADABLE_SOURCE", "Salinan media sumber tidak lengkap (${copy.length()} vs $expectedPartLen bytes).")
+                    }
                     runCatching { part.delete() }
                 }
                 if (!copy.exists() || !copy.isFile || !copy.canRead() || copy.length() <= 0L) {
@@ -442,18 +453,8 @@ class AudioExtractor(
             }
 
             onProgress(75)
-            val wavBytes = outWav.readBytes()
-            val dataRange = findWavDataRange(wavBytes) ?: throw primaryFailure
-            val pcmLen = (dataRange.second - dataRange.first).coerceAtMost(MAX_OUTPUT_SAMPLES * 2)
-            if (pcmLen < 2) throw primaryFailure
-
-            val pcmSlice = wavBytes.copyOfRange(dataRange.first, dataRange.first + pcmLen)
-            val samples = PcmResampler.pcm16LeToMono16kFloat(
-                pcmBytes = pcmSlice,
-                bytesLength = pcmSlice.size,
-                sourceSampleRate = PcmResampler.TARGET_SAMPLE_RATE,
-                channelCount = 1
-            )
+            val samples = readWavPcm16Mono16kFloatStreaming(outWav, MAX_OUTPUT_SAMPLES)
+                ?: throw primaryFailure
             if (samples.isEmpty()) throw primaryFailure
 
             onProgress(100)
@@ -480,36 +481,70 @@ class AudioExtractor(
         }
     }
 
-    private fun findWavDataRange(wav: ByteArray): Pair<Int, Int>? {
-        if (wav.size < 44) return null
-        if (wav[0] != 'R'.code.toByte() || wav[1] != 'I'.code.toByte() ||
-            wav[2] != 'F'.code.toByte() || wav[3] != 'F'.code.toByte()
-        ) {
-            return null
-        }
-        val bb = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
-        var offset = 12
-        while (offset + 8 <= wav.size) {
-            val isData = wav[offset] == 'd'.code.toByte() &&
-                wav[offset + 1] == 'a'.code.toByte() &&
-                wav[offset + 2] == 't'.code.toByte() &&
-                wav[offset + 3] == 'a'.code.toByte()
-            val rawSize = bb.getInt(offset + 4).toLong() and 0xFFFFFFFFL
-            val chunkStart = offset + 8
-            if (isData) {
-                val end = if (rawSize == 0L || chunkStart + rawSize > wav.size) {
-                    wav.size
-                } else {
-                    (chunkStart + rawSize).toInt()
-                }
-                return chunkStart to end
+    private fun readWavPcm16Mono16kFloatStreaming(wavFile: File, maxSamples: Int): FloatArray? {
+        if (!wavFile.isFile || wavFile.length() < 44L) return null
+        java.io.RandomAccessFile(wavFile, "r").use { raf ->
+            val fileLen = raf.length()
+            val riffHeader = ByteArray(12)
+            raf.readFully(riffHeader)
+            if (riffHeader[0] != 'R'.code.toByte() || riffHeader[1] != 'I'.code.toByte() ||
+                riffHeader[2] != 'F'.code.toByte() || riffHeader[3] != 'F'.code.toByte()
+            ) {
+                return null
             }
-            val paddedSize = if ((rawSize and 1L) == 1L) rawSize + 1L else rawSize
-            val next = chunkStart + paddedSize
-            if (next <= offset || next > Int.MAX_VALUE.toLong()) break
-            offset = next.toInt()
+            var offset = 12L
+            val chunkHeader = ByteArray(8)
+            var dataOffset = -1L
+            var dataSize = 0L
+            while (offset + 8L <= fileLen) {
+                raf.seek(offset)
+                raf.readFully(chunkHeader)
+                val isData = chunkHeader[0] == 'd'.code.toByte() &&
+                    chunkHeader[1] == 'a'.code.toByte() &&
+                    chunkHeader[2] == 't'.code.toByte() &&
+                    chunkHeader[3] == 'a'.code.toByte()
+                val size = ByteBuffer.wrap(chunkHeader, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                if (isData) {
+                    dataOffset = offset + 8L
+                    dataSize = if (size == 0L || dataOffset + size > fileLen) {
+                        fileLen - dataOffset
+                    } else {
+                        size
+                    }
+                    break
+                }
+                val step = 8L + size + (size and 1L)
+                if (step <= 8L) break
+                offset += step
+            }
+            if (dataOffset < 0L || dataSize < 2L) return null
+            val maxBytes = minOf(dataSize, maxSamples.toLong() * 2L)
+            val totalSamples = (maxBytes / 2L).toInt()
+            if (totalSamples <= 0) return null
+            val output = FloatArray(totalSamples)
+            val buf = ByteArray(16 * 1024)
+            raf.seek(dataOffset)
+            var sampleIdx = 0
+            var bytesRemaining = totalSamples.toLong() * 2L
+            while (bytesRemaining >= 2L && sampleIdx < totalSamples) {
+                val toRead = minOf(buf.size.toLong(), bytesRemaining).toInt()
+                val alignedToRead = (toRead / 2) * 2
+                if (alignedToRead <= 0) break
+                val read = raf.read(buf, 0, alignedToRead)
+                if (read < 2) break
+                val usable = (read / 2) * 2
+                var i = 0
+                while (i + 1 < usable && sampleIdx < totalSamples) {
+                    val lo = buf[i].toInt() and 0xFF
+                    val hi = buf[i + 1].toInt()
+                    val sample16 = (hi shl 8) or lo
+                    output[sampleIdx++] = (sample16 / 32768.0f).coerceIn(-1.0f, 1.0f)
+                    i += 2
+                }
+                bytesRemaining -= usable.toLong()
+            }
+            return if (sampleIdx == totalSamples) output else output.copyOf(sampleIdx)
         }
-        return null
     }
 
     private fun appendChunkCapped(

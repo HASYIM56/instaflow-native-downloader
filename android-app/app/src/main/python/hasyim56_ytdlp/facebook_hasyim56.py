@@ -398,7 +398,7 @@ def _estimate_size_bytes(fmt: Dict[str, Any], duration_sec: Optional[float]) -> 
         estimated = int(round((tbr * 1000.0 / 8.0) * duration_sec))
         if estimated > 0:
             return estimated, True, "bitrate_estimate"
-    return 0, True, "unknown"
+    return 0, False, "unknown"
 
 
 def _quality_estimate_label(
@@ -554,6 +554,16 @@ def build_facebook_inspection_metadata_hasyim56(
     }
 
 
+def _facebook_video_codec_compat_rank(fmt: Dict[str, Any]) -> int:
+    """Rank video codecs by native Android playback compatibility (higher = safer)."""
+    vcodec = str(fmt.get("vcodec") or "").strip().lower()
+    if vcodec.startswith(("avc", "h264")):
+        return 2
+    if vcodec.startswith(("hevc", "h265", "hev", "hvc", "mp4v")):
+        return 1
+    return 0
+
+
 def inspect_facebook_formats_hasyim56(
     info: Dict[str, Any],
     has_ffmpeg: bool = False,
@@ -649,13 +659,17 @@ def inspect_facebook_formats_hasyim56(
     def _tier_rank(tier: Optional[str]) -> int:
         return 2 if tier == "HD" else (1 if tier == "SD" else 0)
 
-    def _video_sort_key(f: Dict[str, Any]) -> Tuple[int, int, int, float, float]:
+    def _codec_compat_rank(f: Dict[str, Any]) -> int:
+        return _facebook_video_codec_compat_rank(f)
+
+    def _video_sort_key(f: Dict[str, Any]) -> Tuple[int, int, int, int, float, float]:
         prog = 1 if (f["hasVideo"] and f["hasAudio"]) else 0
         tier_r = _tier_rank(f.get("qualityTier"))
         px = int(f.get("shortEdge") or 0)
+        codec_r = _codec_compat_rank(f)
         tbr_v = float(f.get("tbr") or f.get("vbr") or 0.0)
         fps_v = float(f.get("fps") or 0.0)
-        return (prog, tier_r, px, tbr_v, fps_v)
+        return (prog, tier_r, px, codec_r, tbr_v, fps_v)
 
     def _to_option(
         option_id: str,
@@ -715,8 +729,7 @@ def inspect_facebook_formats_hasyim56(
         hd_candidates = [f for f in ranked if f.get("qualityTier") == "HD"]
         if hd_candidates:
             hd_pick = hd_candidates[0]
-            if hd_pick["formatId"] != best["formatId"] or len(hd_candidates) > 0:
-                options.append(_to_option("facebook_hd", f"HD ({_desc(hd_pick)})", "HD", hd_pick))
+            options.append(_to_option("facebook_hd", f"HD ({_desc(hd_pick)})", "HD", hd_pick))
 
         sd_candidates = [f for f in ranked if f.get("qualityTier") == "SD"]
         if sd_candidates:
@@ -746,7 +759,22 @@ def inspect_facebook_formats_hasyim56(
         if not _SAFE_FORMAT_ID_RE.match(raw_fid) or raw_fid in seen_manual:
             continue
         seen_manual.add(raw_fid)
-        manual_label = f"Manual: {fmt['qualityEstimate']} [{raw_fid}]"
+        parts = []
+        if fmt.get("qualityEstimate"):
+            parts.append(str(fmt["qualityEstimate"]))
+        if fmt.get("fps"):
+            fps_val = fmt["fps"]
+            parts.append(f"{int(round(fps_val))} fps" if abs(fps_val - round(fps_val)) < 0.05 else f"{fps_val:.1f} fps")
+        ext_val = fmt.get("ext") or fmt.get("container")
+        if ext_val:
+            parts.append(str(ext_val).upper())
+        if fmt.get("hasVideo") and fmt.get("hasAudio"):
+            parts.append("Video + Audio")
+        elif fmt.get("hasVideo"):
+            parts.append("Video Only")
+        elif fmt.get("isAudioOnly"):
+            parts.append("Audio Only")
+        manual_label = " · ".join(parts) if parts else str(fmt.get("qualityEstimate") or "Media")
         options.append(_to_option(f"fmt:{raw_fid}", manual_label, "MANUAL", fmt))
 
     return detailed, options
@@ -773,6 +801,8 @@ def build_facebook_format_selector_hasyim56(format_id: str, has_ffmpeg: bool = F
     if lower in ("facebook_hd", "hd_1080p", "video_1080p"):
         if has_ffmpeg:
             return (
+                "bestvideo[vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/"
+                "bestvideo[vcodec^=h264][ext=mp4]+bestaudio[ext=m4a]/"
                 "bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
                 "hd/best[height>=720][vcodec!=none][acodec!=none][ext=mp4]/"
                 "best[vcodec!=none][acodec!=none][ext=mp4]/best"
@@ -787,6 +817,8 @@ def build_facebook_format_selector_hasyim56(format_id: str, has_ffmpeg: bool = F
         if has_ffmpeg:
             return (
                 "sd/best[height<720][vcodec!=none][acodec!=none][ext=mp4]/"
+                "bestvideo[height<720][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/"
+                "bestvideo[height<720][vcodec^=h264][ext=mp4]+bestaudio[ext=m4a]/"
                 "bestvideo[height<720][ext=mp4]+bestaudio[ext=m4a]/"
                 "worst[vcodec!=none][acodec!=none][ext=mp4]/best"
             )
@@ -809,7 +841,12 @@ def build_facebook_format_selector_hasyim56(format_id: str, has_ffmpeg: bool = F
         return "bestaudio[ext=m4a]/bestaudio/best"
 
     if has_ffmpeg:
-        return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo*+bestaudio/hd/best[ext=mp4]/best"
+        return (
+            "bestvideo[vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/"
+            "bestvideo[vcodec^=h264][ext=mp4]+bestaudio[ext=m4a]/"
+            "bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
+            "bestvideo*+bestaudio/hd/best[ext=mp4]/best"
+        )
     return "hd/best[vcodec!=none][acodec!=none][ext=mp4]/best[vcodec!=none][acodec!=none]/sd/best"
 
 
@@ -886,6 +923,7 @@ def select_facebook_adaptive_candidates_hasyim56(
                 1 if f["hasAudio"] else 0,
                 2 if f.get("qualityTier") == "HD" else (1 if f.get("qualityTier") == "SD" else 0),
                 int(f.get("shortEdge") or 0),
+                _facebook_video_codec_compat_rank(f),
                 float(f.get("tbr") or 0.0),
             ),
             reverse=True,

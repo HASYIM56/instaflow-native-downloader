@@ -502,7 +502,7 @@ fun HistoryScreen(
                                 trackColor = if (tokens.isVelorisStyle) tokens.bgVoid else tokens.bgElevated
                             )
                             val transferred = if (item.totalBytes > 0L) {
-                                "${item.progress}% · ${formatMediaSize(item.bytesDownloaded.coerceAtLeast(0L)).replace("Size pending", "0 B")} / ${formatMediaSize(item.totalBytes)}"
+                                "${item.progress}% · ${formatMediaSize(item.bytesDownloaded.coerceAtLeast(0L), unknownLabel = "0 B")} / ${formatMediaSize(item.totalBytes)}"
                             } else {
                                 "${item.progress}%"
                             }

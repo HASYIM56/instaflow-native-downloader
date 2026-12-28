@@ -50,6 +50,7 @@ class InstaFlowEnhancementsTest {
         assertEquals(com.instaflow.hasyim56.domain.model.AppTheme.MINIMAL_WHITE, com.instaflow.hasyim56.domain.model.AppTheme.fromId("light"))
         assertEquals(com.instaflow.hasyim56.domain.model.AppTheme.DARK_SILVER, com.instaflow.hasyim56.domain.model.AppTheme.fromId("dark_silver"))
         assertEquals(com.instaflow.hasyim56.domain.model.AppTheme.VELORIS, com.instaflow.hasyim56.domain.model.AppTheme.fromId("veloris"))
+        assertEquals(com.instaflow.hasyim56.domain.model.AppTheme.DARK_SMOOTH_MINT, com.instaflow.hasyim56.domain.model.AppTheme.fromId("dark_smooth_mint"))
         assertTrue(prefs.notificationsEnabled)
         assertTrue(prefs.vibrateOnComplete)
         assertEquals("auto", prefs.outputFormat)

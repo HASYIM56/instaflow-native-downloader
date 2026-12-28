@@ -66,8 +66,14 @@ object Hasyim56ChaquopyRuntime : Hasyim56PythonBridge {
     }
 
     fun resolveWorkDir(context: Context): File {
-        return File(context.filesDir, "hasyim56_ytdlp_work").apply {
-            if (!exists()) mkdirs()
+        val primary = File(context.filesDir, "hasyim56_ytdlp_work")
+        if ((primary.isDirectory || primary.mkdirs()) && primary.canWrite()) {
+            return primary
         }
+        val fallback = File(context.cacheDir ?: context.filesDir, "hasyim56_ytdlp_work")
+        if (!fallback.exists()) {
+            fallback.mkdirs()
+        }
+        return fallback
     }
 }

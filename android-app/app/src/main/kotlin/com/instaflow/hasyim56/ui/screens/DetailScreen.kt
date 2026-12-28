@@ -279,6 +279,7 @@ fun DetailScreen(
                 }
                 val fileSizeText = when {
                     record.totalBytes > 0L -> formatMediaSize(record.totalBytes)
+                    record.status == DownloadStatus.COMPLETED -> "Ukuran tidak tersedia"
                     record.status == DownloadStatus.FAILED -> "Unavailable"
                     record.status == DownloadStatus.CANCELLED -> "Cancelled"
                     else -> "Pending"

@@ -45,6 +45,13 @@ class SplashThemeAdaptationTest {
         assertEquals(Color(0xFFF4E4A6), veloris.widgetAccent)
         assertEquals(Color(0xFFFFF8E1), veloris.creditLink)
         assertTrue(veloris.flowGradient.size >= 4)
+
+        val mint = resolveSplashPalette(MochiPalettes.DarkSmoothMint)
+        assertEquals(Color(0xFF000000), mint.bgPure)
+        assertEquals(Color(0xFFE7ECEA), mint.instaText)
+        assertEquals(Color(0xFF8AD6BE), mint.widgetAccent)
+        assertEquals(Color(0xFF9DE0CA), mint.creditLink)
+        assertTrue(mint.flowGradient.size >= 4)
     }
 
     @Test
@@ -86,6 +93,7 @@ class SplashThemeAdaptationTest {
         val pitch = com.instaflow.hasyim56.ui.components.resolveBrandPalette(MochiPalettes.PitchBlack)
         val light = com.instaflow.hasyim56.ui.components.resolveBrandPalette(MochiPalettes.MinimalWhite)
         val veloris = com.instaflow.hasyim56.ui.components.resolveBrandPalette(MochiPalettes.Veloris)
+        val mint = com.instaflow.hasyim56.ui.components.resolveBrandPalette(MochiPalettes.DarkSmoothMint)
         assertEquals(Color(0xFF7DD3FC), pitch.flowGradient.first())
         assertEquals(Color(0xFF38BDF8), pitch.flowGradient.last())
         assertEquals(Color(0xFFFFFFFF), pitch.instaGradient.first())
@@ -93,6 +101,8 @@ class SplashThemeAdaptationTest {
         assertNotEquals(pitch.flowGradient.first(), light.flowGradient.first())
         assertEquals(Color(0xFFFFF8E1), veloris.flowGradient.first())
         assertEquals(Color(0xFFEBD382), veloris.flowGradient.last())
+        assertEquals(Color(0xFFC8EFE2), mint.flowGradient.first())
+        assertEquals(Color(0xFF8AD6BE), mint.flowGradient.last())
     }
 
     @Test
@@ -104,5 +114,23 @@ class SplashThemeAdaptationTest {
         assertNotEquals(pitch.displayFontFamily, veloris.displayFontFamily)
         assertNotEquals(pitch.bodyFontFamily, veloris.bodyFontFamily)
         assertNotEquals(pitch.monoFontFamily, veloris.monoFontFamily)
+    }
+
+    @Test
+    fun `Dark Smooth Mint theme uses absolute black base, mint accent, and isolated Nunito typography`() {
+        val mint = MochiPalettes.DarkSmoothMint
+        val pitch = MochiPalettes.PitchBlack
+        val veloris = MochiPalettes.Veloris
+        assertTrue(mint.isMintStyle)
+        assertTrue(mint.isDark)
+        assertEquals(Color(0xFF000000), mint.bgVoid)
+        assertEquals(Color(0xFF000000), mint.bgBase)
+        assertEquals(Color(0xFF8AD6BE), mint.accent)
+        assertEquals(Color(0xFF0B1C17), mint.onAccent)
+        assertNotEquals(pitch.displayFontFamily, mint.displayFontFamily)
+        assertNotEquals(veloris.displayFontFamily, mint.displayFontFamily)
+        assertEquals(pitch.bodyFontFamily, mint.bodyFontFamily)
+        assertEquals(pitch.isMintStyle, false)
+        assertEquals(veloris.isMintStyle, false)
     }
 }

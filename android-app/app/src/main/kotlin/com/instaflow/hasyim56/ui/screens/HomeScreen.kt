@@ -175,7 +175,13 @@ fun HomeScreen(
             }
 
             // URL Input Bento Card
-            TactileSurfaceCard(cornerRadius = if (tokens.isVelorisStyle) 18.dp else 28.dp) {
+            TactileSurfaceCard(
+                cornerRadius = when {
+                    tokens.isVelorisStyle -> 18.dp
+                    tokens.isMintStyle -> 26.dp
+                    else -> 28.dp
+                }
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -192,16 +198,38 @@ fun HomeScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = tokens.textPrimary
                         )
-                        val sampleShape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape
+                        val sampleShape = when {
+                            tokens.isVelorisStyle -> RoundedCornerShape(10.dp)
+                            tokens.isMintStyle -> RoundedCornerShape(14.dp)
+                            else -> CircleShape
+                        }
                         Text(
                             text = "Sample",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (tokens.isVelorisStyle) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (tokens.isVelorisStyle) tokens.accentSoft else tokens.textSecondary,
+                            fontWeight = if (tokens.isVelorisStyle || tokens.isMintStyle) FontWeight.SemiBold else FontWeight.Medium,
+                            color = when {
+                                tokens.isVelorisStyle -> tokens.accentSoft
+                                tokens.isMintStyle -> tokens.accent
+                                else -> tokens.textSecondary
+                            },
                             modifier = Modifier
                                 .clip(sampleShape)
-                                .background(if (tokens.isVelorisStyle) tokens.accentTintSoft else tokens.bgPill)
-                                .border(1.dp, if (tokens.isVelorisStyle) tokens.accentBorderSoft else tokens.borderSubtle, sampleShape)
+                                .background(
+                                    when {
+                                        tokens.isVelorisStyle -> tokens.accentTintSoft
+                                        tokens.isMintStyle -> tokens.accentTint
+                                        else -> tokens.bgPill
+                                    }
+                                )
+                                .border(
+                                    1.dp,
+                                    when {
+                                        tokens.isVelorisStyle -> tokens.accentBorderSoft
+                                        tokens.isMintStyle -> tokens.borderSubtle
+                                        else -> tokens.borderSubtle
+                                    },
+                                    sampleShape
+                                )
                                 .clickable {
                                     if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onUrlChanged(
@@ -233,12 +261,20 @@ fun HomeScreen(
                         )
                     },
                     singleLine = true,
-                    shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
+                    shape = when {
+                        tokens.isVelorisStyle -> RoundedCornerShape(12.dp)
+                        tokens.isMintStyle -> RoundedCornerShape(20.dp)
+                        else -> CircleShape
+                    },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = if (tokens.isVelorisStyle) tokens.bgVoid else tokens.bgElevated,
+                        focusedContainerColor = when {
+                            tokens.isVelorisStyle -> tokens.bgVoid
+                            tokens.isMintStyle -> tokens.bgCardHover
+                            else -> tokens.bgElevated
+                        },
                         unfocusedContainerColor = if (tokens.isVelorisStyle) tokens.bgVoid else tokens.bgElevated,
-                        focusedBorderColor = tokens.accent,
-                        unfocusedBorderColor = if (tokens.isVelorisStyle) tokens.borderSubtle else tokens.borderSubtle,
+                        focusedBorderColor = if (tokens.isMintStyle) tokens.accentBorder else tokens.accent,
+                        unfocusedBorderColor = tokens.borderSubtle,
                         focusedTextColor = tokens.textPrimary,
                         unfocusedTextColor = tokens.textPrimary,
                         cursorColor = tokens.accent
@@ -760,7 +796,7 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             val bytesPart = if (activeRecord.totalBytes > 0L) {
-                                " · ${formatMediaSize(activeRecord.bytesDownloaded.coerceAtLeast(0L)).replace("Size pending", "0 B")} / ${formatMediaSize(activeRecord.totalBytes)}"
+                                " · ${formatMediaSize(activeRecord.bytesDownloaded.coerceAtLeast(0L), unknownLabel = "0 B")} / ${formatMediaSize(activeRecord.totalBytes)}"
                             } else {
                                 ""
                             }
@@ -960,12 +996,15 @@ private fun FormatOptionRow(
                         )
                     }
                 }
-                val bitrateText = if (format.bitrateKbps > 0) " · ${format.bitrateKbps} kbps" else ""
-                val fpsText = format.fps?.takeIf { it > 0 }?.let { " · ${it.toInt()} fps" } ?: ""
-                val sampleRateText = format.audioSampleRate?.takeIf { it > 0 }?.let { " · ${it / 1000} kHz" } ?: ""
-                val codecExtra = if (format.rawFormatId != null && format.codec.isNotBlank()) " · ${format.codec}" else ""
+                val subtitleParts = buildList {
+                    if (format.resolution.isNotBlank()) add(format.resolution)
+                    format.fps?.takeIf { it > 0 }?.let { add("${it.toInt()} fps") }
+                    if (format.bitrateKbps > 0) add("${format.bitrateKbps} kbps")
+                    format.audioSampleRate?.takeIf { it > 0 }?.let { add("${it / 1000} kHz") }
+                    if (format.rawFormatId != null && format.codec.isNotBlank()) add(format.codec)
+                }
                 Text(
-                    text = "${format.resolution}$fpsText$bitrateText$sampleRateText$codecExtra",
+                    text = subtitleParts.joinToString(" · "),
                     style = MaterialTheme.typography.labelMedium,
                     color = tokens.textSecondary,
                     maxLines = 1,
@@ -1031,7 +1070,6 @@ private fun AudioTrackOptionRow(
         }
         track.sampleRate?.let { if (it > 0) add("${it} Hz") }
         track.channels?.let { if (it > 0) add("${it}ch") }
-        add("ID ${track.formatId}")
     }
 
     Row(
@@ -1104,8 +1142,12 @@ internal fun formatDurationSec(durationSec: Double): String {
     return String.format(Locale.US, "%d:%02d", mins, secs)
 }
 
-internal fun formatMediaSize(bytes: Long, estimated: Boolean = false): String {
-    if (bytes <= 0L) return "Size pending"
+internal fun formatMediaSize(
+    bytes: Long,
+    estimated: Boolean = false,
+    unknownLabel: String = "Ukuran tidak tersedia"
+): String {
+    if (bytes <= 0L) return unknownLabel
     val prefix = if (estimated) "~" else ""
     return when {
         bytes < 1024L -> "$prefix$bytes B"

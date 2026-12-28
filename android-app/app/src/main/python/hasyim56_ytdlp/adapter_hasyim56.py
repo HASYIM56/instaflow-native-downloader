@@ -224,9 +224,28 @@ def safe_output_path_hasyim56(base_dir: str, filename: str) -> str:
     if not clean_name or clean_name in (".", ".."):
         raise Hasyim56EngineError("INVALID_ARGUMENT", "Invalid output filename.", retryable=False, stage="STORAGE")
     real_base = os.path.realpath(base_dir)
-    os.makedirs(real_base, exist_ok=True)
+    try:
+        os.makedirs(real_base, exist_ok=True)
+    except OSError as exc:
+        raise Hasyim56EngineError(
+            "STORAGE_FULL",
+            f"Cannot create work directory: {exc}",
+            retryable=False,
+            stage="STORAGE",
+        ) from exc
+    if not os.path.isdir(real_base) or not os.access(real_base, os.W_OK | os.X_OK):
+        raise Hasyim56EngineError(
+            "ACCESS_DENIED",
+            "Work directory is not writable.",
+            retryable=False,
+            stage="STORAGE",
+        )
     resolved = os.path.realpath(os.path.join(real_base, clean_name))
-    if not resolved.startswith(real_base + os.sep):
+    try:
+        common = os.path.commonpath([real_base, resolved])
+    except ValueError as exc:
+        raise Hasyim56EngineError("ACCESS_DENIED", "Path traversal blocked.", retryable=False, stage="STORAGE") from exc
+    if common != real_base or resolved == real_base:
         raise Hasyim56EngineError("ACCESS_DENIED", "Path traversal blocked.", retryable=False, stage="STORAGE")
     return resolved
 

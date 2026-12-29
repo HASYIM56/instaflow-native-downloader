@@ -43,6 +43,7 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.net.URI
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
@@ -1012,5 +1013,272 @@ class WhisperEngineAndManagerTest {
         assertTrue(res1.outputUri != res2.outputUri)
         assertTrue(File(URI(res1.videoOutputUri!!).path).exists())
         assertTrue(File(URI(res2.videoOutputUri!!).path).exists())
+    }
+
+    @Test
+    fun `translation failure preserves FAILED state and retry reuses original Whisper transcription without re-downloading model`() = runTest {
+        val video = File(tempDir, "en_talk.mp4").apply { writeBytes(ByteArray(1024) { 0x33 }) }
+        val videoUri = mockFileUri(video.absolutePath)
+
+        val extractCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val audioExtractor = mockk<AudioExtractor>()
+        coEvery { audioExtractor.extractMono16k(any(), any(), any()) } answers {
+            extractCalls.incrementAndGet()
+            ExtractedAudio(
+                samples16kMono = FloatArray(16_000) { 0.1f },
+                durationMs = 4_200L,
+                sourceSampleRate = 48_000,
+                sourceChannels = 1
+            )
+        }
+
+        val whisperBackend = FakeWhisperBackend(
+            finalLang = "en",
+            detectedJson = """{"ok":true,"language":"en","probability":0.96}""",
+            segments = listOf(
+                Triple(10L, 190L, "Hello world"),
+                Triple(220L, 410L, "Testing subtitle retry")
+            )
+        )
+
+        var failTranslation = true
+        val translationEngine = MlKitTranslationEngine(
+            backend = object : MlKitBackend {
+                override fun openSession(mlKitSourceLang: String, mlKitTargetLang: String): TranslatorSession {
+                    return object : TranslatorSession {
+                        override suspend fun ensureModelReady() {
+                            if (failTranslation) {
+                                throw java.util.concurrent.ExecutionException(
+                                    "1 out of 1 underlying tasks failed",
+                                    IOException("Temporary network drop")
+                                )
+                            }
+                        }
+
+                        override suspend fun translateText(text: String): String = when (text) {
+                            "Hello world" -> "Halo dunia"
+                            "Testing subtitle retry" -> "Menguji ulang subtitle"
+                            else -> text
+                        }
+
+                        override fun close() {}
+                    }
+                }
+
+                override suspend fun isModelDownloaded(mlKitLang: String): Boolean = mlKitLang == "en"
+                override suspend fun deleteModel(mlKitLang: String): Boolean = true
+            },
+            maxModelDownloadRetries = 0,
+            delayFn = {}
+        )
+
+        val modelMgr = readyModelManager()
+        val manager = SubtitleManager(
+            modelManager = modelMgr,
+            audioExtractor = audioExtractor,
+            whisperEngine = WhisperEngine(whisperBackend),
+            translationEngine = translationEngine,
+            subtitleExporter = createExporter()
+        )
+
+        val settings = SubtitleSettings(
+            enabled = true,
+            modelId = WhisperModelId.BASE,
+            mode = SubtitleMode.EN_TO_ID,
+            format = SubtitleFormat.SRT,
+            outputType = SubtitleOutputType.SUBTITLE_ONLY
+        )
+
+        // First run fails during Stage 6 translation; must NOT fake success or write an SRT file
+        val failedStates = mutableListOf<SubtitleJobState>()
+        try {
+            manager.runPipeline(
+                jobId = "sub_tr_fail_1",
+                sourceUri = videoUri,
+                mediaTitle = "en_talk.mp4",
+                settings = settings,
+                cancellationFlag = AtomicBoolean(false),
+                sink = object : SubtitleProgressSink {
+                    override suspend fun onStateChanged(state: SubtitleJobState) {
+                        failedStates.add(state)
+                    }
+                }
+            )
+            fail("Expected SubtitlePipelineException on translation failure")
+        } catch (spe: SubtitlePipelineException) {
+            assertEquals("TRANSLATION_MODEL_DOWNLOAD_FAILED", spe.code)
+            assertTrue("Must surface real unwrapped IO cause", spe.message!!.contains("Temporary network drop"))
+            assertFalse("Must NOT show generic wrapper", spe.message!!.contains("1 out of 1 underlying tasks failed"))
+        }
+
+        val lastFailed = failedStates.last()
+        assertEquals(SubtitlePipelineStage.FAILED, lastFailed.stage)
+        assertEquals("en", lastFailed.detectedLanguage)
+        assertEquals(1, extractCalls.get())
+        assertEquals(1, whisperBackend.transcribeInvocationCount)
+        assertNull(lastFailed.result)
+        val srtFilesAfterFail = docsDir.walkTopDown().filter { it.isFile && it.extension == "srt" }.toList()
+        assertTrue("No fake SRT file should be written when translation fails", srtFilesAfterFail.isEmpty())
+
+        // Second run ("Ulangi Proses Subtitle") succeeds and MUST reuse preserved Whisper transcription
+        failTranslation = false
+        val retryResult = manager.runPipeline(
+            jobId = "sub_tr_retry_2",
+            sourceUri = videoUri,
+            mediaTitle = "en_talk.mp4",
+            settings = settings,
+            cancellationFlag = AtomicBoolean(false),
+            sink = object : SubtitleProgressSink {
+                override suspend fun onStateChanged(state: SubtitleJobState) {}
+            }
+        )
+
+        assertTrue(retryResult.translationApplied)
+        assertEquals("en", retryResult.detectedSourceLanguage)
+        assertEquals("id", retryResult.targetLanguage)
+        assertEquals(2, retryResult.segmentCount)
+        assertEquals("Must skip redundant audio extraction on retry", 1, extractCalls.get())
+        assertEquals("Must skip redundant Whisper inference on retry", 1, whisperBackend.transcribeInvocationCount)
+        assertTrue("Existing Whisper model must remain intact", modelMgr.modelFile(WhisperModelId.BASE).isFile)
+
+        val srtFilesAfterRetry = docsDir.walkTopDown().filter { it.isFile && it.extension == "srt" }.toList()
+        assertEquals("Retry must produce exactly one SRT file with no duplicates", 1, srtFilesAfterRetry.size)
+        val srtText = srtFilesAfterRetry.first().readText(Charsets.UTF_8)
+        assertTrue(srtText.contains("1\n00:00:00,100 --> 00:00:01,900\nHalo dunia"))
+        assertTrue(srtText.contains("2\n00:00:02,200 --> 00:00:04,100\nMenguji ulang subtitle"))
+    }
+
+    @Test
+    fun `clears preserved transcription when retry is cancelled`() = runTest {
+        val video = File(tempDir, "cancel_retry.mp4").apply { writeBytes(ByteArray(1024) { 0x44 }) }
+        val videoUri = mockFileUri(video.absolutePath)
+
+        val audioExtractor = mockk<AudioExtractor>()
+        coEvery { audioExtractor.extractMono16k(any(), any(), any()) } returns ExtractedAudio(
+            samples16kMono = FloatArray(16_000) { 0.1f },
+            durationMs = 2_000L,
+            sourceSampleRate = 48_000,
+            sourceChannels = 1
+        )
+        val whisperBackend = FakeWhisperBackend(finalLang = "en")
+        var mode = 0 // 0=fail, 1=cancel, 2=succeed
+        val translationEngine = MlKitTranslationEngine(
+            backend = object : MlKitBackend {
+                override fun openSession(mlKitSourceLang: String, mlKitTargetLang: String): TranslatorSession {
+                    return object : TranslatorSession {
+                        override suspend fun ensureModelReady() {
+                            when (mode) {
+                                0 -> throw IOException("Network hiccup")
+                                1 -> throw CancellationException("User cancelled")
+                            }
+                        }
+
+                        override suspend fun translateText(text: String): String = "[ID] $text"
+                        override fun close() {}
+                    }
+                }
+
+                override suspend fun isModelDownloaded(mlKitLang: String): Boolean = false
+                override suspend fun deleteModel(mlKitLang: String): Boolean = true
+            },
+            maxModelDownloadRetries = 0,
+            delayFn = {}
+        )
+        val manager = SubtitleManager(
+            modelManager = readyModelManager(),
+            audioExtractor = audioExtractor,
+            whisperEngine = WhisperEngine(whisperBackend),
+            translationEngine = translationEngine,
+            subtitleExporter = createExporter()
+        )
+        val settings = SubtitleSettings(
+            enabled = true,
+            modelId = WhisperModelId.BASE,
+            mode = SubtitleMode.EN_TO_ID,
+            outputType = SubtitleOutputType.SUBTITLE_ONLY
+        )
+
+        try {
+            manager.runPipeline("sub_c_1", videoUri, "cancel_retry.mp4", settings, AtomicBoolean(false), object : SubtitleProgressSink {
+                override suspend fun onStateChanged(state: SubtitleJobState) {}
+            })
+            fail("Expected failure")
+        } catch (_: SubtitlePipelineException) {
+        }
+        assertEquals(1, whisperBackend.transcribeInvocationCount)
+
+        mode = 1
+        try {
+            manager.runPipeline("sub_c_2", videoUri, "cancel_retry.mp4", settings, AtomicBoolean(false), object : SubtitleProgressSink {
+                override suspend fun onStateChanged(state: SubtitleJobState) {}
+            })
+            fail("Expected cancellation")
+        } catch (_: CancellationException) {
+        }
+        // Retry 2 reused preserved cache
+        assertEquals(1, whisperBackend.transcribeInvocationCount)
+
+        // After cancellation, cache was cleared so next run transcribes cleanly again
+        mode = 2
+        val okResult = manager.runPipeline("sub_c_3", videoUri, "cancel_retry.mp4", settings, AtomicBoolean(false), object : SubtitleProgressSink {
+            override suspend fun onStateChanged(state: SubtitleJobState) {}
+        })
+        assertTrue(okResult.translationApplied)
+        assertEquals(2, whisperBackend.transcribeInvocationCount)
+    }
+
+    @Test
+    fun `does not cache transcription when Whisper fails before translation`() = runTest {
+        val video = File(tempDir, "whisper_err.mp4").apply { writeBytes(ByteArray(1024) { 0x55 }) }
+        val videoUri = mockFileUri(video.absolutePath)
+
+        val audioExtractor = mockk<AudioExtractor>()
+        coEvery { audioExtractor.extractMono16k(any(), any(), any()) } returns ExtractedAudio(
+            samples16kMono = FloatArray(16_000) { 0.1f },
+            durationMs = 2_000L,
+            sourceSampleRate = 48_000,
+            sourceChannels = 1
+        )
+        var failWhisper = true
+        val whisperBackend = object : WhisperBackend by FakeWhisperBackend(finalLang = "en") {
+            override fun transcribe(
+                contextPtr: Long,
+                numThreads: Int,
+                language: String,
+                translateToEnglish: Boolean,
+                audioData: FloatArray,
+                cancelTokenPtr: Long,
+                callback: WhisperProgressListener?
+            ): Int = if (failWhisper) -9 else 0
+        }
+        val manager = SubtitleManager(
+            modelManager = readyModelManager(),
+            audioExtractor = audioExtractor,
+            whisperEngine = WhisperEngine(whisperBackend),
+            translationEngine = fakeMlKitEngine("ID"),
+            subtitleExporter = createExporter()
+        )
+        val settings = SubtitleSettings(
+            enabled = true,
+            modelId = WhisperModelId.BASE,
+            mode = SubtitleMode.EN_TO_ID,
+            outputType = SubtitleOutputType.SUBTITLE_ONLY
+        )
+
+        try {
+            manager.runPipeline("sub_w_1", videoUri, "whisper_err.mp4", settings, AtomicBoolean(false), object : SubtitleProgressSink {
+                override suspend fun onStateChanged(state: SubtitleJobState) {}
+            })
+            fail("Expected Whisper failure")
+        } catch (spe: SubtitlePipelineException) {
+            assertEquals("TRANSCRIPTION_FAILED", spe.code)
+        }
+
+        failWhisper = false
+        val okResult = manager.runPipeline("sub_w_2", videoUri, "whisper_err.mp4", settings, AtomicBoolean(false), object : SubtitleProgressSink {
+            override suspend fun onStateChanged(state: SubtitleJobState) {}
+        })
+        assertTrue(okResult.translationApplied)
+        assertEquals(2, okResult.segmentCount)
     }
 }

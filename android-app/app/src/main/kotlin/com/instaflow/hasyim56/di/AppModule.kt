@@ -10,8 +10,10 @@ import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56LocalMediaEngine
 import com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56StorageManager
 import com.instaflow.hasyim56.core.database.DownloadHistoryDao
 import com.instaflow.hasyim56.core.database.InstaFlowDatabase
+import com.instaflow.hasyim56.core.media.AndroidLocalFileInspector
 import com.instaflow.hasyim56.core.network.InstaFlowApi
 import com.instaflow.hasyim56.data.repository.MediaRepositoryImpl
+import com.instaflow.hasyim56.domain.duplicate.DuplicateContentDetector
 import com.instaflow.hasyim56.domain.repository.MediaRepository
 import com.instaflow.hasyim56.floating.AndroidDownloadManagerGateway
 import com.instaflow.hasyim56.floating.ClipboardLinkHandler
@@ -26,6 +28,7 @@ import com.instaflow.hasyim56.subtitle.audio.AudioExtractor
 import com.instaflow.hasyim56.subtitle.export.SubtitleExporter
 import com.instaflow.hasyim56.subtitle.ffmpeg.FFmpegProcessor
 import com.instaflow.hasyim56.subtitle.model.ModelManager
+import com.instaflow.hasyim56.subtitle.translation.AndroidTranslationEnvironment
 import com.instaflow.hasyim56.subtitle.translation.MlKitTranslationEngine
 import com.instaflow.hasyim56.subtitle.translation.TranslationEngine
 import com.instaflow.hasyim56.subtitle.whisper.WhisperEngine
@@ -96,7 +99,7 @@ object NetworkAndStorageModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): InstaFlowDatabase =
         Room.databaseBuilder(context, InstaFlowDatabase::class.java, "instaflow.db")
-            .addMigrations(InstaFlowDatabase.MIGRATION_1_2)
+            .addMigrations(InstaFlowDatabase.MIGRATION_1_2, InstaFlowDatabase.MIGRATION_2_3)
             .fallbackToDestructiveMigration()
             .build()
 
@@ -140,7 +143,11 @@ object NetworkAndStorageModule {
 
     @Provides
     @Singleton
-    fun provideTranslationEngine(): TranslationEngine = MlKitTranslationEngine()
+    fun provideTranslationEngine(
+        @ApplicationContext context: Context
+    ): TranslationEngine = MlKitTranslationEngine(
+        environment = AndroidTranslationEnvironment(context)
+    )
 
     @Provides
     @Singleton
@@ -269,6 +276,14 @@ object NetworkAndStorageModule {
             cacheStore = cacheStore,
             json = json
         )
+
+    @Provides
+    @Singleton
+    fun provideDuplicateContentDetector(
+        @ApplicationContext context: Context
+    ): DuplicateContentDetector = DuplicateContentDetector(
+        fileInspector = AndroidLocalFileInspector(context)
+    )
 }
 
 @Module

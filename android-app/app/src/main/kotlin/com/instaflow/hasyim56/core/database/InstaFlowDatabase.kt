@@ -35,7 +35,8 @@ data class DownloadHistoryEntity(
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
     val thumbnailUrl: String? = null,
-    val storageMode: String? = null
+    val storageMode: String? = null,
+    val contentChecksum: String? = null
 )
 
 @Dao
@@ -109,6 +110,9 @@ interface DownloadHistoryDao {
         updatedAt: Long
     )
 
+    @Query("UPDATE download_history SET contentChecksum = :checksum WHERE id = :id")
+    suspend fun updateContentChecksum(id: String, checksum: String?)
+
     @Query(
         "UPDATE download_history SET status = :status, errorCode = :errorCode, " +
             "errorMessage = :errorMessage, updatedAtEpochMs = :updatedAt WHERE id = :id"
@@ -145,7 +149,7 @@ interface DownloadHistoryDao {
     suspend fun clearAll()
 }
 
-@Database(entities = [DownloadHistoryEntity::class], version = 2, exportSchema = false)
+@Database(entities = [DownloadHistoryEntity::class], version = 3, exportSchema = false)
 abstract class InstaFlowDatabase : RoomDatabase() {
     abstract fun downloadHistoryDao(): DownloadHistoryDao
 
@@ -154,6 +158,12 @@ abstract class InstaFlowDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE download_history ADD COLUMN thumbnailUrl TEXT")
                 db.execSQL("ALTER TABLE download_history ADD COLUMN storageMode TEXT")
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE download_history ADD COLUMN contentChecksum TEXT")
             }
         }
     }

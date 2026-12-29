@@ -61,6 +61,7 @@ class UserPreferencesStore @Inject constructor(
         val FLOATING_UI_OPACITY = floatPreferencesKey("floating_ui_opacity")
         val FLOATING_UI_BLUR_DP = intPreferencesKey("floating_ui_blur_dp")
         val FLOATING_UI_SURFACE_STYLE = stringPreferencesKey("floating_ui_surface_style")
+        val DUPLICATE_DETECTION_ENABLED = booleanPreferencesKey("duplicate_detection_enabled")
     }
 
     fun initialThemeSnapshot(): AppTheme = ThemeSyncPrefs.getSavedTheme(context)
@@ -106,7 +107,8 @@ class UserPreferencesStore @Inject constructor(
             aiSubtitleSettings = subtitleSettings,
             floatingPopupEnabled = prefs[Keys.FLOATING_POPUP_ENABLED] ?: true,
             clipboardDetectionEnabled = prefs[Keys.CLIPBOARD_DETECTION_ENABLED] ?: false,
-            floatingUiConfig = floatingUiConfig
+            floatingUiConfig = floatingUiConfig,
+            duplicateDetectionEnabled = prefs[Keys.DUPLICATE_DETECTION_ENABLED] ?: true
         )
     }
 
@@ -205,5 +207,9 @@ class UserPreferencesStore @Inject constructor(
             it[Keys.FLOATING_UI_BLUR_DP] = safe.blurRadiusDp
             it[Keys.FLOATING_UI_SURFACE_STYLE] = safe.surfaceStyle.id
         }
+    }
+
+    suspend fun setDuplicateDetectionEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DUPLICATE_DETECTION_ENABLED] = enabled }
     }
 }

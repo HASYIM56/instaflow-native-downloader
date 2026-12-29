@@ -825,6 +825,8 @@ private fun InstaFlowRoot(
                             onCancelActive = viewModel::cancelDownload,
                             onRetryActive = viewModel::retryDownload,
                             onOpenHistory = { selectTab(AppTab.HISTORY) },
+                            onConfirmDuplicateDownload = viewModel::confirmDuplicateDownload,
+                            onDismissDuplicatePrompt = viewModel::dismissDuplicatePrompt,
                             scrollToTopTrigger = if (navState.currentTab == AppTab.HOME) navState.tabReselectNonce else 0,
                             onScrolledChange = { isContentScrolled = it }
                         )
@@ -868,6 +870,7 @@ private fun InstaFlowRoot(
                             onWifiOnlyChanged = viewModel::setWifiOnlyDownloads,
                             onNotificationsChanged = viewModel::setNotificationsEnabled,
                             onVibrateOnCompleteChanged = viewModel::setVibrateOnComplete,
+                            onDuplicateDetectionChanged = viewModel::setDuplicateDetectionEnabled,
                             onPickStorageFolder = { safFolderLauncher.launch(null) },
                             onResetStorageFolder = { viewModel.setCustomStorageTreeUri(null) },
                             onRequestNotificationPermission = {

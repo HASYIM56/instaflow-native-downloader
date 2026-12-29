@@ -35,6 +35,8 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -79,6 +81,8 @@ import com.instaflow.hasyim56.ui.state.HomeUiState
 import com.instaflow.hasyim56.ui.theme.AppThemeTokens
 import com.instaflow.hasyim56.ui.theme.TactileActionButton
 import com.instaflow.hasyim56.ui.theme.TactileSurfaceCard
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -98,6 +102,8 @@ fun HomeScreen(
     onCancelActive: (String) -> Unit = {},
     onRetryActive: (String) -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onConfirmDuplicateDownload: () -> Unit = {},
+    onDismissDuplicatePrompt: () -> Unit = {},
     scrollToTopTrigger: Int = 0,
     onScrolledChange: (Boolean) -> Unit = {}
 ) {
@@ -883,6 +889,110 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    val duplicatePrompt = state.pendingDuplicatePrompt
+    if (duplicatePrompt != null) {
+        val match = duplicatePrompt.match
+        val prev = match.record
+        val formattedDate = remember(prev.updatedAtEpochMs) {
+            runCatching {
+                SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(prev.updatedAtEpochMs))
+            }.getOrDefault("-")
+        }
+        val sizeText = match.previousFileSizeBytes?.takeIf { it > 0L }?.let { formatMediaSize(it) }
+        val fileStateText = when {
+            match.previousFileExists -> "File sebelumnya masih tersedia di perangkat."
+            match.previousFileUnreadable -> "Lokasi file sebelumnya tidak dapat dibaca saat ini."
+            else -> "File sebelumnya sudah tidak ditemukan / mungkin dipindahkan."
+        }
+        val reasonText = match.reasons.joinToString(", ") { it.label }
+        val dialogShape = RoundedCornerShape(
+            when {
+                tokens.isVelorisStyle -> 18.dp
+                tokens.isMintStyle -> 26.dp
+                else -> 28.dp
+            }
+        )
+        AlertDialog(
+            onDismissRequest = onDismissDuplicatePrompt,
+            shape = dialogShape,
+            containerColor = tokens.bgCard,
+            titleContentColor = tokens.textPrimary,
+            textContentColor = tokens.textSecondary,
+            title = {
+                Text(
+                    text = "Konten Sudah Pernah Diunduh",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Konten serupa terdeteksi di riwayat unduhan ($reasonText).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textPrimary
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(tokens.bgElevated, RoundedCornerShape(14.dp))
+                            .border(1.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = prev.fileName ?: "${prev.platform.label} · ${prev.postId}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = buildString {
+                                append(prev.formatLabel.ifBlank { prev.formatId })
+                                if (sizeText != null) append(" · $sizeText")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textSecondary
+                        )
+                        Text(
+                            text = "Diunduh: $formattedDate",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textSecondary
+                        )
+                        Text(
+                            text = fileStateText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (match.previousFileExists) tokens.success else tokens.warning
+                        )
+                    }
+                    Text(
+                        text = "File lama tidak akan ditimpa atau dihapus jika Anda memilih Tetap Unduh.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textTertiary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmDuplicateDownload,
+                    shape = if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.accent,
+                        contentColor = tokens.onAccent
+                    )
+                ) {
+                    Text("Tetap Unduh")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissDuplicatePrompt) {
+                    Text("Batalkan", color = tokens.textSecondary)
+                }
+            }
+        )
     }
 }
 

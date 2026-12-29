@@ -904,7 +904,8 @@ class MediaRepositoryImpl private constructor(
             updatedAtEpochMs = updatedAtEpochMs,
             thumbnailUrl = thumbnailUrl,
             storageMode = storageMode,
-            lifecycleStage = stageLabel
+            lifecycleStage = stageLabel,
+            contentChecksum = contentChecksum
         )
     }
 }

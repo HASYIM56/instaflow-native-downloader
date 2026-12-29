@@ -280,7 +280,13 @@ data class ModelStatusInfo(
     val progressPercent: Int = 0,
     val filePath: String? = null,
     val errorMessage: String? = null,
-    val isRecommendedForDevice: Boolean = false
+    val isRecommendedForDevice: Boolean = false,
+    val speedBytesPerSec: Long = 0L,
+    val etaSeconds: Long? = null,
+    val retryAttempt: Int = 0,
+    val maxRetries: Int = 0,
+    val statusMessage: String? = null,
+    val isResumed: Boolean = false
 )
 
 enum class SubtitlePipelineStage(val label: String) {

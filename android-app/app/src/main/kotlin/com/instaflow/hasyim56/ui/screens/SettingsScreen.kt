@@ -113,6 +113,7 @@ fun SettingsScreen(
     onWifiOnlyChanged: (Boolean) -> Unit = {},
     onNotificationsChanged: (Boolean) -> Unit = {},
     onVibrateOnCompleteChanged: (Boolean) -> Unit = {},
+    onDuplicateDetectionChanged: (Boolean) -> Unit = {},
     onPickStorageFolder: () -> Unit = {},
     onResetStorageFolder: () -> Unit = {},
     onRequestNotificationPermission: () -> Unit = {},
@@ -387,6 +388,14 @@ fun SettingsScreen(
                 subtitle = "Gentle vibration alert when a download finishes",
                 checked = preferences.vibrateOnComplete,
                 onCheckedChange = onVibrateOnCompleteChanged
+            )
+            HorizontalDivider(color = tokens.borderSubtle)
+            SettingToggleRow(
+                title = "Deteksi Konten Duplikat",
+                subtitle = "Beritahu sebelum mengunduh ulang konten yang sama (tidak memblokir unduhan)",
+                checked = preferences.duplicateDetectionEnabled,
+                switchTestTag = "duplicate_detection_switch",
+                onCheckedChange = onDuplicateDetectionChanged
             )
             HorizontalDivider(color = tokens.borderSubtle)
 

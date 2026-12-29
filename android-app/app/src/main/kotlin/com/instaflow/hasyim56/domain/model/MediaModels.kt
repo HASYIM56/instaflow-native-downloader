@@ -128,7 +128,8 @@ data class DownloadRecord(
     val updatedAtEpochMs: Long,
     val thumbnailUrl: String? = null,
     val storageMode: String? = null,
-    val lifecycleStage: String = status.name
+    val lifecycleStage: String = status.name,
+    val contentChecksum: String? = null
 ) {
     val platform: MediaPlatform
         get() = when {
@@ -223,7 +224,8 @@ data class UserPreferences(
     val aiSubtitleSettings: SubtitleSettings = SubtitleSettings(),
     val floatingPopupEnabled: Boolean = true,
     val clipboardDetectionEnabled: Boolean = false,
-    val floatingUiConfig: FloatingUiConfig = FloatingUiConfig()
+    val floatingUiConfig: FloatingUiConfig = FloatingUiConfig(),
+    val duplicateDetectionEnabled: Boolean = true
 )
 
 sealed interface AppResult<out T> {

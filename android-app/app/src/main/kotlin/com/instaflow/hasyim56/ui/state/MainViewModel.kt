@@ -10,6 +10,9 @@ import com.instaflow.hasyim56.core.update.AppRepositoryMetadata
 import com.instaflow.hasyim56.core.update.AppUpdateUiState
 import com.instaflow.hasyim56.core.update.GitHubUpdateChecker
 import com.instaflow.hasyim56.core.update.UpdateCheckResult
+import com.instaflow.hasyim56.domain.duplicate.DuplicateCheckResult
+import com.instaflow.hasyim56.domain.duplicate.DuplicateContentDetector
+import com.instaflow.hasyim56.domain.duplicate.DuplicateMatch
 import com.instaflow.hasyim56.domain.model.AppResult
 import com.instaflow.hasyim56.domain.model.AppTheme
 import com.instaflow.hasyim56.domain.model.DownloadRecord
@@ -31,6 +34,7 @@ import com.instaflow.hasyim56.subtitle.model.SubtitleOutputType
 import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
 import com.instaflow.hasyim56.subtitle.model.WhisperModelId
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,7 +43,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
+
+data class DuplicatePromptState(
+    val metadata: MediaMetadata,
+    val formatId: String,
+    val audioTrackId: String?,
+    val match: DuplicateMatch
+)
 
 data class HomeUiState(
     val urlInput: String = "",
@@ -50,7 +62,8 @@ data class HomeUiState(
     val selectedFormatId: String = "hd_1080p",
     val selectedAudioTrackId: String? = null,
     val errorMessage: String? = null,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val pendingDuplicatePrompt: DuplicatePromptState? = null
 )
 
 @HiltViewModel
@@ -61,7 +74,8 @@ class MainViewModel @Inject constructor(
     private val modelManager: ModelManager,
     private val subtitleJobManager: SubtitleJobManager,
     private val repoMetadata: AppRepositoryMetadata,
-    private val updateChecker: GitHubUpdateChecker
+    private val updateChecker: GitHubUpdateChecker,
+    private val duplicateDetector: DuplicateContentDetector
 ) : ViewModel() {
 
     private val _homeState = MutableStateFlow(HomeUiState())
@@ -204,23 +218,79 @@ class MainViewModel @Inject constructor(
             null
         }
         viewModelScope.launch {
-            _homeState.update { it.copy(isStartingDownload = true, errorMessage = null) }
-            when (val res = repository.enqueueDownload(meta, formatId, audioTrackId)) {
-                is AppResult.Success -> {
-                    _homeState.update {
-                        it.copy(
-                            isStartingDownload = false,
-                            statusMessage = "Queued ${res.data.fileName}"
-                        )
-                    }
+            _homeState.update { it.copy(isStartingDownload = true, errorMessage = null, pendingDuplicatePrompt = null) }
+            if (preferences.value.duplicateDetectionEnabled) {
+                val snapshotHistory = history.value
+                val checkResult = withContext(Dispatchers.IO) {
+                    duplicateDetector.check(
+                        metadata = meta,
+                        formatId = formatId,
+                        history = snapshotHistory
+                    )
                 }
-                is AppResult.Error -> {
-                    _homeState.update {
-                        it.copy(
-                            isStartingDownload = false,
-                            errorMessage = res.message
-                        )
+                when (checkResult) {
+                    is DuplicateCheckResult.DuplicateFound -> {
+                        _homeState.update {
+                            it.copy(
+                                isStartingDownload = false,
+                                pendingDuplicatePrompt = DuplicatePromptState(
+                                    metadata = meta,
+                                    formatId = formatId,
+                                    audioTrackId = audioTrackId,
+                                    match = checkResult.match
+                                )
+                            )
+                        }
+                        return@launch
                     }
+                    is DuplicateCheckResult.CheckFailed -> {
+                        InstaFlowLog.w("MainViewModel", "Duplicate check skipped after error: ${checkResult.message}", checkResult.cause)
+                    }
+                    DuplicateCheckResult.None -> Unit
+                }
+            }
+            enqueueDownloadInternal(meta, formatId, audioTrackId)
+        }
+    }
+
+    fun confirmDuplicateDownload() {
+        val pending = _homeState.value.pendingDuplicatePrompt ?: return
+        viewModelScope.launch {
+            _homeState.update { it.copy(isStartingDownload = true, errorMessage = null, pendingDuplicatePrompt = null) }
+            enqueueDownloadInternal(pending.metadata, pending.formatId, pending.audioTrackId)
+        }
+    }
+
+    fun dismissDuplicatePrompt() {
+        _homeState.update {
+            it.copy(
+                isStartingDownload = false,
+                pendingDuplicatePrompt = null,
+                statusMessage = "Unduhan dibatalkan"
+            )
+        }
+    }
+
+    private suspend fun enqueueDownloadInternal(
+        meta: MediaMetadata,
+        formatId: String,
+        audioTrackId: String?
+    ) {
+        when (val res = repository.enqueueDownload(meta, formatId, audioTrackId)) {
+            is AppResult.Success -> {
+                _homeState.update {
+                    it.copy(
+                        isStartingDownload = false,
+                        statusMessage = "Queued ${res.data.fileName}"
+                    )
+                }
+            }
+            is AppResult.Error -> {
+                _homeState.update {
+                    it.copy(
+                        isStartingDownload = false,
+                        errorMessage = res.message
+                    )
                 }
             }
         }
@@ -280,6 +350,10 @@ class MainViewModel @Inject constructor(
 
     fun setVibrateOnComplete(enabled: Boolean) {
         viewModelScope.launch { preferencesStore.setVibrateOnComplete(enabled) }
+    }
+
+    fun setDuplicateDetectionEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setDuplicateDetectionEnabled(enabled) }
     }
 
     fun setCustomStorageTreeUri(uri: Uri?) {

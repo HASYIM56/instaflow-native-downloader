@@ -19,6 +19,7 @@ import com.instaflow.hasyim56.core.logging.InstaFlowLog
 import com.instaflow.hasyim56.core.media.MediaStoreSaver
 import com.instaflow.hasyim56.core.network.InstaFlowApi
 import com.instaflow.hasyim56.core.notification.DownloadNotificationHelper
+import com.instaflow.hasyim56.domain.duplicate.FileSchemeLocalFileInspector
 import com.instaflow.hasyim56.domain.validator.TikTokUrlValidator
 import com.instaflow.hasyim56.domain.validator.YouTubeUrlValidator
 import dagger.assisted.Assisted
@@ -754,6 +755,15 @@ class MediaDownloadWorker @AssistedInject constructor(
                 totalBytes = totalSavedBytes,
                 updatedAt = System.currentTimeMillis()
             )
+            // Fail-safe content checksum for duplicate detection (never blocks or fails the download)
+            if (!isMultiItem && downloaded.file.isFile && downloaded.file.length() in 1L..(100L * 1024L * 1024L)) {
+                runCatching {
+                    val sha = FileSchemeLocalFileInspector.sha256OfFile(downloaded.file)
+                    dao.updateContentChecksum(jobId, sha)
+                }.onFailure { err ->
+                    InstaFlowLog.w(TAG, "Unable to compute optional content checksum for jobId=$jobId", err)
+                }
+            }
             InstaFlowLog.i(TAG, "jobId=$jobId COMPLETED mode=${saved.storageMode} uri=${saved.uriString} items=$totalItemCount bytes=$totalSavedBytes")
             notifyCompletion(jobId, displayFileName, storageLabel)
             Result.success(Data.Builder().putString("local_uri", saved.uriString).build())

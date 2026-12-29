@@ -529,8 +529,8 @@ private fun ModelOptionRow(
     val state = status?.state ?: ModelState.NOT_DOWNLOADED
     val statusLabel = when (state) {
         ModelState.READY -> "Siap (${formatBytesShort(model.sizeBytes)})"
-        ModelState.DOWNLOADING -> "Mengunduh ${status?.progressPercent ?: 0}%"
-        ModelState.VERIFYING -> "Memverifikasi SHA-256..."
+        ModelState.DOWNLOADING -> formatModelDownloadStatus(status)
+        ModelState.VERIFYING -> status?.statusMessage ?: "Memverifikasi ukuran & SHA-256..."
         ModelState.CORRUPTED -> "File rusak · Unduh ulang"
         ModelState.ERROR -> status?.errorMessage ?: "Gagal mengunduh"
         ModelState.NOT_DOWNLOADED -> "Belum diunduh (${formatBytesShort(model.sizeBytes)})"
@@ -647,10 +647,13 @@ private fun ModelOptionRow(
                         Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.size(6.dp))
                         Text(
-                            text = if (state == ModelState.ERROR || state == ModelState.CORRUPTED) {
-                                "Unduh Ulang (${formatBytesShort(model.sizeBytes)})"
-                            } else {
-                                "Unduh (${formatBytesShort(model.sizeBytes)})"
+                            text = when {
+                                state == ModelState.ERROR && (status?.downloadedBytes ?: 0L) > 0L ->
+                                    "Lanjutkan (${formatBytesShort(status?.downloadedBytes ?: 0L)} / ${formatBytesShort(model.sizeBytes)})"
+                                state == ModelState.ERROR || state == ModelState.CORRUPTED ->
+                                    "Unduh Ulang (${formatBytesShort(model.sizeBytes)})"
+                                else ->
+                                    "Unduh (${formatBytesShort(model.sizeBytes)})"
                             },
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -940,7 +943,7 @@ fun DetailAiSubtitleCard(
             if (!modelReady) {
                 if (modelDownloading) {
                     Text(
-                        text = "Mengunduh model ${effectiveModel.displayName}: ${modelStatus?.progressPercent ?: 0}%",
+                        text = "Model ${effectiveModel.displayName}: ${formatModelDownloadStatus(modelStatus)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = tokens.accent
                     )
@@ -1096,5 +1099,46 @@ internal fun formatBytesShort(bytes: Long): String {
         String.format(Locale.US, "%.1f MB", mb)
     } else {
         String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+    }
+}
+
+internal fun formatModelDownloadStatus(status: ModelStatusInfo?): String {
+    if (status == null) return "Mengunduh 0%"
+    if (status.state == ModelState.VERIFYING) {
+        return status.statusMessage ?: "Memverifikasi ukuran & SHA-256..."
+    }
+    val pct = status.progressPercent.coerceIn(0, 100)
+    val parts = buildList {
+        add(if (status.isResumed) "Melanjutkan $pct%" else "Mengunduh $pct%")
+        if (status.downloadedBytes > 0L && status.totalBytes > 0L) {
+            add("${formatBytesShort(status.downloadedBytes)} / ${formatBytesShort(status.totalBytes)}")
+        }
+        if (status.speedBytesPerSec > 0L) {
+            add("${formatBytesShort(status.speedBytesPerSec)}/dtk")
+        }
+        status.etaSeconds?.takeIf { it > 0L }?.let { eta ->
+            add("sisa ${formatEtaShort(eta)}")
+        }
+        if (status.retryAttempt > 0 && status.maxRetries > 0 && status.statusMessage?.contains("Mencoba ulang") == true) {
+            add("retry ${status.retryAttempt}/${status.maxRetries}")
+        }
+    }
+    val header = parts.joinToString(" · ")
+    val customNote = status.statusMessage?.takeIf {
+        it.contains("Mencoba ulang") || it.contains("tidak cocok")
+    }
+    return if (customNote != null) "$header — $customNote" else header
+}
+
+internal fun formatEtaShort(seconds: Long): String {
+    if (seconds < 60L) return "${seconds} dtk"
+    val mins = seconds / 60L
+    val remSec = seconds % 60L
+    return if (mins < 60L) {
+        if (remSec > 0L) "${mins}m ${remSec}d" else "${mins}m"
+    } else {
+        val hrs = mins / 60L
+        val remMin = mins % 60L
+        "${hrs}j ${remMin}m"
     }
 }

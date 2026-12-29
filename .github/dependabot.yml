@@ -75,7 +75,6 @@ updates:
           - "androidx.hilt:*"
         update-types:
           - "patch"
-          - "minor"
       media-and-ml:
         patterns:
           - "com.google.mlkit:*"
@@ -111,7 +110,16 @@ updates:
       - dependency-name: "org.gradle:gradle-wrapper"
         update-types: ["version-update:semver-major"]
       # Coupled toolchain — upgrade AGP/Kotlin/KSP/Compose BOM together in a dedicated CI-verified PR
-      - dependency-name: "com.android.tools.build:gradle"
+      # Include plugin IDs Dependabot actually resolves (e.g. com.android.application from PR #13)
+      - dependency-name: "agp"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.android.application"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.android.library"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.android.test"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.android.tools.build:*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "kotlin"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
@@ -128,6 +136,10 @@ updates:
       - dependency-name: "com.google.devtools.ksp.*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "androidx.compose:compose-bom"
+      - dependency-name: "androidx.compose.*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "androidx.compose.compiler:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "com.chaquo.python:gradle"
         update-types: ["version-update:semver-major"]
       # Kotlin 2.0.21-coupled libs — minor bumps can pull newer kotlin-stdlib metadata
@@ -153,8 +165,13 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "com.squareup.retrofit2:*"
         update-types: ["version-update:semver-major"]
+      # Hilt 2.56+ requires Kotlin 2.1.10+ and Hilt 2.61 (PR #15) requires Kotlin 2.3.21 + KSP 2.3.12
       - dependency-name: "com.google.dagger:*"
-        update-types: ["version-update:semver-major"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "com.google.dagger.hilt.android"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "hilt"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "com.google.mlkit:*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "com.moizhassan.ffmpeg:*"

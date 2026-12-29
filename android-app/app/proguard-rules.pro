@@ -21,6 +21,10 @@
     @com.getcapacitor.annotation.ActivityCallback public <methods>;
     @com.getcapacitor.annotation.PermissionCallback public <methods>;
 }
+-keep class com.google.mlkit.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    public <init>();
+}
 -dontwarn okhttp3.**
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**

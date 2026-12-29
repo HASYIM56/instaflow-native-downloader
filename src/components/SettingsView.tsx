@@ -348,7 +348,7 @@ export function SettingsView({
                     InstaFlow
                   </p>
                   <p className="text-xs text-[var(--text-secondary)] font-mono-tabular">
-                    Version {updateState?.currentVersion || '1.0.0'}
+                    Version {updateState?.currentVersion || '1.2.0'}
                     {updateState?.repositoryFullName ? ` · ${updateState.repositoryFullName}` : ''}
                   </p>
                 </div>

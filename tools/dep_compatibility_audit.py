@@ -500,6 +500,9 @@ def run_audit(repo_root: Path, *, online: bool = False, fetcher: Callable[..., s
             ("coreKtx", (1, 18), (2, 1, 20), "androidx.core:core-ktx 1.18+"),
             ("navigationCompose", (2, 10), (2, 1, 20), "androidx.navigation:navigation-compose 2.10+"),
             ("hiltWork", (1, 4), (2, 2, 20), "androidx.hilt:hilt-work / hilt-navigation-compose 1.4+"),
+            ("hilt", (2, 60), (2, 3, 20), "com.google.dagger:hilt-android 2.60+"),
+            ("hilt", (2, 59), (2, 2, 20), "com.google.dagger:hilt-android 2.59+"),
+            ("hilt", (2, 56), (2, 1, 10), "com.google.dagger:hilt-android 2.56+"),
             ("work", (2, 12), (2, 1, 20), "androidx.work:work-runtime-ktx 2.12+"),
             ("appcompat", (1, 8), (2, 1, 20), "androidx.appcompat:appcompat 1.8+"),
         ]

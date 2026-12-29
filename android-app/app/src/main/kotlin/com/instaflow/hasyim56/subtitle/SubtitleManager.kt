@@ -23,6 +23,7 @@ import com.instaflow.hasyim56.subtitle.translation.TranslationEngine
 import com.instaflow.hasyim56.subtitle.translation.TranslationException
 import com.instaflow.hasyim56.subtitle.whisper.WhisperEngine
 import com.instaflow.hasyim56.subtitle.whisper.WhisperEngineException
+import com.instaflow.hasyim56.subtitle.whisper.WhisperTranscriptionResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -61,9 +62,22 @@ class SubtitleManager(
         private const val TAG = "SubtitleManager"
         private const val WORK_ROOT_DIR = "instaflow_sub_work"
         private const val STALE_WORK_MS = 24L * 60L * 60L * 1000L
+        private const val MAX_PRESERVED_TRANSCRIPTIONS = 4
     }
 
+    private data class PreservedTranscription(
+        val sourceSize: Long,
+        val sourceLastModified: Long,
+        val transcription: WhisperTranscriptionResult
+    )
+
     private val activeWorkJobIds = ConcurrentHashMap.newKeySet<String>()
+    private val preservedTranscriptionsLock = Any()
+    private val preservedTranscriptions = object : LinkedHashMap<String, PreservedTranscription>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PreservedTranscription>?): Boolean {
+            return size > MAX_PRESERVED_TRANSCRIPTIONS
+        }
+    }
 
     suspend fun runPipeline(
         jobId: String,
@@ -132,78 +146,98 @@ class SubtitleManager(
                 sourceUri
             }
 
-            // Stage 2: Extract 16 kHz Mono PCM float array
-            val stage2StartMs = System.currentTimeMillis()
-            state = state.copy(stage = SubtitlePipelineStage.EXTRACTING_AUDIO, progressPercent = 0)
-            sink.onStateChanged(state)
+            val cacheKey = buildTranscriptionCacheKey(sourceUri, chosenModel.id, plan.sourceLanguage.code)
+            val cachedTranscription = loadPreservedTranscription(cacheKey, sourceUri)
+            val transcription: WhisperTranscriptionResult
 
-            val extracted = try {
-                audioExtractor.extractMono16k(
-                    sourceUri = extractionSourceUri,
-                    isCancelled = { cancellationFlag.get() },
-                    onProgress = { pct ->
-                        state = state.copy(
-                            stage = SubtitlePipelineStage.EXTRACTING_AUDIO,
-                            progressPercent = pct
-                        )
-                        sink.onStateChanged(state)
-                    }
+            if (cachedTranscription != null) {
+                transcription = cachedTranscription
+                InstaFlowLog.i(
+                    TAG,
+                    "Reusing preserved Whisper transcription after prior translation failure: " +
+                        "jobId=$jobId model=${chosenModel.id} lang=${transcription.detectedLanguage} " +
+                        "segments=${transcription.segments.size}"
                 )
-            } catch (aee: AudioExtractionException) {
-                throw SubtitlePipelineException(aee.code, aee.message ?: "Gagal mengekstrak audio.", aee)
-            }
-            InstaFlowLog.i(
-                TAG,
-                "Stage EXTRACTING_AUDIO done: jobId=$jobId samples=${extracted.samples16kMono.size} " +
-                    "durationMs=${extracted.durationMs} elapsedMs=${System.currentTimeMillis() - stage2StartMs}"
-            )
-
-            currentCoroutineContext().ensureActive()
-            if (cancellationFlag.get()) throw CancellationException("Dibatalkan")
-
-            // Stage 3: Load Whisper Model
-            state = state.copy(stage = SubtitlePipelineStage.LOADING_MODEL, progressPercent = null)
-            sink.onStateChanged(state)
-
-            // Stage 4 & 5: Language detection + Transcription (runs ONCE per job)
-            val whisperStartMs = System.currentTimeMillis()
-            val transcription = try {
-                whisperEngine.transcribe(
-                    modelFile = modelFile,
-                    modelSpec = chosenModel,
-                    samples16kMono = extracted.samples16kMono,
-                    sourceLanguage = plan.sourceLanguage,
-                    onStageDetectingLanguage = {
-                        state = state.copy(
-                            stage = SubtitlePipelineStage.DETECTING_LANGUAGE,
-                            progressPercent = null
-                        )
-                        sink.onStateChanged(state)
-                    },
-                    onLanguageDetected = { det ->
-                        state = state.copy(
-                            detectedLanguage = det.languageCode,
-                            languageConfidence = det.probability,
-                            lowConfidenceWarning = det.warningMessage
-                        )
-                        sink.onStateChanged(state)
-                    },
-                    onProgress = { pct ->
-                        state = state.copy(
-                            stage = SubtitlePipelineStage.TRANSCRIBING,
-                            progressPercent = pct
-                        )
-                        sink.onStateChanged(state)
-                    }
+                state = state.copy(
+                    detectedLanguage = transcription.detectedLanguage,
+                    languageConfidence = transcription.languageConfidence,
+                    lowConfidenceWarning = transcription.lowConfidenceWarning
                 )
-            } catch (wee: WhisperEngineException) {
-                throw SubtitlePipelineException(wee.code, wee.message ?: "Transkripsi Whisper gagal.", wee)
+                sink.onStateChanged(state)
+            } else {
+                // Stage 2: Extract 16 kHz Mono PCM float array
+                val stage2StartMs = System.currentTimeMillis()
+                state = state.copy(stage = SubtitlePipelineStage.EXTRACTING_AUDIO, progressPercent = 0)
+                sink.onStateChanged(state)
+
+                val extracted = try {
+                    audioExtractor.extractMono16k(
+                        sourceUri = extractionSourceUri,
+                        isCancelled = { cancellationFlag.get() },
+                        onProgress = { pct ->
+                            state = state.copy(
+                                stage = SubtitlePipelineStage.EXTRACTING_AUDIO,
+                                progressPercent = pct
+                            )
+                            sink.onStateChanged(state)
+                        }
+                    )
+                } catch (aee: AudioExtractionException) {
+                    throw SubtitlePipelineException(aee.code, aee.message ?: "Gagal mengekstrak audio.", aee)
+                }
+                InstaFlowLog.i(
+                    TAG,
+                    "Stage EXTRACTING_AUDIO done: jobId=$jobId samples=${extracted.samples16kMono.size} " +
+                        "durationMs=${extracted.durationMs} elapsedMs=${System.currentTimeMillis() - stage2StartMs}"
+                )
+
+                currentCoroutineContext().ensureActive()
+                if (cancellationFlag.get()) throw CancellationException("Dibatalkan")
+
+                // Stage 3: Load Whisper Model
+                state = state.copy(stage = SubtitlePipelineStage.LOADING_MODEL, progressPercent = null)
+                sink.onStateChanged(state)
+
+                // Stage 4 & 5: Language detection + Transcription (runs ONCE per job)
+                val whisperStartMs = System.currentTimeMillis()
+                transcription = try {
+                    whisperEngine.transcribe(
+                        modelFile = modelFile,
+                        modelSpec = chosenModel,
+                        samples16kMono = extracted.samples16kMono,
+                        sourceLanguage = plan.sourceLanguage,
+                        onStageDetectingLanguage = {
+                            state = state.copy(
+                                stage = SubtitlePipelineStage.DETECTING_LANGUAGE,
+                                progressPercent = null
+                            )
+                            sink.onStateChanged(state)
+                        },
+                        onLanguageDetected = { det ->
+                            state = state.copy(
+                                detectedLanguage = det.languageCode,
+                                languageConfidence = det.probability,
+                                lowConfidenceWarning = det.warningMessage
+                            )
+                            sink.onStateChanged(state)
+                        },
+                        onProgress = { pct ->
+                            state = state.copy(
+                                stage = SubtitlePipelineStage.TRANSCRIBING,
+                                progressPercent = pct
+                            )
+                            sink.onStateChanged(state)
+                        }
+                    )
+                } catch (wee: WhisperEngineException) {
+                    throw SubtitlePipelineException(wee.code, wee.message ?: "Transkripsi Whisper gagal.", wee)
+                }
+                InstaFlowLog.i(
+                    TAG,
+                    "Stage TRANSCRIBING done: jobId=$jobId lang=${transcription.detectedLanguage} " +
+                        "segments=${transcription.segments.size} elapsedMs=${System.currentTimeMillis() - whisperStartMs}"
+                )
             }
-            InstaFlowLog.i(
-                TAG,
-                "Stage TRANSCRIBING done: jobId=$jobId lang=${transcription.detectedLanguage} " +
-                    "segments=${transcription.segments.size} elapsedMs=${System.currentTimeMillis() - whisperStartMs}"
-            )
 
             currentCoroutineContext().ensureActive()
             if (cancellationFlag.get()) throw CancellationException("Dibatalkan")
@@ -255,12 +289,21 @@ class SubtitleManager(
                         sink.onTranslationProgress(jobId, completed, total)
                     }
                 } catch (te: TranslationException) {
+                    // Preserve original Whisper transcription so retry skips redundant ASR without faking success.
+                    savePreservedTranscription(cacheKey, sourceUri, transcription)
+                    InstaFlowLog.w(
+                        TAG,
+                        "Stage TRANSLATING failed; original transcription preserved for retry: " +
+                            "jobId=$jobId code=${te.code} pair=$detectedLang->${resolvedTargetLang.code} " +
+                            "originalSegmentsPreserved=${transcription.segments.size}"
+                    )
                     throw SubtitlePipelineException(
                         te.code,
                         te.message ?: "Terjemahan subtitle gagal.",
                         te
                     )
                 }
+                clearPreservedTranscription(cacheKey)
                 translationApplied = true
                 translationProvider = translationEngine.providerDisplayName
                 InstaFlowLog.i(
@@ -268,6 +311,8 @@ class SubtitleManager(
                     "Stage TRANSLATING done: jobId=$jobId $detectedLang->${resolvedTargetLang.code} " +
                         "segments=${finalSegments.size} elapsedMs=${System.currentTimeMillis() - translateStartMs}"
                 )
+            } else {
+                clearPreservedTranscription(cacheKey)
             }
 
             currentCoroutineContext().ensureActive()
@@ -619,6 +664,9 @@ class SubtitleManager(
             )
             return result
         } catch (ce: CancellationException) {
+            clearPreservedTranscription(
+                buildTranscriptionCacheKey(sourceUri, chosenModel.id, plan.sourceLanguage.code)
+            )
             InstaFlowLog.w(
                 TAG,
                 "Pipeline cancelled: jobId=$jobId stage=${state.stage.name} elapsedMs=${System.currentTimeMillis() - pipelineStartMs}"
@@ -669,6 +717,59 @@ class SubtitleManager(
     fun cancelActiveProcessing() {
         whisperEngine.cancelActiveTranscription()
         ffmpegProcessor?.cancelActiveProcessing()
+    }
+
+    private fun buildTranscriptionCacheKey(
+        sourceUri: Uri,
+        modelId: String,
+        sourceLanguageCode: String
+    ): String = "${sourceUri}|$modelId|$sourceLanguageCode"
+
+    private fun readSourceFingerprint(sourceUri: Uri): Pair<Long, Long> {
+        if (sourceUri.scheme.equals("file", ignoreCase = true) && !sourceUri.path.isNullOrBlank()) {
+            val file = runCatching { File(sourceUri.path!!).canonicalFile }.getOrNull()
+            if (file != null && file.isFile) {
+                return file.length() to file.lastModified()
+            }
+        }
+        return -1L to -1L
+    }
+
+    private fun savePreservedTranscription(
+        key: String,
+        sourceUri: Uri,
+        transcription: WhisperTranscriptionResult
+    ) {
+        if (transcription.segments.isEmpty()) return
+        val (size, mtime) = readSourceFingerprint(sourceUri)
+        synchronized(preservedTranscriptionsLock) {
+            preservedTranscriptions[key] = PreservedTranscription(
+                sourceSize = size,
+                sourceLastModified = mtime,
+                transcription = transcription
+            )
+        }
+    }
+
+    private fun loadPreservedTranscription(
+        key: String,
+        sourceUri: Uri
+    ): WhisperTranscriptionResult? {
+        val (size, mtime) = readSourceFingerprint(sourceUri)
+        synchronized(preservedTranscriptionsLock) {
+            val entry = preservedTranscriptions[key] ?: return null
+            if (entry.sourceSize != size || entry.sourceLastModified != mtime) {
+                preservedTranscriptions.remove(key)
+                return null
+            }
+            return entry.transcription
+        }
+    }
+
+    private fun clearPreservedTranscription(key: String) {
+        synchronized(preservedTranscriptionsLock) {
+            preservedTranscriptions.remove(key)
+        }
     }
 
     @Deprecated("Use cancelActiveProcessing()", ReplaceWith("cancelActiveProcessing()"))

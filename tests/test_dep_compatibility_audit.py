@@ -211,6 +211,42 @@ class TestRepoAudit(unittest.TestCase):
             cats = {(f["severity"], f["category"], f["component"]) for f in report["findings"]}
             self.assertIn(("critical", "compatibility", "agp/kotlin"), cats)
 
+    def test_detects_hilt_261_incompatible_with_kotlin_2021(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "android-app/gradle/wrapper").mkdir(parents=True)
+            (root / "android-app/gradle/wrapper/gradle-wrapper.properties").write_text(
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.9-bin.zip\n"
+                "distributionSha256Sum=" + "a" * 64 + "\n"
+                "validateDistributionUrl=true\n",
+                encoding="utf-8",
+            )
+            (root / "android-app/gradle/libs.versions.toml").write_text(
+                '[versions]\nagp = "8.13.2"\nkotlin = "2.0.21"\nksp = "2.0.21-1.0.28"\nhilt = "2.61"\n',
+                encoding="utf-8",
+            )
+            report = audit.run_audit(root, online=False)
+            cats = {(f["severity"], f["category"], f["component"]) for f in report["findings"]}
+            self.assertIn(("critical", "compatibility", "kotlin/hilt"), cats)
+
+    def test_hilt_255_is_compatible_with_kotlin_2021(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "android-app/gradle/wrapper").mkdir(parents=True)
+            (root / "android-app/gradle/wrapper/gradle-wrapper.properties").write_text(
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.9-bin.zip\n"
+                "distributionSha256Sum=" + "a" * 64 + "\n"
+                "validateDistributionUrl=true\n",
+                encoding="utf-8",
+            )
+            (root / "android-app/gradle/libs.versions.toml").write_text(
+                '[versions]\nagp = "8.13.2"\nkotlin = "2.0.21"\nksp = "2.0.21-1.0.28"\nhilt = "2.55"\nhiltWork = "1.2.0"\n',
+                encoding="utf-8",
+            )
+            report = audit.run_audit(root, online=False)
+            hilt_findings = [f for f in report["findings"] if "hilt" in f["component"]]
+            self.assertEqual(hilt_findings, [])
+
 
 if __name__ == "__main__":
     unittest.main()

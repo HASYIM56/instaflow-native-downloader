@@ -70,13 +70,17 @@ export function compareSemanticVersions(a: SemanticVersion, b: SemanticVersion):
     const left = a.preRelease[i];
     const right = b.preRelease[i];
     if (left === right) continue;
-    const leftNum = /^\d+$/.test(left) ? Number(left) : null;
-    const rightNum = /^\d+$/.test(right) ? Number(right) : null;
-    if (leftNum !== null && rightNum !== null) {
-      return leftNum - rightNum;
+    const leftIsNum = /^\d+$/.test(left);
+    const rightIsNum = /^\d+$/.test(right);
+    if (leftIsNum && rightIsNum) {
+      const normL = left.replace(/^0+/, '') || '0';
+      const normR = right.replace(/^0+/, '') || '0';
+      if (normL.length !== normR.length) return normL.length - normR.length;
+      if (normL !== normR) return normL < normR ? -1 : 1;
+      continue;
     }
-    if (leftNum !== null) return -1;
-    if (rightNum !== null) return 1;
+    if (leftIsNum) return -1;
+    if (rightIsNum) return 1;
     return left < right ? -1 : 1;
   }
   return a.preRelease.length - b.preRelease.length;

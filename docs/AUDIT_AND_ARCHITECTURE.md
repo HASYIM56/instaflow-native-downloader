@@ -1,4 +1,8 @@
+[← Back to Root README.md](../README.md) · [Documentation Hub](./README.md)
+
 # InstaFlow — Engineering Audit, Architecture & Operations Guide
+
+> **Status:** Historical (Awal Proyek) · Untuk arsitektur, versi dependensi (`Go 1.26.0`, `AGP 8.13.2`, `Hilt 2.55`, `@capacitor/* 8.7.2`, dual ASR engine, dan 5 tema sinkron), serta struktur direktori terkini, gunakan [`ARCHITECTURE.md`](./ARCHITECTURE.md) dan [`PROJECT_STRUCTURE.md`](./PROJECT_STRUCTURE.md).
 
 ## 1. Repository & Attached Documentation Audit
 
@@ -26,7 +30,7 @@
 ├── android-app/                     # Native Android Kotlin (Jetpack Compose + Material 3)
 │   ├── gradle/libs.versions.toml    # Version catalog (AGP 8.7.3, Kotlin 2.0.21, Hilt 2.52, Room 2.6.1, Work 2.10.0)
 │   └── app/src/
-│       ├── main/kotlin/com/instaflow/app/
+│       ├── main/kotlin/com/instaflow/hasyim56/
 │       │   ├── domain/              # MediaModels, InstagramUrlValidator, MediaRepository
 │       │   ├── core/network/        # Retrofit + OkHttp + Kotlinx Serialization (InstaFlowApi)
 │       │   ├── core/database/       # Room (InstaFlowDatabase, DownloadHistoryDao)

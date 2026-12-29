@@ -76,8 +76,11 @@ interface RawGitHubTag {
 interface CacheEntry {
   checkedAtEpochMs: number;
   etag: string | null;
+  etagSource: 'latest_release' | null;
   rateLimitResetEpochMs: number;
   release: UpdateReleasePayload | null;
+  allowPrerelease: boolean;
+  checkedVersion: string;
 }
 
 export function summarizeReleaseMarkdown(
@@ -124,6 +127,7 @@ export interface GitHubUpdateCheckerOptions {
   apiBaseUrl?: string;
   checkIntervalMs?: number;
   timeoutMs?: number;
+  retryDelayMs?: number;
   fetchImpl?: typeof fetch;
   clockMs?: () => number;
   assetSuffixes?: string[];
@@ -132,11 +136,18 @@ export interface GitHubUpdateCheckerOptions {
 const DEFAULT_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_RATE_LIMIT_BACKOFF_MS = 15 * 60 * 1000;
 const MAX_RATE_LIMIT_BACKOFF_MS = 60 * 60 * 1000;
+const RELEASES_PAGE_SIZE = 30;
+const TAGS_PAGE_SIZE = 30;
+const MAX_RELEASE_PAGES = 3;
+const MAX_TRANSIENT_RETRIES = 1;
+const TRANSIENT_HTTP_STATUSES = new Set([502, 503, 504]);
+const NEXT_LINK_RE = /<([^>]+)>;\s*rel="next"/i;
 
 export function createGitHubUpdateChecker(options?: GitHubUpdateCheckerOptions) {
   const apiBase = (options?.apiBaseUrl ?? 'https://api.github.com').replace(/\/+$/, '');
   const checkIntervalMs = options?.checkIntervalMs ?? DEFAULT_CHECK_INTERVAL_MS;
   const timeoutMs = options?.timeoutMs ?? 10_000;
+  const retryDelayMs = options?.retryDelayMs ?? 250;
   const fetchFn = options?.fetchImpl ?? fetch;
   const nowFn = options?.clockMs ?? (() => Date.now());
   const assetSuffixes = options?.assetSuffixes ?? ['.apk'];
@@ -242,7 +253,11 @@ export function createGitHubUpdateChecker(options?: GitHubUpdateCheckerOptions) 
     return resp.status === 403 && resp.headers.get('x-ratelimit-remaining') === '0';
   }
 
-  function evaluate(release: UpdateReleasePayload | null, fromCache: boolean, checkedAtEpochMs: number): UpdateCheckResponse {
+  function evaluate(
+    release: UpdateReleasePayload | null,
+    fromCache: boolean,
+    checkedAtEpochMs: number
+  ): UpdateCheckResponse | null {
     const current = parseSemanticVersion(metadata.currentVersion);
     if (!current) {
       return {
@@ -260,40 +275,15 @@ export function createGitHubUpdateChecker(options?: GitHubUpdateCheckerOptions) 
       };
     }
 
-    if (!release) {
-      return {
-        status: 'up_to_date',
-        currentVersion: metadata.currentVersion,
-        latestVersion: null,
-        hasUpdate: false,
-        fromCache,
-        rateLimited: false,
-        retryAfterEpochMs: 0,
-        checkedAtEpochMs,
-        message: `Aplikasi sudah versi terbaru (v${metadata.currentVersion}).`,
-        repository: repoSummary(),
-        release: null,
-      };
-    }
+    if (!release) return null;
 
     const remote = parseSemanticVersion(release.tagName);
-    if (!remote || (remote.preRelease.length > 0 && !metadata.allowPrerelease)) {
-      return {
-        status: 'up_to_date',
-        currentVersion: metadata.currentVersion,
-        latestVersion: null,
-        hasUpdate: false,
-        fromCache,
-        rateLimited: false,
-        retryAfterEpochMs: 0,
-        checkedAtEpochMs,
-        message: `Aplikasi sudah versi terbaru (v${metadata.currentVersion}).`,
-        repository: repoSummary(),
-        release: null,
-      };
+    if (!remote || ((release.isPrerelease || remote.preRelease.length > 0) && !metadata.allowPrerelease)) {
+      return null;
     }
 
     const hasUpdate = compareSemanticVersions(remote, current) > 0;
+    const normalizedCurrent = metadata.currentVersion.trim().replace(/^[vV](?=\d)/, '');
     return {
       status: hasUpdate ? 'update_available' : 'up_to_date',
       currentVersion: metadata.currentVersion,
@@ -305,33 +295,111 @@ export function createGitHubUpdateChecker(options?: GitHubUpdateCheckerOptions) 
       checkedAtEpochMs,
       message: hasUpdate
         ? `Versi update baru tersedia: ${release.displayTag}`
-        : `Aplikasi sudah versi terbaru (v${metadata.currentVersion}).`,
+        : `Aplikasi sudah versi terbaru (v${normalizedCurrent}).`,
       repository: repoSummary(),
       release: hasUpdate ? release : null,
     };
   }
 
+  async function fetchWithRetry(url: string, etag: string | null): Promise<Response> {
+    let attempt = 0;
+    while (true) {
+      try {
+        const resp = await fetchFn(url, {
+          headers: buildHeaders(etag),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (TRANSIENT_HTTP_STATUSES.has(resp.status) && attempt < MAX_TRANSIENT_RETRIES) {
+          attempt++;
+          if (retryDelayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+          }
+          continue;
+        }
+        return resp;
+      } catch (err) {
+        if (attempt >= MAX_TRANSIENT_RETRIES) throw err;
+        attempt++;
+        if (retryDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+        }
+      }
+    }
+  }
+
+  function parseNextLinkUrl(linkHeader: string | null): string | null {
+    if (!linkHeader) return null;
+    const match = NEXT_LINK_RE.exec(linkHeader);
+    if (!match) return null;
+    const candidate = match[1].trim();
+    return candidate.toLowerCase().startsWith(apiBase.toLowerCase()) ? candidate : null;
+  }
+
+  function makeUnavailable(
+    now: number,
+    message: string,
+    rateLimited = false,
+    retryAfterEpochMs = 0
+  ): UpdateCheckResponse {
+    return {
+      status: 'unavailable',
+      currentVersion: metadata.currentVersion,
+      latestVersion: null,
+      hasUpdate: false,
+      fromCache: false,
+      rateLimited,
+      retryAfterEpochMs,
+      checkedAtEpochMs: now,
+      message,
+      repository: repoSummary(),
+      release: null,
+    };
+  }
+
   async function fetchBestFromNetwork(existingEtag: string | null): Promise<
     | { kind: 'not_modified' }
-    | { kind: 'ok'; release: UpdateReleasePayload | null; etag: string | null }
+    | { kind: 'ok'; release: UpdateReleasePayload; etag: string | null; etagSource: 'latest_release' | null }
     | { kind: 'rate_limited'; retryAfterEpochMs: number }
     | { kind: 'error'; reason: string }
   > {
     const baseRepo = `${apiBase}/repos/${metadata.owner}/${metadata.repoName}`;
+    let primaryFailure: string | null = null;
+    let sawPrerelease = false;
+
     try {
-      const resp = await fetchFn(`${baseRepo}/releases/latest`, {
-        headers: buildHeaders(existingEtag),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      const resp = await fetchWithRetry(`${baseRepo}/releases/latest`, existingEtag);
       if (resp.status === 304) return { kind: 'not_modified' };
       if (isRateLimited(resp)) {
         return { kind: 'rate_limited', retryAfterEpochMs: parseRetryAfterMs(resp, nowFn()) };
       }
       if (resp.ok) {
-        const dto = (await resp.json()) as RawGitHubRelease;
-        const mapped = mapRelease(dto);
-        if (mapped) {
-          return { kind: 'ok', release: mapped.info, etag: resp.headers.get('etag') };
+        const text = await resp.text();
+        let dto: RawGitHubRelease | null = null;
+        if (text.trim()) {
+          try {
+            dto = JSON.parse(text) as RawGitHubRelease;
+          } catch {
+            dto = null;
+          }
+        }
+        if (!dto || typeof dto !== 'object' || Array.isArray(dto)) {
+          primaryFailure = 'Respons metadata rilis GitHub kosong atau tidak valid.';
+        } else if (!dto.draft) {
+          const mapped = mapRelease(dto);
+          if (mapped) {
+            return {
+              kind: 'ok',
+              release: mapped.info,
+              etag: resp.headers.get('etag'),
+              etagSource: 'latest_release',
+            };
+          }
+          const parsedTag = typeof dto.tag_name === 'string' ? parseSemanticVersion(dto.tag_name) : null;
+          if (dto.prerelease || (parsedTag && parsedTag.preRelease.length > 0)) {
+            sawPrerelease = true;
+          } else {
+            primaryFailure = 'Format tag rilis GitHub tidak valid.';
+          }
         }
       } else if (resp.status !== 404) {
         return { kind: 'error', reason: `Gagal memeriksa rilis GitHub (HTTP ${resp.status}).` };
@@ -340,70 +408,114 @@ export function createGitHubUpdateChecker(options?: GitHubUpdateCheckerOptions) 
       return { kind: 'error', reason: 'Tidak dapat terhubung ke GitHub API. Periksa koneksi internet Anda.' };
     }
 
-    // Fallback 1: Scan /releases
-    try {
-      const resp = await fetchFn(`${baseRepo}/releases?per_page=20`, {
-        headers: buildHeaders(null),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (isRateLimited(resp)) {
-        return { kind: 'rate_limited', retryAfterEpochMs: parseRetryAfterMs(resp, nowFn()) };
-      }
-      if (resp.ok) {
-        const list = (await resp.json()) as RawGitHubRelease[];
-        if (Array.isArray(list)) {
-          let best: { semVer: SemanticVersion; info: UpdateReleasePayload } | null = null;
-          for (const item of list) {
-            const mapped = mapRelease(item);
-            if (!mapped) continue;
-            if (!best || compareSemanticVersions(mapped.semVer, best.semVer) > 0) {
-              best = mapped;
-            }
+    // Fallback 1: Scan /releases (up to 3 pages)
+    let releasesFailure: string | null = null;
+    let nextUrl: string | null = `${baseRepo}/releases?per_page=${RELEASES_PAGE_SIZE}`;
+    let pages = 0;
+    while (nextUrl && pages < MAX_RELEASE_PAGES) {
+      pages++;
+      try {
+        const resp = await fetchWithRetry(nextUrl, null);
+        if (isRateLimited(resp)) {
+          return { kind: 'rate_limited', retryAfterEpochMs: parseRetryAfterMs(resp, nowFn()) };
+        }
+        if (!resp.ok) {
+          if (resp.status !== 404) {
+            releasesFailure = `Rilis tidak tersedia (HTTP ${resp.status}).`;
           }
-          if (best) {
-            return { kind: 'ok', release: best.info, etag: resp.headers.get('etag') };
+          break;
+        }
+        const text = await resp.text();
+        let list: unknown;
+        try {
+          list = text.trim() ? JSON.parse(text) : null;
+        } catch {
+          list = null;
+        }
+        if (!Array.isArray(list)) {
+          releasesFailure = 'Format daftar rilis GitHub tidak valid.';
+          break;
+        }
+        let best: { semVer: SemanticVersion; info: UpdateReleasePayload } | null = null;
+        for (const item of list as RawGitHubRelease[]) {
+          if (!item || item.draft) continue;
+          const parsedTag = typeof item.tag_name === 'string' ? parseSemanticVersion(item.tag_name) : null;
+          if ((item.prerelease || (parsedTag && parsedTag.preRelease.length > 0)) && !metadata.allowPrerelease) {
+            sawPrerelease = true;
+            continue;
+          }
+          const mapped = mapRelease(item);
+          if (!mapped) continue;
+          if (!best || compareSemanticVersions(mapped.semVer, best.semVer) > 0) {
+            best = mapped;
           }
         }
+        if (best) {
+          return { kind: 'ok', release: best.info, etag: null, etagSource: null };
+        }
+        nextUrl = list.length >= RELEASES_PAGE_SIZE ? parseNextLinkUrl(resp.headers.get('link')) : null;
+      } catch {
+        releasesFailure = 'Koneksi ke daftar rilis GitHub gagal.';
+        break;
       }
-    } catch {
-      // Proceed to tags fallback
     }
 
     // Fallback 2: Scan /tags
     try {
-      const resp = await fetchFn(`${baseRepo}/tags?per_page=30`, {
-        headers: buildHeaders(null),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      const resp = await fetchWithRetry(`${baseRepo}/tags?per_page=${TAGS_PAGE_SIZE}`, null);
       if (isRateLimited(resp)) {
         return { kind: 'rate_limited', retryAfterEpochMs: parseRetryAfterMs(resp, nowFn()) };
       }
       if (!resp.ok) {
-        return { kind: 'error', reason: `Tag versi tidak tersedia (HTTP ${resp.status}).` };
+        return {
+          kind: 'error',
+          reason: releasesFailure || primaryFailure || `Tag versi tidak tersedia (HTTP ${resp.status}).`,
+        };
       }
-      const tags = (await resp.json()) as RawGitHubTag[];
+      const text = await resp.text();
+      let tags: unknown;
+      try {
+        tags = text.trim() ? JSON.parse(text) : null;
+      } catch {
+        tags = null;
+      }
       if (!Array.isArray(tags)) {
-        return { kind: 'error', reason: 'Format daftar tag GitHub tidak valid.' };
+        return {
+          kind: 'error',
+          reason: releasesFailure || primaryFailure || 'Format daftar tag GitHub tidak valid.',
+        };
       }
       let best: { semVer: SemanticVersion; rawTag: string } | null = null;
-      for (const tag of tags) {
+      for (const tag of tags as RawGitHubTag[]) {
         if (!tag?.name) continue;
         const semVer = parseSemanticVersion(tag.name);
         if (!semVer) continue;
-        if (semVer.preRelease.length > 0 && !metadata.allowPrerelease) continue;
+        if (semVer.preRelease.length > 0 && !metadata.allowPrerelease) {
+          sawPrerelease = true;
+          continue;
+        }
         if (!best || compareSemanticVersions(semVer, best.semVer) > 0) {
           best = { semVer, rawTag: tag.name.trim() };
         }
       }
       if (!best) {
-        return { kind: 'ok', release: null, etag: resp.headers.get('etag') };
+        return {
+          kind: 'error',
+          reason:
+            releasesFailure ||
+            primaryFailure ||
+            (sawPrerelease && !metadata.allowPrerelease
+              ? 'Belum ada rilis stabil di repositori GitHub (hanya build prarilis).'
+              : 'Belum ada rilis atau tag versi valid di repositori GitHub.'),
+        };
       }
       const displayTag = `v${best.semVer.major}.${best.semVer.minor}.${best.semVer.patch}${
         best.semVer.preRelease.length > 0 ? `-${best.semVer.preRelease.join('.')}` : ''
       }`;
       return {
         kind: 'ok',
-        etag: resp.headers.get('etag'),
+        etag: null,
+        etagSource: null,
         release: {
           tagName: best.rawTag,
           normalizedVersion: formatCanonicalVersion(best.semVer),
@@ -418,98 +530,118 @@ export function createGitHubUpdateChecker(options?: GitHubUpdateCheckerOptions) 
         },
       };
     } catch {
-      return { kind: 'error', reason: 'Koneksi ke daftar tag GitHub gagal.' };
+      return {
+        kind: 'error',
+        reason: releasesFailure || primaryFailure || 'Koneksi ke daftar tag GitHub gagal.',
+      };
     }
   }
 
   async function runCheck(force: boolean): Promise<UpdateCheckResponse> {
     const now = nowFn();
     if (!metadata.isConfigured) {
-      return {
-        status: 'unavailable',
-        currentVersion: metadata.currentVersion,
-        latestVersion: null,
-        hasUpdate: false,
-        fromCache: false,
-        rateLimited: false,
-        retryAfterEpochMs: 0,
-        checkedAtEpochMs: now,
-        message: 'Metadata repositori GitHub belum tersedia pada lingkungan ini.',
-        repository: repoSummary(),
-        release: null,
-      };
+      return makeUnavailable(now, 'Metadata repositori GitHub belum tersedia pada lingkungan ini.');
     }
+    if (!parseSemanticVersion(metadata.currentVersion)) {
+      return makeUnavailable(now, `Versi aplikasi lokal tidak valid: ${metadata.currentVersion}`);
+    }
+
+    const cachePolicyMatches =
+      cache !== null &&
+      cache.allowPrerelease === metadata.allowPrerelease &&
+      cache.checkedVersion === metadata.currentVersion;
 
     if (cache && cache.rateLimitResetEpochMs > now) {
+      const evaluated = cachePolicyMatches ? evaluate(cache.release, true, cache.checkedAtEpochMs) : null;
+      if (evaluated?.hasUpdate) return evaluated;
+      return makeUnavailable(
+        cache.checkedAtEpochMs || now,
+        'Batas permintaan GitHub API tercapai. Silakan coba lagi nanti.',
+        true,
+        cache.rateLimitResetEpochMs
+      );
+    }
+
+    if (
+      !force &&
+      cachePolicyMatches &&
+      cache &&
+      cache.release &&
+      cache.checkedAtEpochMs <= now &&
+      now - cache.checkedAtEpochMs < checkIntervalMs
+    ) {
       const evaluated = evaluate(cache.release, true, cache.checkedAtEpochMs);
-      if (evaluated.hasUpdate) return evaluated;
-      return {
-        ...evaluated,
-        status: 'unavailable',
-        rateLimited: true,
-        retryAfterEpochMs: cache.rateLimitResetEpochMs,
-        message: 'Batas permintaan GitHub API tercapai. Silakan coba lagi nanti.',
-      };
+      if (evaluated) return evaluated;
     }
 
-    if (!force && cache && now - cache.checkedAtEpochMs < checkIntervalMs) {
-      return evaluate(cache.release, true, cache.checkedAtEpochMs);
-    }
+    const usableEtag =
+      !force &&
+      cachePolicyMatches &&
+      cache?.release &&
+      cache.etag &&
+      cache.etagSource === 'latest_release'
+        ? cache.etag
+        : null;
 
-    const outcome = await fetchBestFromNetwork(cache?.etag ?? null);
+    let outcome = await fetchBestFromNetwork(usableEtag);
     if (outcome.kind === 'not_modified') {
-      cache = {
-        checkedAtEpochMs: now,
-        etag: cache?.etag ?? null,
-        rateLimitResetEpochMs: 0,
-        release: cache?.release ?? null,
-      };
-      return evaluate(cache.release, true, now);
+      const evaluated = cachePolicyMatches ? evaluate(cache?.release ?? null, true, now) : null;
+      if (evaluated && cache) {
+        cache = {
+          ...cache,
+          checkedAtEpochMs: now,
+          rateLimitResetEpochMs: 0,
+        };
+        return evaluated;
+      }
+      outcome = await fetchBestFromNetwork(null);
     }
+
     if (outcome.kind === 'ok') {
+      const evaluated = evaluate(outcome.release, false, now);
+      if (!evaluated) {
+        return makeUnavailable(now, 'Belum ada rilis versi valid yang terverifikasi di repositori GitHub.');
+      }
+      const saveEtag = outcome.etagSource === 'latest_release' && outcome.etag ? outcome.etag : null;
       cache = {
         checkedAtEpochMs: now,
-        etag: outcome.etag ?? cache?.etag ?? null,
+        etag: saveEtag,
+        etagSource: saveEtag ? 'latest_release' : null,
         rateLimitResetEpochMs: 0,
         release: outcome.release,
+        allowPrerelease: metadata.allowPrerelease,
+        checkedVersion: metadata.currentVersion,
       };
-      return evaluate(outcome.release, false, now);
+      return evaluated;
+    }
+    if (outcome.kind === 'not_modified') {
+      return makeUnavailable(now, 'Respons GitHub tidak memuat metadata rilis untuk diverifikasi.');
     }
     if (outcome.kind === 'rate_limited') {
       cache = {
-        checkedAtEpochMs: cache?.checkedAtEpochMs ?? now,
+        checkedAtEpochMs: cache?.checkedAtEpochMs ?? 0,
         etag: cache?.etag ?? null,
+        etagSource: cache?.etagSource ?? null,
         rateLimitResetEpochMs: outcome.retryAfterEpochMs,
         release: cache?.release ?? null,
+        allowPrerelease: cache?.allowPrerelease ?? metadata.allowPrerelease,
+        checkedVersion: cache?.checkedVersion ?? metadata.currentVersion,
       };
-      const evaluated = evaluate(cache.release, true, cache.checkedAtEpochMs);
-      if (evaluated.hasUpdate) return evaluated;
-      return {
-        ...evaluated,
-        status: 'unavailable',
-        rateLimited: true,
-        retryAfterEpochMs: outcome.retryAfterEpochMs,
-        message: 'Batas permintaan GitHub API tercapai. Silakan coba lagi nanti.',
-      };
+      const evaluated = cachePolicyMatches ? evaluate(cache.release, true, cache.checkedAtEpochMs) : null;
+      if (evaluated?.hasUpdate) return evaluated;
+      return makeUnavailable(
+        cache.checkedAtEpochMs || now,
+        'Batas permintaan GitHub API tercapai. Silakan coba lagi nanti.',
+        true,
+        outcome.retryAfterEpochMs
+      );
     }
 
-    if (cache?.release) {
+    if (cachePolicyMatches && cache?.release) {
       const evaluated = evaluate(cache.release, true, cache.checkedAtEpochMs);
-      if (evaluated.hasUpdate) return evaluated;
+      if (evaluated?.hasUpdate) return evaluated;
     }
-    return {
-      status: 'unavailable',
-      currentVersion: metadata.currentVersion,
-      latestVersion: null,
-      hasUpdate: false,
-      fromCache: Boolean(cache?.release),
-      rateLimited: false,
-      retryAfterEpochMs: 0,
-      checkedAtEpochMs: cache?.checkedAtEpochMs ?? now,
-      message: outcome.reason,
-      repository: repoSummary(),
-      release: null,
-    };
+    return makeUnavailable(now, outcome.reason);
   }
 
   return {

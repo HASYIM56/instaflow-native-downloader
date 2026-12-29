@@ -152,6 +152,30 @@ jobs:
         with:
           log-accepted-android-sdk-licenses: false
           packages: platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1
+      - name: Install Rust Toolchain for TinyASR Native Build
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,thumbv7neon-linux-androideabi,x86_64-linux-android
+      - name: Cache Prebuilt TinyASR Static Libraries
+        id: tinyasr_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: android-app/app/src/main/cpp/tinyasr/prebuilt
+          key: tinyasr-lib-c2e03f26442ab2e4b9e14c3919a85eede2f86d84-ndk-27.2.12479018-thumbv7neon
+      - name: Build TinyASR Static Libraries for Android ABIs
+        run: |
+          bash -n tools/build_tinyasr_android.sh
+          MISSING=0
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            if [ ! -s "android-app/app/src/main/cpp/tinyasr/prebuilt/${abi}/libtinyasr.a" ]; then
+              MISSING=1
+            fi
+          done
+          if [ "$MISSING" -eq 1 ]; then
+            bash tools/build_tinyasr_android.sh
+          else
+            echo "[TinyASR] Reusing cached prebuilt libtinyasr.a for arm64-v8a, armeabi-v7a, x86_64."
+          fi
       - name: Install Web & Capacitor Dependencies and Build Offline Assets
         run: |
           if [ -f package-lock.json ]; then
@@ -167,6 +191,7 @@ jobs:
         run: |
           bash -n tools/install_instaloader.sh
           bash -n tools/verify_apk.sh
+          bash -n tools/build_tinyasr_android.sh
           bash -n tools/check_and_update_deps.sh
           bash -n tools/update-dependencies.sh
           python3 -m py_compile tools/instaloader_bridge.py tools/dep_compatibility_audit.py android-app/app/src/main/python/hasyim56_instaloader/*.py android-app/app/src/main/python/hasyim56_ytdlp/*.py
@@ -177,10 +202,10 @@ jobs:
         working-directory: android-app
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest lintDebug -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
+          ./gradlew testDebugUnitTest lintDebug -PrequireTinyAsr=true -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
       - name: Build Debug & Release APKs
         working-directory: android-app
-        run: ./gradlew assembleDebug assembleRelease -PversionCode=${{ github.run_number }} -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
+        run: ./gradlew assembleDebug assembleRelease -PrequireTinyAsr=true -PversionCode=${{ github.run_number }} -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
       - name: Stage & Verify Consistent debug.apk Output
         run: |
           rm -rf android-app/release-assets
@@ -194,7 +219,7 @@ jobs:
             exit 1
           fi
           cp "$DEBUG_APK" android-app/release-assets/debug.apk
-          REQUIRE_SDK_TOOLS=1 bash tools/verify_apk.sh android-app/release-assets/debug.apk
+          REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 bash tools/verify_apk.sh android-app/release-assets/debug.apk
           ASSET_COUNT="$(find android-app/release-assets -type f | wc -l | tr -d ' ')"
           test "$ASSET_COUNT" -eq 1
           ls -lh android-app/release-assets/debug.apk

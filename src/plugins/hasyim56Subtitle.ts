@@ -2,7 +2,8 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 
 export const HASYIM56_SUBTITLE_PLUGIN_NAME = 'Hasyim56Subtitle' as const;
 
-export type WhisperModelId = 'tiny.en' | 'base.en' | 'tiny' | 'base' | 'small';
+export type AsrEngineId = 'whisper.cpp' | 'tinyasr';
+export type WhisperModelId = 'tiny.en' | 'base.en' | 'tiny' | 'base' | 'small' | 'tinyasr.lightweight';
 export type SubtitleMode = 'auto_detect' | 'en_to_id' | 'id_to_en' | 'original_only' | 'manual';
 export type SubtitleLanguage = 'auto' | 'id' | 'en';
 export type SubtitleFormat = 'srt' | 'vtt';
@@ -51,6 +52,16 @@ export interface WhisperModelStatus {
   errorMessage?: string | null;
   isRecommendedForDevice?: boolean;
   storageUsageBytes?: number;
+  engine?: AsrEngineId;
+  speedBytesPerSec?: number;
+  etaSeconds?: number | null;
+  retryAttempt?: number;
+  maxRetries?: number;
+  statusMessage?: string | null;
+  isResumed?: boolean;
+  license?: string;
+  licenseUrl?: string | null;
+  supportedLanguages?: string[];
 }
 
 export interface SubtitleSettingsPayload {

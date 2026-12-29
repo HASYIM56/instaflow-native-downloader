@@ -3,6 +3,7 @@ set -Eeuo pipefail
 
 APK_PATH="${1:-}"
 REQUIRE_SDK_TOOLS="${REQUIRE_SDK_TOOLS:-0}"
+REQUIRE_TINYASR_SO="${REQUIRE_TINYASR_SO:-0}"
 
 if [[ -z "$APK_PATH" || ! -f "$APK_PATH" || ! -s "$APK_PATH" ]]; then
     echo "[ERROR] APK file is missing or empty: ${APK_PATH:-<empty>}"
@@ -152,5 +153,35 @@ if unaligned:
 else:
     print("[Verify APK] All checked 64-bit .so libraries are 16 KB aligned.")
 PYEOF
+
+# 6. Verify TinyASR native JNI library presence across supported ABIs (when required)
+if [[ "$REQUIRE_TINYASR_SO" == "1" ]]; then
+    echo "[Verify APK] Checking libinstaflow_tinyasr.so across supported ABIs..."
+    python3 - "$APK_PATH" <<'PYEOF'
+import sys
+import zipfile
+
+apk_path = sys.argv[1]
+required = [
+    "lib/arm64-v8a/libinstaflow_tinyasr.so",
+    "lib/armeabi-v7a/libinstaflow_tinyasr.so",
+    "lib/x86_64/libinstaflow_tinyasr.so",
+]
+missing_or_empty = []
+with zipfile.ZipFile(apk_path, "r") as zf:
+    infos = {info.filename: info.file_size for info in zf.infolist()}
+    for path in required:
+        size = infos.get(path, 0)
+        if size <= 0:
+            missing_or_empty.append((path, size))
+        else:
+            print(f"[Verify APK] Found {path} ({size:,} bytes)")
+if missing_or_empty:
+    for path, size in missing_or_empty:
+        print(f"[ERROR] Missing or empty required native library: {path} (size={size})", file=sys.stderr)
+    sys.exit(1)
+print("[Verify APK] All required libinstaflow_tinyasr.so ABI entries are packaged and non-empty.")
+PYEOF
+fi
 
 echo "[SUCCESS] APK verification completed: $APK_PATH"

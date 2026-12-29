@@ -1,4 +1,8 @@
+[← Back to Root README.md](../README.md) · [Documentation Hub](./README.md)
+
 # InstaFlow Dependency Audit & Update Report
+
+> **Status:** Snapshot (`2026-12-24`) · Nilai di bawah adalah keluaran audit otomatis saat itu. Untuk versi aktif saat ini (`agp 8.13.2`, `kotlin 2.0.21`, `hilt 2.55`, `@capacitor/* 8.7.2`, `kotlin.compilerOptions` sudah dimigrasikan), periksa `android-app/gradle/libs.versions.toml`, `package.json`, dan [`DEVELOPMENT_GUIDE.md`](./DEVELOPMENT_GUIDE.md).
 
 - **Timestamp (UTC):** 20261224T104711Z
 - **Mode:** `audit`

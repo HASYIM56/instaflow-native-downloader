@@ -58,6 +58,15 @@ class SemanticVersionTest {
         val m1 = SemanticVersion.parse("v1.2.3+build.1")!!
         val m2 = SemanticVersion.parse("1.2.3+build.999")!!
         assertEquals(0, m1.compareTo(m2))
+
+        // Huge numeric prerelease identifiers and leading-zero tie-breaking
+        val h1 = SemanticVersion.parse("1.0.0-99999999999999999999991")!!
+        val h2 = SemanticVersion.parse("1.0.0-99999999999999999999992")!!
+        assertTrue(h2 > h1)
+
+        val z1 = SemanticVersion.parse("1.0.0-build.02.1")!!
+        val z2 = SemanticVersion.parse("1.0.0-build.2.9")!!
+        assertTrue(z2 > z1)
     }
 
     @Test

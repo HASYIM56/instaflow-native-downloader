@@ -116,3 +116,51 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
     build_instaflow_whisper("instaflow_whisper_v8fp16" TRUE)
 endif()
 build_instaflow_whisper("instaflow_whisper" FALSE)
+
+# TinyASR Lightweight JNI target (upstream dkaraush/tinyasr, Apache-2.0).
+# Links prebuilt libtinyasr.a (compiled via `tools/build_tinyasr_android.sh`, which runs
+# `cargo build --release --features c-api --target <triple>`) together with tinyasr_jni.cpp
+# into libinstaflow_tinyasr.so. Pass -DREQUIRE_TINYASR=ON in CI to fail loudly if missing.
+# Existing whisper.cpp native targets above remain completely unaffected.
+option(REQUIRE_TINYASR "Fail CMake configure if TinyASR prebuilt libtinyasr.a is missing" OFF)
+set(TINYASR_PREBUILT_LIB "${CMAKE_CURRENT_SOURCE_DIR}/tinyasr/prebuilt/${ANDROID_ABI}/libtinyasr.a")
+set(TINYASR_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/tinyasr/include/tinyasr.h")
+set(TINYLID_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/tinyasr/include/tinylid.h")
+if(EXISTS "${TINYASR_PREBUILT_LIB}" AND EXISTS "${TINYASR_HEADER}" AND EXISTS "${TINYLID_HEADER}")
+    message(STATUS "Building TinyASR JNI bridge (libinstaflow_tinyasr.so) for ABI=${ANDROID_ABI}")
+    add_library(tinyasr_prebuilt STATIC IMPORTED)
+    set_target_properties(tinyasr_prebuilt PROPERTIES IMPORTED_LOCATION "${TINYASR_PREBUILT_LIB}")
+
+    add_library(instaflow_tinyasr SHARED "${CMAKE_CURRENT_SOURCE_DIR}/tinyasr_jni.cpp")
+    target_include_directories(instaflow_tinyasr PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_options(instaflow_tinyasr PRIVATE -O3)
+    target_link_options(instaflow_tinyasr PRIVATE "-Wl,-z,max-page-size=16384")
+    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+        target_compile_options(instaflow_tinyasr PRIVATE
+            -fvisibility=hidden
+            -fvisibility-inlines-hidden
+            -ffunction-sections
+            -fdata-sections
+        )
+        target_link_options(instaflow_tinyasr PRIVATE
+            -Wl,--gc-sections
+            -Wl,--exclude-libs,ALL
+        )
+    endif()
+    target_link_libraries(instaflow_tinyasr PRIVATE
+        tinyasr_prebuilt
+        ${LOG_LIB}
+        ${ANDROID_LIB}
+        m
+        dl
+    )
+elseif(REQUIRE_TINYASR)
+    message(FATAL_ERROR
+        "REQUIRE_TINYASR=ON but TinyASR prebuilt library or headers are missing for ABI=${ANDROID_ABI}: "
+        "${TINYASR_PREBUILT_LIB}. Run: bash tools/build_tinyasr_android.sh"
+    )
+else()
+    message(STATUS "Optional TinyASR prebuilt not found for ABI=${ANDROID_ABI} (${TINYASR_PREBUILT_LIB}); skipping libinstaflow_tinyasr.so")
+endif()
+
+

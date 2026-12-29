@@ -1,3 +1,5 @@
+[← Back to Root README.md](../README.md) · [Documentation Hub](./README.md)
+
 # Sistem Deteksi Pembaruan Otomatis Berbasis GitHub
 
 Dokumen ini menjelaskan arsitektur, file yang dimodifikasi/ditambahkan, mekanisme deteksi repositori dinamis, alur pemeriksaan versi SemVer, kebijakan caching/rate-limit, serta integrasi workflow GitHub Actions pada aplikasi **InstaFlow**.

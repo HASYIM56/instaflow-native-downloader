@@ -1,5 +1,13 @@
 package com.instaflow.hasyim56.subtitle.model
 
+enum class AsrEngine(
+    val id: String,
+    val displayName: String
+) {
+    WHISPER_CPP("whisper.cpp", "Whisper.cpp"),
+    TINY_ASR("tinyasr", "TinyASR Lightweight")
+}
+
 enum class WhisperModelId(
     val id: String,
     val fileName: String,
@@ -8,7 +16,11 @@ enum class WhisperModelId(
     val sha256: String,
     val isMultilingual: Boolean,
     val minRamMb: Int,
-    val recommendedUse: String
+    val recommendedUse: String,
+    val engine: AsrEngine = AsrEngine.WHISPER_CPP,
+    val licenseSummary: String = "MIT",
+    val licenseUrl: String? = null,
+    val supportedLanguageCodes: Set<String> = emptySet()
 ) {
     TINY_EN(
         id = "tiny.en",
@@ -59,16 +71,38 @@ enum class WhisperModelId(
         isMultilingual = true,
         minRamMb = 4000,
         recommendedUse = "Higher accuracy on 4+ GB RAM devices (~465.0 MB)"
+    ),
+    TINYASR_LIGHTWEIGHT(
+        id = com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec.MODEL_ID,
+        fileName = com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec.BUNDLE_MANIFEST_FILE_NAME,
+        displayName = com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec.DISPLAY_NAME,
+        sizeBytes = com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec.TOTAL_APPROX_DOWNLOAD_BYTES,
+        sha256 = "",
+        isMultilingual = true,
+        minRamMb = com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec.MIN_RAM_MB,
+        recommendedUse = "Ultra-lightweight offline ASR · ID & EN (~${com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec.ESTIMATED_RUNTIME_RAM_MB} MB RAM · Apache-2.0)",
+        engine = AsrEngine.TINY_ASR,
+        licenseSummary = com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec.LICENSE_SUMMARY,
+        licenseUrl = com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec.LICENSE_URL,
+        supportedLanguageCodes = com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec.SUPPORTED_LANGUAGE_CODES
     );
 
     val downloadUrl: String
-        get() = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$fileName"
+        get() = when (engine) {
+            AsrEngine.WHISPER_CPP -> "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$fileName"
+            AsrEngine.TINY_ASR -> com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec.MODEL_REPO_URL
+        }
 
     fun supportsSourceLanguage(language: SubtitleLanguage): Boolean {
-        return if (isMultilingual) {
-            true
-        } else {
-            language == SubtitleLanguage.ENGLISH
+        return when (engine) {
+            AsrEngine.WHISPER_CPP -> if (isMultilingual) {
+                true
+            } else {
+                language == SubtitleLanguage.ENGLISH
+            }
+            AsrEngine.TINY_ASR -> language == SubtitleLanguage.INDONESIAN ||
+                language == SubtitleLanguage.ENGLISH ||
+                language == SubtitleLanguage.AUTO
         }
     }
 

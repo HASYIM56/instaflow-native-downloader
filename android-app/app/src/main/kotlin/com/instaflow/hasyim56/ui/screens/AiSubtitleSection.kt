@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.instaflow.hasyim56.subtitle.model.AsrEngine
 import com.instaflow.hasyim56.subtitle.model.ModelState
 import com.instaflow.hasyim56.subtitle.model.ModelStatusInfo
 import com.instaflow.hasyim56.subtitle.model.SubtitleFormat
@@ -58,6 +59,8 @@ import com.instaflow.hasyim56.subtitle.model.SubtitleOutputType
 import com.instaflow.hasyim56.subtitle.model.SubtitlePipelineStage
 import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
 import com.instaflow.hasyim56.subtitle.model.WhisperModelId
+import com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrNativeBridge
+import com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec
 import com.instaflow.hasyim56.ui.theme.AppThemeTokens
 import java.util.Locale
 
@@ -446,6 +449,22 @@ fun AiSubtitleSettingsCard(
                         color = tokens.success
                     )
                 }
+
+                if (effectiveModel.engine == AsrEngine.TINY_ASR) {
+                    val context = LocalContext.current
+                    Text(
+                        text = "TinyASR Lightweight: ${TinyAsrSpec.LICENSE_SUMMARY}. Auto-detect memakai tinylid bila tersedia atau fallback Bahasa Indonesia (id). Ketuk untuk info lisensi.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textTertiary,
+                        modifier = Modifier.clickable {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(TinyAsrSpec.REPO_URL))
+                                )
+                            }
+                        }
+                    )
+                }
             }
         }
     }
@@ -590,6 +609,13 @@ private fun ModelOptionRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = tokens.textSecondary
                 )
+                if (model.engine == AsrEngine.TINY_ASR) {
+                    Text(
+                        text = "Lisensi: ${model.licenseSummary} · Bahasa: id, en",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textTertiary
+                    )
+                }
                 if (!compatibleWithMode) {
                     Text(
                         text = "Hanya English (mode aktif memerlukan model multilingual)",
@@ -723,7 +749,11 @@ fun DetailAiSubtitleCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "AI Subtitle (Whisper + FFmpeg)",
+                    text = if (effectiveModel.engine == AsrEngine.TINY_ASR) {
+                        "AI Subtitle (TinyASR + FFmpeg)"
+                    } else {
+                        "AI Subtitle (Whisper + FFmpeg)"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.textPrimary
@@ -932,7 +962,22 @@ fun DetailAiSubtitleCard(
                 }
             }
         } else {
-            if (isThisMediaJob && (jobState.stage == SubtitlePipelineStage.FAILED || jobState.stage == SubtitlePipelineStage.CANCELLED)) {
+            val tinyAsrNativeBlocked = effectiveModel.engine == AsrEngine.TINY_ASR && (
+                !TinyAsrNativeBridge.isAvailable ||
+                    (isThisMediaJob && jobState.errorCode in setOf(
+                        "TINYASR_NATIVE_UNAVAILABLE",
+                        "TINYASR_UNAVAILABLE",
+                        "UNSUPPORTED_ABI"
+                    ))
+                )
+
+            if (tinyAsrNativeBlocked) {
+                Text(
+                    text = TinyAsrSpec.USER_UNAVAILABLE_MESSAGE,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.error
+                )
+            } else if (isThisMediaJob && (jobState.stage == SubtitlePipelineStage.FAILED || jobState.stage == SubtitlePipelineStage.CANCELLED)) {
                 Text(
                     text = jobState.errorMessage ?: "Proses subtitle tidak selesai.",
                     style = MaterialTheme.typography.labelMedium,
@@ -982,12 +1027,14 @@ fun DetailAiSubtitleCard(
             } else if (parsedSource != null) {
                 val isRetry = isThisMediaJob && jobState.stage == SubtitlePipelineStage.FAILED
                 val ctaLabel = when {
+                    tinyAsrNativeBlocked -> "Mesin Tidak Tersedia"
                     isRetry -> "Ulangi Proses Subtitle"
                     settings.outputType.producesVideo -> "Proses Video + ${settings.outputType.shortLabel}"
                     else -> "Buat File Subtitle (${settings.format.ext.uppercase(Locale.US)})"
                 }
                 Button(
                     onClick = { onStartSubtitle(parsedSource, mediaTitle) },
+                    enabled = !tinyAsrNativeBlocked,
                     modifier = Modifier.fillMaxWidth(),
                     shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
                     colors = ButtonDefaults.buttonColors(

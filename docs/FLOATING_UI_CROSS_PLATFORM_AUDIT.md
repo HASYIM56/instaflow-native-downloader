@@ -1,4 +1,8 @@
+[← Back to Root README.md](../README.md) · [Documentation Hub](./README.md)
+
 # Audit & Rencana Perbaikan Integrasi Lintas Platform — Floating Download UI
+
+> **Status:** Historical (Pra-Perbaikan) · Hasil perbaikan dan verifikasi akhirnya tercatat di [`FLOATING_UI_CROSS_PLATFORM_REPORT.md`](./FLOATING_UI_CROSS_PLATFORM_REPORT.md).
 
 Dokumen ini mendokumentasikan hasil audit menyeluruh sebelum implementasi perbaikan terhadap sistem **Floating Download UI** pada aplikasi **InstaFlow Native Downloader** (`HASYIM56/h56-instagram-downloader`).
 

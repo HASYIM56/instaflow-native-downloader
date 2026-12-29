@@ -16,6 +16,11 @@ import {
   type WhisperModelId,
   type WhisperModelStatus,
 } from '../plugins/hasyim56Subtitle';
+import {
+  TINYASR_SPEC,
+  formatBytesShort,
+  formatTinyAsrProgressSummary,
+} from '../utils/tinyAsrCompat';
 
 interface SettingsViewProps {
   settings: UserSettings;
@@ -740,7 +745,31 @@ export function SettingsView({
                     </p>
                   )}
 
-                  {subtitleModels.map((model) => (
+                  {subtitleModels.map((model) => {
+                    const isTinyAsr = model.engine === 'tinyasr' || model.modelId === TINYASR_SPEC.modelId;
+                    const statusText =
+                      model.state === 'READY'
+                        ? `Siap (${formatBytesShort(model.totalBytes)})`
+                        : model.state === 'DOWNLOADING'
+                        ? formatTinyAsrProgressSummary({
+                            progressPercent: model.progressPercent,
+                            downloadedBytes: model.downloadedBytes,
+                            totalBytes: model.totalBytes,
+                            speedBytesPerSec: model.speedBytesPerSec,
+                            etaSeconds: model.etaSeconds,
+                            isResumed: model.isResumed,
+                            retryAttempt: model.retryAttempt,
+                            maxRetries: model.maxRetries,
+                            statusMessage: model.statusMessage,
+                          })
+                        : model.state === 'VERIFYING'
+                        ? model.statusMessage ?? 'Memverifikasi integritas model...'
+                        : model.state === 'ERROR'
+                        ? model.errorMessage ?? 'Gagal mengunduh model'
+                        : model.state === 'CORRUPTED'
+                        ? 'File rusak · Unduh ulang'
+                        : `Belum diunduh (${formatBytesShort(model.totalBytes)})`;
+                    return (
                     <div
                       key={model.modelId}
                       className="rounded-2xl bg-[var(--bg-midnight)] border border-[var(--border-sage)] px-3.5 py-2.5 flex items-center justify-between gap-3"
@@ -750,12 +779,30 @@ export function SettingsView({
                           {model.displayName}
                         </p>
                         <p className="text-[11px] text-[var(--text-secondary)]">
-                          {model.state === 'READY'
-                            ? `Siap (${(model.totalBytes / (1024 * 1024)).toFixed(1)} MB)`
-                            : model.state === 'DOWNLOADING'
-                            ? `Mengunduh ${model.progressPercent}%`
-                            : `Belum diunduh (${(model.totalBytes / (1024 * 1024)).toFixed(1)} MB)`}
+                          {statusText}
                         </p>
+                        {isTinyAsr && (
+                          <p className="text-[10px] text-[var(--text-muted)] mt-0.5">
+                            Bahasa: id, en ·{' '}
+                            <a
+                              href={model.licenseUrl ?? TINYASR_SPEC.licenseUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="underline hover:text-[var(--text-secondary)]"
+                            >
+                              {model.license ?? TINYASR_SPEC.licenseSummary}
+                            </a>{' '}
+                            ·{' '}
+                            <a
+                              href={TINYASR_SPEC.repoUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="underline hover:text-[var(--text-secondary)]"
+                            >
+                              TinyASR Source
+                            </a>
+                          </p>
+                        )}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
@@ -793,7 +840,8 @@ export function SettingsView({
                         )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

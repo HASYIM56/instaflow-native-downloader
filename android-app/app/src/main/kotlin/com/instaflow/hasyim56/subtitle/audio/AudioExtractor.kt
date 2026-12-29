@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
 import com.instaflow.hasyim56.core.logging.InstaFlowLog
 import kotlinx.coroutines.CancellationException
@@ -63,6 +64,147 @@ class AudioExtractor(
                 "MediaCodec extraction failed (${aee.code}), falling back to FFmpeg PCM decoder: ${aee.message}"
             )
             extractViaFFmpeg(sourceUri, isCancelled, onProgress, aee)
+        }
+    }
+
+    /**
+     * Dedicated FFprobe + FFmpeg audio preparation path for TinyASR Lightweight.
+     * Verifies audio stream presence and duration via FFprobe, then decodes, resamples,
+     * and normalizes to mono 16 kHz float32 PCM in [-1.0, 1.0].
+     * Falls back to [extractMono16k] if FFmpegKit is unavailable.
+     */
+    suspend fun extractMono16kForTinyAsr(
+        sourceUri: Uri,
+        isCancelled: () -> Boolean = { false },
+        onProgress: suspend (percent: Int) -> Unit = {}
+    ): ExtractedAudio = withContext(Dispatchers.IO) {
+        val startedMs = System.currentTimeMillis()
+        val baseDir = resolveFallbackWorkBaseDir()
+        val workDir = File(baseDir, "tinyasr_${System.nanoTime()}").canonicalFile
+        if (!workDir.exists() && !workDir.mkdirs() && !workDir.isDirectory) {
+            return@withContext extractMono16k(sourceUri, isCancelled, onProgress)
+        }
+        var stagedInput: File? = null
+        val outWav = File(workDir, "tinyasr_16k.wav").canonicalFile
+        try {
+            coroutineContext.ensureActive()
+            if (isCancelled()) throw CancellationException("Ekstraksi audio dibatalkan")
+
+            val inputPath = if (sourceUri.scheme.equals("file", ignoreCase = true) && !sourceUri.path.isNullOrBlank()) {
+                val f = File(sourceUri.path!!).canonicalFile
+                if (!f.exists() || !f.isFile || !f.canRead() || f.length() <= 0L) {
+                    throw AudioExtractionException("UNREADABLE_SOURCE", "File media tidak dapat dibaca (${f.absolutePath}).")
+                }
+                f.absolutePath
+            } else {
+                val copy = File(workDir, "input_media").canonicalFile
+                stagedInput = copy
+                context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    FileOutputStream(copy).use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            if (isCancelled()) throw CancellationException("Ekstraksi audio dibatalkan")
+                            val read = input.read(buf)
+                            if (read == -1) break
+                            output.write(buf, 0, read)
+                        }
+                        output.flush()
+                    }
+                } ?: throw AudioExtractionException("UNREADABLE_SOURCE", "Tidak dapat membuka URI sumber media.")
+                copy.absolutePath
+            }
+
+            onProgress(10)
+            var probedDurationMs = 0L
+            var probedSampleRate = PcmResampler.TARGET_SAMPLE_RATE
+            var probedChannels = 1
+            var sawAudioStream = true
+
+            runCatching {
+                val probeSession = FFprobeKit.getMediaInformation(inputPath)
+                val info = probeSession.mediaInformation
+                if (info != null) {
+                    val durSec = info.duration?.toDoubleOrNull()
+                    if (durSec != null && durSec.isFinite() && durSec > 0.0) {
+                        probedDurationMs = (durSec * 1000.0).toLong()
+                    }
+                    val streams = info.streams
+                    if (!streams.isNullOrEmpty()) {
+                        val audioStream = streams.firstOrNull { it.type.equals("audio", ignoreCase = true) }
+                        if (audioStream == null) {
+                            sawAudioStream = false
+                        } else {
+                            audioStream.sampleRate?.toIntOrNull()?.takeIf { it > 0 }?.let { probedSampleRate = it }
+                            audioStream.allProperties?.optInt("channels", 0)?.takeIf { it > 0 }?.let { probedChannels = it }
+                        }
+                    }
+                }
+            }
+
+            if (!sawAudioStream) {
+                throw AudioExtractionException(
+                    "NO_AUDIO_TRACK",
+                    "Video ini tidak memiliki trek audio untuk ditranskripsi."
+                )
+            }
+
+            onProgress(30)
+            val session = FFmpegKit.executeWithArguments(
+                arrayOf(
+                    "-y",
+                    "-i", inputPath,
+                    "-vn",
+                    "-map", "0:a:0",
+                    "-af", "aresample=async=1:first_pts=0",
+                    "-ac", "1",
+                    "-ar", PcmResampler.TARGET_SAMPLE_RATE.toString(),
+                    "-t", PcmResampler.MAX_AUDIO_SECONDS.toString(),
+                    "-c:a", "pcm_s16le",
+                    "-f", "wav",
+                    outWav.absolutePath
+                )
+            )
+            if (isCancelled() || ReturnCode.isCancel(session.returnCode)) {
+                throw CancellationException("Ekstraksi audio dibatalkan")
+            }
+            if (!ReturnCode.isSuccess(session.returnCode) || !outWav.isFile || outWav.length() <= 44L) {
+                InstaFlowLog.w(TAG, "TinyASR FFmpeg extraction failed; falling back to default extractor")
+                return@withContext extractMono16k(sourceUri, isCancelled, onProgress)
+            }
+
+            onProgress(80)
+            val samples = readWavPcm16Mono16kFloatStreaming(outWav, MAX_OUTPUT_SAMPLES)
+                ?: return@withContext extractMono16k(sourceUri, isCancelled, onProgress)
+            if (samples.isEmpty()) {
+                throw AudioExtractionException("CORRUPT_AUDIO", "Audio tidak menghasilkan sampel PCM yang valid.")
+            }
+
+            onProgress(100)
+            val sampleDurationMs = (samples.size * 1000L) / PcmResampler.TARGET_SAMPLE_RATE
+            val finalDurationMs = if (probedDurationMs > 0L) probedDurationMs else sampleDurationMs
+            InstaFlowLog.i(
+                TAG,
+                "TinyASR FFmpeg audio extracted: samples=${samples.size}, src=${probedSampleRate}Hz/${probedChannels}ch, " +
+                    "durationMs=$finalDurationMs, elapsedMs=${System.currentTimeMillis() - startedMs}"
+            )
+            ExtractedAudio(
+                samples16kMono = samples,
+                durationMs = finalDurationMs,
+                sourceSampleRate = probedSampleRate,
+                sourceChannels = probedChannels
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (aee: AudioExtractionException) {
+            throw aee
+        } catch (t: Throwable) {
+            InstaFlowLog.w(TAG, "TinyASR FFmpeg path threw unexpected error; falling back", t)
+            extractMono16k(sourceUri, isCancelled, onProgress)
+        } finally {
+            runCatching { stagedInput?.delete() }
+            runCatching { outWav.delete() }
+            runCatching { workDir.deleteRecursively() }
         }
     }
 

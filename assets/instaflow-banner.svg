@@ -1,48 +1,56 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="InstaFlow - Native Downloader">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 460" width="1200" height="460" role="img" aria-label="InstaFlow — Multi-Platform Native Media Downloader &amp; Local AI Subtitle Engine">
   <defs>
-    <!-- Radial background -->
-    <radialGradient id="bgRadial" cx="50%" cy="50%" r="65%">
-      <stop offset="0%" stop-color="#141414"/>
-      <stop offset="48%" stop-color="#090909"/>
-      <stop offset="100%" stop-color="#050505"/>
+    <!-- Deep obsidian radial backdrop -->
+    <radialGradient id="bgRadial" cx="50%" cy="42%" r="72%">
+      <stop offset="0%" stop-color="#181C1B"/>
+      <stop offset="52%" stop-color="#0C0E0F"/>
+      <stop offset="100%" stop-color="#050607"/>
     </radialGradient>
 
+    <!-- Subtle emerald ambient glow behind wordmark -->
+    <radialGradient id="ambientMint" cx="56%" cy="45%" r="36%">
+      <stop offset="0%" stop-color="#A8E6CF" stop-opacity="0.16"/>
+      <stop offset="60%" stop-color="#A8E6CF" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#A8E6CF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle technical grid pattern -->
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#FFFFFF" stroke-opacity="0.032" stroke-width="1"/>
+    </pattern>
+
     <!-- Metallic silver gradient (Insta) -->
-    <linearGradient id="silverGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#F4F6F8"/>
-      <stop offset="18%" stop-color="#C8CDD3"/>
-      <stop offset="42%" stop-color="#FFFFFF"/>
-      <stop offset="62%" stop-color="#A6ADB6"/>
-      <stop offset="82%" stop-color="#E5E8EB"/>
-      <stop offset="100%" stop-color="#AEB4BC"/>
+    <linearGradient id="silverGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="28%" stop-color="#D6DBE0"/>
+      <stop offset="55%" stop-color="#F5F7FA"/>
+      <stop offset="100%" stop-color="#9CA3AF"/>
     </linearGradient>
 
-    <!-- Green gradient (Flow) -->
-    <linearGradient id="greenGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#D8FBDD"/>
-      <stop offset="50%" stop-color="#A8E6B0"/>
-      <stop offset="100%" stop-color="#8BD99A"/>
+    <!-- Mint sage gradient (Flow) -->
+    <linearGradient id="mintGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#DDFCE8"/>
+      <stop offset="48%" stop-color="#A8E6CF"/>
+      <stop offset="100%" stop-color="#6FCF97"/>
     </linearGradient>
 
-    <!-- Animated shine gradient -->
-    <linearGradient id="shineGradient" gradientUnits="userSpaceOnUse" x1="-1200" y1="0" x2="-620" y2="0">
+    <!-- Animated shine sweep -->
+    <linearGradient id="shineGrad" gradientUnits="userSpaceOnUse" x1="-900" y1="0" x2="-420" y2="0">
       <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
-      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.14"/>
-      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="1"/>
-      <stop offset="65%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="40%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.72"/>
+      <stop offset="60%" stop-color="#FFFFFF" stop-opacity="0.12"/>
       <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
-      <animate attributeName="x1" from="-1200" to="1200" dur="3.2s" repeatCount="indefinite"/>
-      <animate attributeName="x2" from="-620" to="1780" dur="3.2s" repeatCount="indefinite"/>
+      <animate attributeName="x1" from="-900" to="1400" dur="4.2s" repeatCount="indefinite"/>
+      <animate attributeName="x2" from="-420" to="1880" dur="4.2s" repeatCount="indefinite"/>
     </linearGradient>
 
-    <!-- Text shine mask -->
-    <mask id="textMask">
-      <rect x="0" y="0" width="1200" height="630" fill="url(#shineGradient)"/>
+    <mask id="wordmarkShineMask">
+      <rect x="0" y="0" width="1200" height="460" fill="url(#shineGrad)"/>
     </mask>
 
-    <!-- Subtle glow for green dot -->
-    <filter id="dotGlow" x="-100%" y="-100%" width="300%" height="300%">
-      <feGaussianBlur stdDeviation="4" result="blur"/>
+    <filter id="dotGlow" x="-120%" y="-120%" width="340%" height="340%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
       <feMerge>
         <feMergeNode in="blur"/>
         <feMergeNode in="SourceGraphic"/>
@@ -50,59 +58,65 @@
     </filter>
   </defs>
 
-  <!-- Background -->
-  <rect width="1200" height="630" fill="url(#bgRadial)"/>
+  <!-- Canvas -->
+  <rect width="1200" height="460" rx="20" fill="url(#bgRadial)"/>
+  <rect width="1200" height="460" rx="20" fill="url(#grid)"/>
+  <rect width="1200" height="460" rx="20" fill="url(#ambientMint)"/>
+  <rect x="1" y="1" width="1198" height="458" rx="19" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
 
-  <!-- Eyebrow: dot + NATIVE DOWNLOADER -->
-  <g transform="translate(600, 128)">
-    <circle cx="-168" cy="-6" r="6.5" fill="#A8E6B0" filter="url(#dotGlow)">
-      <animate attributeName="opacity" values="0.55;1;0.55" dur="2.4s" repeatCount="indefinite"/>
+  <!-- Top Eyebrow -->
+  <g transform="translate(600, 82)">
+    <circle cx="-178" cy="-5" r="5" fill="#A8E6CF" filter="url(#dotGlow)">
+      <animate attributeName="opacity" values="0.5;1;0.5" dur="2.6s" repeatCount="indefinite"/>
     </circle>
-    <text x="8" y="0" text-anchor="middle" fill="#FFFFFF" fill-opacity="0.62"
-          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
-          font-size="22" font-weight="700" letter-spacing="7">
-      NATIVE DOWNLOADER
+    <text x="10" y="0" text-anchor="middle" fill="#D4D8DD" fill-opacity="0.78"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Arial, sans-serif"
+          font-size="15" font-weight="600" letter-spacing="5.5">
+      NATIVE MEDIA DOWNLOADER
     </text>
   </g>
 
-  <!-- Wordmark Base -->
-  <text x="600" y="315" text-anchor="middle"
-        font-family="'Arial Black', Arial, Helvetica, sans-serif"
-        font-size="168" font-weight="900" letter-spacing="-6">
-    <tspan fill="url(#silverGradient)">Insta</tspan><tspan fill="url(#greenGradient)">Flow</tspan>
+  <!-- Main Wordmark -->
+  <text x="600" y="218" text-anchor="middle"
+        font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
+        font-size="136" font-weight="800" letter-spacing="-5">
+    <tspan fill="url(#silverGrad)">Insta</tspan><tspan fill="url(#mintGrad)">Flow</tspan>
   </text>
 
-  <!-- Wordmark Moving Shine -->
-  <g mask="url(#textMask)">
-    <text x="600" y="315" text-anchor="middle"
-          font-family="'Arial Black', Arial, Helvetica, sans-serif"
-          font-size="168" font-weight="900" letter-spacing="-6"
-          fill="#FFFFFF" stroke="#FFFFFF" stroke-width="2" paint-order="stroke fill">
+  <!-- Shine Layer -->
+  <g mask="url(#wordmarkShineMask)">
+    <text x="600" y="218" text-anchor="middle"
+          font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
+          font-size="136" font-weight="800" letter-spacing="-5"
+          fill="#FFFFFF" fill-opacity="0.65">
       InstaFlow
     </text>
   </g>
 
-  <!-- Larger, clearer Description -->
-  <text x="600" y="408" text-anchor="middle" fill="#B5BAC0"
-        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
-        font-size="29" font-weight="400" letter-spacing="0.2">
-    Native app Instagram downloader video dengan dukungan
-  </text>
-  <text x="600" y="450" text-anchor="middle" fill="#B5BAC0"
-        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
-        font-size="29" font-weight="400" letter-spacing="0.2">
-    <tspan fill="#F4F6F8" font-weight="700">native Python engine</tspan>
-    <tspan> downloader </tspan>
-    <tspan fill="#F4F6F8" font-weight="700">yt-dlp + FFmpeg + Whisper native.</tspan>
+  <!-- Primary Tagline -->
+  <text x="600" y="282" text-anchor="middle" fill="#B6BDC6"
+        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Arial, sans-serif"
+        font-size="22" font-weight="400" letter-spacing="0.2">
+    <tspan fill="#F3F4F6" font-weight="600">Instagram</tspan> · <tspan fill="#F3F4F6" font-weight="600">YouTube</tspan> · <tspan fill="#F3F4F6" font-weight="600">TikTok</tspan> · <tspan fill="#F3F4F6" font-weight="600">Facebook</tspan>
+    <tspan fill="#8D96A0"> — Native Android, Embedded Python, Go API &amp; Local AI Subtitles</tspan>
   </text>
 
-  <!-- Divider line -->
-  <line x1="566" y1="504" x2="634" y2="504" stroke="#FFFFFF" stroke-opacity="0.38" stroke-width="2"/>
+  <!-- Accent Divider -->
+  <line x1="510" y1="322" x2="690" y2="322" stroke="#A8E6CF" stroke-opacity="0.42" stroke-width="1.5"/>
 
-  <!-- Footer -->
-  <text x="600" y="566" text-anchor="middle" fill="#FFFFFF" fill-opacity="0.34"
-        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
-        font-size="18" font-weight="600" letter-spacing="6.5">
-    SIMPLE · FAST · NATIVE
-  </text>
+  <!-- Architecture Pillars Strip -->
+  <g font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="500" text-anchor="middle">
+    <!-- Pill 1 -->
+    <rect x="130" y="352" width="212" height="42" rx="21" fill="#14181A" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="236" y="378" fill="#E5E7EB">Kotlin · Compose M3</text>
+    <!-- Pill 2 -->
+    <rect x="364" y="352" width="222" height="42" rx="21" fill="#14181A" stroke="#A8E6CF" stroke-opacity="0.28"/>
+    <text x="475" y="378" fill="#A8E6CF">Chaquopy · yt-dlp · IG</text>
+    <!-- Pill 3 -->
+    <rect x="608" y="352" width="244" height="42" rx="21" fill="#14181A" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="730" y="378" fill="#E5E7EB">Whisper.cpp · TinyASR</text>
+    <!-- Pill 4 -->
+    <rect x="874" y="352" width="196" height="42" rx="21" fill="#14181A" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="972" y="378" fill="#E5E7EB">Go 1.26 · Capacitor 8</text>
+  </g>
 </svg>

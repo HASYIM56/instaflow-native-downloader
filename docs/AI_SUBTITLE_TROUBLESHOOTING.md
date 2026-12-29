@@ -1,3 +1,5 @@
+[← Back to Root README.md](../README.md) · [Documentation Hub](./README.md)
+
 # AI Subtitle Troubleshooting
 
 ## 1. Library Native Whisper Tidak Ditemukan (`NATIVE_UNAVAILABLE`)
@@ -54,3 +56,18 @@
   - **Penyebab**: `libass`/`libfreetype` pada Android membutuhkan direktori font & `fonts.conf` terdaftar di `FFmpegKitConfig`.
   - **Solusi**: `FFmpegKitBackend.ensureFontConfig` menyalin `PlusJakartaSans-SemiBold.ttf` ke `filesDir/ffmpeg_fonts/`, menuliskan `fonts.conf` dengan fallback `/system/fonts`, dan mendaftarkannya lewat `FFmpegKitConfig.setFontconfigConfigurationPath` + `setFontDirectoryList`.
 
+## 9. `dlopen failed: library "libinstaflow_tinyasr.so" not found`
+- **Akar Masalah**: Build resmi TinyASR (`cargo build --release --features c-api`) menghasilkan **static archive** (`libtinyasr.a`), bukan shared library Android `libinstaflow_tinyasr.so`. Bila APK dikompilasi tanpa menjalankan `tools/build_tinyasr_android.sh` atau tanpa flag `-PrequireTinyAsr=true`, CMake sebelumnya melewati target JNI `instaflow_tinyasr` secara diam-diam sehingga `.so` tidak terpaket dalam APK (atau ABI perangkat tidak tersedia).
+- **Perbaikan & Verifikasi**:
+  1. Bangun `libtinyasr.a` untuk semua ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`) menggunakan:
+     ```bash
+     bash tools/build_tinyasr_android.sh
+     ```
+  2. Kompilasi APK dengan `-PrequireTinyAsr=true` (otomatis meneruskan `-DREQUIRE_TINYASR=ON` ke CMake sehingga build gagal keras jika `libtinyasr.a` atau header `tinyasr.h`/`tinylid.h` hilang).
+  3. Verifikasi isi APK dengan:
+     ```bash
+     REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 \
+       bash tools/verify_apk.sh android-app/app/build/outputs/apk/debug/app-debug.apk
+     ```
+  4. **UX Runtime**: Jika pengguna tetap memasang build lama tanpa `libinstaflow_tinyasr.so`, `TinyAsrEngine` dan `AiSubtitleSection` menampilkan pesan error terarah tanpa memblokir penggunaan engine **Whisper.cpp**.
+  5. **Error Build `armeabi-v7a` (`instruction requires: NEON` / `register expected` untuk `d16–d27`)**: Target Rust standar `armv7-linux-androideabi` hanya mengaktifkan `+vfp3d16` tanpa NEON, padahal `dkaraush/tinyasr` (`src/kernels.rs` & `src/lid/gemm.rs`) memuat inline assembly NEON/VFPv3-D32 tanpa syarat. Perbaikannya adalah memakai target resmi Tier 2 **`thumbv7neon-linux-androideabi`** (`+vfp3,+neon`, ABI `softfp` identik) pada `tools/build_tinyasr_android.sh` dan `.github/workflows/ci.yml`, sambil membiarkan flag `whisper.cpp` (`-DANDROID_ARM_NEON=FALSE`) tetap utuh.

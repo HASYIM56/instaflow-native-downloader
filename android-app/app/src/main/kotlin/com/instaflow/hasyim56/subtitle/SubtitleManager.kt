@@ -11,6 +11,7 @@ import com.instaflow.hasyim56.subtitle.export.SubtitleExporter
 import com.instaflow.hasyim56.subtitle.export.SubtitleFormatter
 import com.instaflow.hasyim56.subtitle.ffmpeg.FFmpegProcessingException
 import com.instaflow.hasyim56.subtitle.ffmpeg.FFmpegProcessor
+import com.instaflow.hasyim56.subtitle.model.AsrEngine
 import com.instaflow.hasyim56.subtitle.model.ModelManager
 import com.instaflow.hasyim56.subtitle.model.SubtitleFormat
 import com.instaflow.hasyim56.subtitle.model.SubtitleJobResult
@@ -19,6 +20,7 @@ import com.instaflow.hasyim56.subtitle.model.SubtitleLanguage
 import com.instaflow.hasyim56.subtitle.model.SubtitleOutputType
 import com.instaflow.hasyim56.subtitle.model.SubtitlePipelineStage
 import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
+import com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrEngine
 import com.instaflow.hasyim56.subtitle.translation.TranslationEngine
 import com.instaflow.hasyim56.subtitle.translation.TranslationException
 import com.instaflow.hasyim56.subtitle.whisper.WhisperEngine
@@ -56,7 +58,8 @@ class SubtitleManager(
     private val subtitleExporter: SubtitleExporter,
     private val ffmpegProcessor: FFmpegProcessor? = null,
     private val storageManager: Hasyim56StorageManager? = null,
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val tinyAsrEngine: TinyAsrEngine? = null
 ) {
     companion object {
         private const val TAG = "SubtitleManager"
@@ -170,18 +173,33 @@ class SubtitleManager(
                 state = state.copy(stage = SubtitlePipelineStage.EXTRACTING_AUDIO, progressPercent = 0)
                 sink.onStateChanged(state)
 
+                val isTinyAsr = chosenModel.engine == AsrEngine.TINY_ASR
                 val extracted = try {
-                    audioExtractor.extractMono16k(
-                        sourceUri = extractionSourceUri,
-                        isCancelled = { cancellationFlag.get() },
-                        onProgress = { pct ->
-                            state = state.copy(
-                                stage = SubtitlePipelineStage.EXTRACTING_AUDIO,
-                                progressPercent = pct
-                            )
-                            sink.onStateChanged(state)
-                        }
-                    )
+                    if (isTinyAsr) {
+                        audioExtractor.extractMono16kForTinyAsr(
+                            sourceUri = extractionSourceUri,
+                            isCancelled = { cancellationFlag.get() },
+                            onProgress = { pct ->
+                                state = state.copy(
+                                    stage = SubtitlePipelineStage.EXTRACTING_AUDIO,
+                                    progressPercent = pct
+                                )
+                                sink.onStateChanged(state)
+                            }
+                        )
+                    } else {
+                        audioExtractor.extractMono16k(
+                            sourceUri = extractionSourceUri,
+                            isCancelled = { cancellationFlag.get() },
+                            onProgress = { pct ->
+                                state = state.copy(
+                                    stage = SubtitlePipelineStage.EXTRACTING_AUDIO,
+                                    progressPercent = pct
+                                )
+                                sink.onStateChanged(state)
+                            }
+                        )
+                    }
                 } catch (aee: AudioExtractionException) {
                     throw SubtitlePipelineException(aee.code, aee.message ?: "Gagal mengekstrak audio.", aee)
                 }
@@ -194,43 +212,81 @@ class SubtitleManager(
                 currentCoroutineContext().ensureActive()
                 if (cancellationFlag.get()) throw CancellationException("Dibatalkan")
 
-                // Stage 3: Load Whisper Model
+                // Stage 3: Load ASR Model
                 state = state.copy(stage = SubtitlePipelineStage.LOADING_MODEL, progressPercent = null)
                 sink.onStateChanged(state)
 
                 // Stage 4 & 5: Language detection + Transcription (runs ONCE per job)
                 val whisperStartMs = System.currentTimeMillis()
                 transcription = try {
-                    whisperEngine.transcribe(
-                        modelFile = modelFile,
-                        modelSpec = chosenModel,
-                        samples16kMono = extracted.samples16kMono,
-                        sourceLanguage = plan.sourceLanguage,
-                        onStageDetectingLanguage = {
-                            state = state.copy(
-                                stage = SubtitlePipelineStage.DETECTING_LANGUAGE,
-                                progressPercent = null
+                    if (isTinyAsr) {
+                        val engine = tinyAsrEngine ?: run {
+                            InstaFlowLog.w(TAG, "TinyASR engine instance is null in SubtitleManager; jobId=$jobId")
+                            throw SubtitlePipelineException(
+                                "TINYASR_UNAVAILABLE",
+                                com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec.USER_UNAVAILABLE_MESSAGE
                             )
-                            sink.onStateChanged(state)
-                        },
-                        onLanguageDetected = { det ->
-                            state = state.copy(
-                                detectedLanguage = det.languageCode,
-                                languageConfidence = det.probability,
-                                lowConfidenceWarning = det.warningMessage
-                            )
-                            sink.onStateChanged(state)
-                        },
-                        onProgress = { pct ->
-                            state = state.copy(
-                                stage = SubtitlePipelineStage.TRANSCRIBING,
-                                progressPercent = pct
-                            )
-                            sink.onStateChanged(state)
                         }
-                    )
+                        engine.transcribe(
+                            bundleDir = modelFile,
+                            samples16kMono = extracted.samples16kMono,
+                            sourceLanguage = plan.sourceLanguage,
+                            mediaDurationMs = extracted.durationMs,
+                            onStageDetectingLanguage = {
+                                state = state.copy(
+                                    stage = SubtitlePipelineStage.DETECTING_LANGUAGE,
+                                    progressPercent = null
+                                )
+                                sink.onStateChanged(state)
+                            },
+                            onLanguageDetected = { det ->
+                                state = state.copy(
+                                    detectedLanguage = det.languageCode,
+                                    languageConfidence = det.probability,
+                                    lowConfidenceWarning = det.warningMessage
+                                )
+                                sink.onStateChanged(state)
+                            },
+                            onProgress = { pct ->
+                                state = state.copy(
+                                    stage = SubtitlePipelineStage.TRANSCRIBING,
+                                    progressPercent = pct
+                                )
+                                sink.onStateChanged(state)
+                            }
+                        )
+                    } else {
+                        whisperEngine.transcribe(
+                            modelFile = modelFile,
+                            modelSpec = chosenModel,
+                            samples16kMono = extracted.samples16kMono,
+                            sourceLanguage = plan.sourceLanguage,
+                            onStageDetectingLanguage = {
+                                state = state.copy(
+                                    stage = SubtitlePipelineStage.DETECTING_LANGUAGE,
+                                    progressPercent = null
+                                )
+                                sink.onStateChanged(state)
+                            },
+                            onLanguageDetected = { det ->
+                                state = state.copy(
+                                    detectedLanguage = det.languageCode,
+                                    languageConfidence = det.probability,
+                                    lowConfidenceWarning = det.warningMessage
+                                )
+                                sink.onStateChanged(state)
+                            },
+                            onProgress = { pct ->
+                                state = state.copy(
+                                    stage = SubtitlePipelineStage.TRANSCRIBING,
+                                    progressPercent = pct
+                                )
+                                sink.onStateChanged(state)
+                            }
+                        )
+                    }
                 } catch (wee: WhisperEngineException) {
-                    throw SubtitlePipelineException(wee.code, wee.message ?: "Transkripsi Whisper gagal.", wee)
+                    throw SubtitlePipelineException(wee.code, wee.message ?: "Transkripsi gagal.", wee)
                 }
                 InstaFlowLog.i(
                     TAG,
@@ -716,6 +772,7 @@ class SubtitleManager(
 
     fun cancelActiveProcessing() {
         whisperEngine.cancelActiveTranscription()
+        tinyAsrEngine?.cancelActiveTranscription()
         ffmpegProcessor?.cancelActiveProcessing()
     }
 

@@ -1,4 +1,8 @@
+[← Back to Root README.md](../README.md) · [Documentation Hub](./README.md)
+
 # InstaFlow — Floating UI & Dependency Audit + Baseline Report
+
+> **Status:** Historical Baseline (`2026-12-24`) · Versi stack aktual saat ini telah diperbarui (`Go 1.26.0`, `Hilt 2.55`, `OkHttp 4.12.1`, `Retrofit 2.12.0`, `@capacitor/* 8.7.2`, DSL `kotlin.compilerOptions`). Lihat [`ARCHITECTURE.md`](./ARCHITECTURE.md) dan [`FLOATING_UI_CUSTOMIZATION_GUIDE.md`](./FLOATING_UI_CUSTOMIZATION_GUIDE.md).
 
 Generated: 2026-12-24  
 Scope: Pre-implementation full repository audit, architecture mapping, dependency health review, planned file list, risk matrix, and baseline verification results.

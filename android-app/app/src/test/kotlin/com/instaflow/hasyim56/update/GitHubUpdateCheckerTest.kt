@@ -257,4 +257,216 @@ class GitHubUpdateCheckerTest {
         assertTrue(res is UpdateCheckResult.Unavailable)
         assertEquals(0, server.requestCount)
     }
+
+    @Test
+    fun `never reports up to date when only prerelease builds exist on stable channel`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"tag_name":"v1.2.0-build.58","name":"InstaFlow v1.2.0-build.58","draft":false,"prerelease":false}""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""[{"tag_name":"v1.2.0-build.58","draft":false,"prerelease":false}]""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""[{"name":"v1.2.0-build.58"}]""")
+        )
+
+        val cache = InMemoryUpdateCacheStore()
+        val checker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.0", allowPrerelease = false),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = cache,
+            retryDelayMs = 0L
+        )
+        val res = checker.checkForUpdate(force = true)
+        assertTrue(res is UpdateCheckResult.Unavailable)
+        assertEquals(null, cache.loadSnapshot("example-owner/example-repo"))
+    }
+
+    @Test
+    fun `never reports up to date from empty tags or malformed JSON responses`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("not-json"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+
+        val checker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.0"),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = InMemoryUpdateCacheStore(),
+            retryDelayMs = 0L
+        )
+        val res = checker.checkForUpdate(force = true)
+        assertTrue(res is UpdateCheckResult.Unavailable)
+    }
+
+    @Test
+    fun `never returns up to date on failure even when older or equal release is cached`() = runTest {
+        var now = 1_000_000L
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("ETag", "\"etag-120\"")
+                .setBody("""{"tag_name":"v1.2.0","name":"Current","draft":false,"prerelease":false,"html_url":"https://github.com/example-owner/example-repo/releases/tag/v1.2.0"}""")
+        )
+        server.enqueue(MockResponse().setResponseCode(500))
+
+        val checker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.0"),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = InMemoryUpdateCacheStore(),
+            checkIntervalMs = 60_000L,
+            clockMs = { now },
+            retryDelayMs = 0L
+        )
+        assertTrue(checker.checkForUpdate(force = false) is UpdateCheckResult.UpToDate)
+
+        now += 70_000L
+        val afterError = checker.checkForUpdate(force = true)
+        assertTrue(afterError is UpdateCheckResult.Unavailable)
+    }
+
+    @Test
+    fun `force check bypasses cache and ETag to detect newly published release`() = runTest {
+        var now = 1_000_000L
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("ETag", "\"etag-old\"")
+                .setBody("""{"tag_name":"v1.2.0","name":"Current","draft":false,"prerelease":false,"html_url":"https://github.com/example-owner/example-repo/releases/tag/v1.2.0"}""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("ETag", "\"etag-new\"")
+                .setBody("""{"tag_name":"v1.3.0","name":"New Release","draft":false,"prerelease":false,"html_url":"https://github.com/example-owner/example-repo/releases/tag/v1.3.0"}""")
+        )
+
+        val checker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.0"),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = InMemoryUpdateCacheStore(),
+            checkIntervalMs = 60_000L,
+            clockMs = { now },
+            retryDelayMs = 0L
+        )
+        assertTrue(checker.checkForUpdate(force = false) is UpdateCheckResult.UpToDate)
+
+        now += 1_000L
+        val forced = checker.checkForUpdate(force = true)
+        assertTrue(forced is UpdateCheckResult.UpdateAvailable)
+        assertEquals("v1.3.0", (forced as UpdateCheckResult.UpdateAvailable).release.displayTag)
+
+        server.takeRequest() // discard first
+        val secondReq = server.takeRequest()
+        assertEquals(null, secondReq.getHeader("If-None-Match"))
+    }
+
+    @Test
+    fun `bypasses poisoned null snapshot inside TTL and does not reuse fallback ETag`() = runTest {
+        val now = 5_000_000L
+        val cache = InMemoryUpdateCacheStore()
+        cache.saveSnapshot(
+            com.instaflow.hasyim56.core.update.CachedUpdateSnapshot(
+                repositoryFullName = "example-owner/example-repo",
+                checkedAtEpochMs = now - 1_000L,
+                etag = "\"tags-etag\"",
+                release = null
+            )
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"tag_name":"v1.4.0","name":"Stable","draft":false,"prerelease":false,"html_url":"https://github.com/example-owner/example-repo/releases/tag/v1.4.0"}""")
+        )
+
+        val checker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.0"),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = cache,
+            checkIntervalMs = 60_000L,
+            clockMs = { now },
+            retryDelayMs = 0L
+        )
+        val res = checker.checkForUpdate(force = false)
+        assertTrue(res is UpdateCheckResult.UpdateAvailable)
+        assertEquals("v1.4.0", (res as UpdateCheckResult.UpdateAvailable).release.displayTag)
+        val req = server.takeRequest()
+        assertEquals(null, req.getHeader("If-None-Match"))
+    }
+
+    @Test
+    fun `paginates releases list when page 1 only contains prereleases`() = runTest {
+        val page1Items = (1..30).joinToString(",") { i ->
+            """{"tag_name":"v1.2.0-build.$i","draft":false,"prerelease":false}"""
+        }
+        val page2Url = server.url("/repos/example-owner/example-repo/releases?per_page=30&page=2").toString()
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"tag_name":"v1.2.0-build.30","draft":false,"prerelease":false}""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Link", "<$page2Url>; rel=\"next\"")
+                .setBody("[$page1Items]")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""[{"tag_name":"v1.3.0","name":"Major Stable","draft":false,"prerelease":false,"html_url":"https://github.com/example-owner/example-repo/releases/tag/v1.3.0"}]""")
+        )
+
+        val cache = InMemoryUpdateCacheStore()
+        val checker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.0", allowPrerelease = false),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = cache,
+            retryDelayMs = 0L
+        )
+        val res = checker.checkForUpdate(force = true)
+        assertTrue(res is UpdateCheckResult.UpdateAvailable)
+        assertEquals("v1.3.0", (res as UpdateCheckResult.UpdateAvailable).release.displayTag)
+        assertEquals(null, cache.loadSnapshot("example-owner/example-repo")?.etag)
+    }
+
+    @Test
+    fun `retries once on transient 503 error and succeeds`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"tag_name":"v1.2.5","name":"Patch","draft":false,"prerelease":false,"html_url":"https://github.com/example-owner/example-repo/releases/tag/v1.2.5"}""")
+        )
+
+        val checker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.0"),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = InMemoryUpdateCacheStore(),
+            retryDelayMs = 0L
+        )
+        val res = checker.checkForUpdate(force = true)
+        assertTrue(res is UpdateCheckResult.UpdateAvailable)
+        assertEquals("v1.2.5", (res as UpdateCheckResult.UpdateAvailable).release.displayTag)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `handles disconnected network cleanly as unavailable`() = runTest {
+        server.shutdown()
+        val checker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.0"),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = InMemoryUpdateCacheStore(),
+            retryDelayMs = 0L
+        )
+        val res = checker.checkForUpdate(force = true)
+        assertTrue(res is UpdateCheckResult.Unavailable)
+    }
 }

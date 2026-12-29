@@ -2,22 +2,25 @@ package com.instaflow.hasyim56.core.update
 
 import com.instaflow.hasyim56.core.logging.InstaFlowLog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
  * Asynchronous GitHub API release checker with:
  * - SemVer 2.0.0 tag normalization & prerelease filtering
- * - Persistent TTL caching + HTTP ETag (`If-None-Match` / 304)
+ * - Persistent TTL caching + endpoint-scoped HTTP ETag (`If-None-Match` / 304)
  * - Rate-limit backoff (`Retry-After`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`)
- * - Graceful fallbacks: `/releases/latest` -> `/releases` -> `/tags` -> cached snapshot
- * - Tight network timeouts so background checks never stall app behavior
+ * - Bounded transient retry (max 1 retry on IOException or HTTP 502/503/504)
+ * - Strict status distinction: never reports UpToDate without verified remote metadata
+ * - Graceful fallbacks: `/releases/latest` -> `/releases` (up to 3 pages) -> `/tags`
  */
 class GitHubUpdateChecker(
     private val metadata: AppRepositoryMetadata,
@@ -25,7 +28,8 @@ class GitHubUpdateChecker(
     private val cacheStore: UpdateCacheStore,
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val checkIntervalMs: Long = DEFAULT_CHECK_INTERVAL_MS,
-    private val clockMs: () -> Long = { System.currentTimeMillis() }
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val retryDelayMs: Long = DEFAULT_RETRY_DELAY_MS
 ) {
     private val httpClient: OkHttpClient = baseHttpClient.newBuilder()
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -52,63 +56,114 @@ class GitHubUpdateChecker(
             requestMutex.withLock {
                 val now = clockMs()
                 val cached = cacheStore.loadSnapshot(metadata.fullName)
+                val cachePolicyMatches = cached != null &&
+                    (cached.allowPrerelease == null || cached.allowPrerelease == metadata.allowPrerelease) &&
+                    (cached.checkedVersionName == null || cached.checkedVersionName == metadata.currentVersionName)
 
-                // Respect active GitHub API rate-limit window
+                // Respect active GitHub API rate-limit window; never report UpToDate while blocked.
                 if (cached != null && cached.rateLimitResetEpochMs > now) {
-                    val cachedResult = evaluateRelease(cached.release, currentSemVer, fromCache = true)
-                    return@withLock cachedResult ?: UpdateCheckResult.Unavailable(
-                        reason = "Batas permintaan GitHub API tercapai. Coba lagi nanti.",
-                        rateLimited = true,
-                        retryAfterEpochMs = cached.rateLimitResetEpochMs,
-                        fallbackRelease = cached.release
-                    )
+                    val cachedResult = if (cachePolicyMatches) {
+                        evaluateRelease(cached.release, currentSemVer, fromCache = true)
+                    } else {
+                        null
+                    }
+                    return@withLock if (cachedResult is UpdateCheckResult.UpdateAvailable) {
+                        cachedResult
+                    } else {
+                        UpdateCheckResult.Unavailable(
+                            reason = "Batas permintaan GitHub API tercapai. Coba lagi nanti.",
+                            rateLimited = true,
+                            retryAfterEpochMs = cached.rateLimitResetEpochMs,
+                            fallbackRelease = if (cachePolicyMatches) cached.release else null
+                        )
+                    }
                 }
 
-                // Serve fresh cache without hitting network unless forced
-                if (!force && cached != null && (now - cached.checkedAtEpochMs) < checkIntervalMs) {
+                // Serve fresh verified cache without hitting network unless forced.
+                // Never serve UpToDate from an empty/null or incompatible cached snapshot.
+                if (!force &&
+                    cachePolicyMatches &&
+                    cached != null &&
+                    cached.release != null &&
+                    cached.checkedAtEpochMs <= now &&
+                    (now - cached.checkedAtEpochMs) < checkIntervalMs
+                ) {
                     val cachedResult = evaluateRelease(cached.release, currentSemVer, fromCache = true)
                     if (cachedResult != null) {
                         return@withLock cachedResult
                     }
-                    return@withLock UpdateCheckResult.UpToDate(
-                        currentVersion = metadata.currentVersionName,
-                        latestVersion = null,
-                        fromCache = true
-                    )
                 }
 
-                val fetchResult = fetchLatestCandidate(existingEtag = cached?.etag)
-                return@withLock when (fetchResult) {
-                    is FetchOutcome.NotModified -> {
-                        val updatedSnapshot = (cached ?: CachedUpdateSnapshot(
-                            repositoryFullName = metadata.fullName,
-                            checkedAtEpochMs = now
-                        )).copy(checkedAtEpochMs = now, rateLimitResetEpochMs = 0L)
-                        cacheStore.saveSnapshot(updatedSnapshot)
-                        evaluateRelease(updatedSnapshot.release, currentSemVer, fromCache = true)
-                            ?: UpdateCheckResult.UpToDate(
-                                currentVersion = metadata.currentVersionName,
-                                latestVersion = null,
-                                fromCache = true
-                            )
-                    }
+                val usableEtag = if (
+                    !force &&
+                    cachePolicyMatches &&
+                    cached?.release != null &&
+                    !cached.etag.isNullOrBlank() &&
+                    cached.etagSource == ETAG_SOURCE_LATEST
+                ) {
+                    cached.etag
+                } else {
+                    null
+                }
 
-                    is FetchOutcome.Success -> {
+                var fetchResult = fetchLatestCandidate(existingEtag = usableEtag)
+                if (fetchResult is FetchOutcome.NotModified) {
+                    val cachedEval = if (cachePolicyMatches) {
+                        evaluateRelease(cached?.release, currentSemVer, fromCache = true)
+                    } else {
+                        null
+                    }
+                    if (cachedEval != null && cached != null) {
                         cacheStore.saveSnapshot(
-                            CachedUpdateSnapshot(
-                                repositoryFullName = metadata.fullName,
+                            cached.copy(
                                 checkedAtEpochMs = now,
-                                etag = fetchResult.etag ?: cached?.etag,
                                 rateLimitResetEpochMs = 0L,
-                                release = fetchResult.release
+                                allowPrerelease = metadata.allowPrerelease,
+                                checkedVersionName = metadata.currentVersionName
                             )
                         )
-                        evaluateRelease(fetchResult.release, currentSemVer, fromCache = false)
-                            ?: UpdateCheckResult.UpToDate(
-                                currentVersion = metadata.currentVersionName,
-                                latestVersion = null,
-                                fromCache = false
+                        return@withLock cachedEval
+                    }
+                    // Defensive re-fetch without ETag if 304 arrived with missing/incompatible cache.
+                    fetchResult = fetchLatestCandidate(existingEtag = null)
+                }
+
+                return@withLock when (fetchResult) {
+                    is FetchOutcome.Success -> {
+                        val evaluated = evaluateRelease(fetchResult.release, currentSemVer, fromCache = false)
+                        if (evaluated == null || fetchResult.release == null) {
+                            UpdateCheckResult.Unavailable(
+                                reason = "Belum ada rilis versi valid yang terverifikasi di repositori GitHub."
                             )
+                        } else {
+                            val saveEtag = if (
+                                fetchResult.etagSource == ETAG_SOURCE_LATEST &&
+                                !fetchResult.etag.isNullOrBlank()
+                            ) {
+                                fetchResult.etag
+                            } else {
+                                null
+                            }
+                            cacheStore.saveSnapshot(
+                                CachedUpdateSnapshot(
+                                    repositoryFullName = metadata.fullName,
+                                    checkedAtEpochMs = now,
+                                    etag = saveEtag,
+                                    rateLimitResetEpochMs = 0L,
+                                    release = fetchResult.release,
+                                    etagSource = if (saveEtag != null) ETAG_SOURCE_LATEST else null,
+                                    allowPrerelease = metadata.allowPrerelease,
+                                    checkedVersionName = metadata.currentVersionName
+                                )
+                            )
+                            evaluated
+                        }
+                    }
+
+                    is FetchOutcome.NotModified -> {
+                        UpdateCheckResult.Unavailable(
+                            reason = "Respons GitHub tidak memuat metadata rilis untuk diverifikasi."
+                        )
                     }
 
                     is FetchOutcome.RateLimited -> {
@@ -120,10 +175,14 @@ class GitHubUpdateChecker(
                         cacheStore.saveSnapshot(
                             (cached ?: CachedUpdateSnapshot(
                                 repositoryFullName = metadata.fullName,
-                                checkedAtEpochMs = now
+                                checkedAtEpochMs = 0L
                             )).copy(rateLimitResetEpochMs = retryAt)
                         )
-                        val fallbackEval = evaluateRelease(cached?.release, currentSemVer, fromCache = true)
+                        val fallbackEval = if (cachePolicyMatches) {
+                            evaluateRelease(cached?.release, currentSemVer, fromCache = true)
+                        } else {
+                            null
+                        }
                         if (fallbackEval is UpdateCheckResult.UpdateAvailable) {
                             fallbackEval
                         } else {
@@ -131,17 +190,25 @@ class GitHubUpdateChecker(
                                 reason = "Batas permintaan GitHub API tercapai. Silakan coba beberapa saat lagi.",
                                 rateLimited = true,
                                 retryAfterEpochMs = retryAt,
-                                fallbackRelease = cached?.release
+                                fallbackRelease = if (cachePolicyMatches) cached?.release else null
                             )
                         }
                     }
 
                     is FetchOutcome.Failure -> {
                         InstaFlowLog.w(TAG, "Update check failed: ${fetchResult.reason}")
-                        val fallbackEval = evaluateRelease(cached?.release, currentSemVer, fromCache = true)
-                        fallbackEval ?: UpdateCheckResult.Unavailable(
-                            reason = fetchResult.reason
-                        )
+                        val fallbackEval = if (cachePolicyMatches) {
+                            evaluateRelease(cached?.release, currentSemVer, fromCache = true)
+                        } else {
+                            null
+                        }
+                        if (fallbackEval is UpdateCheckResult.UpdateAvailable) {
+                            fallbackEval
+                        } else {
+                            UpdateCheckResult.Unavailable(
+                                reason = fetchResult.reason
+                            )
+                        }
                     }
                 }
             }
@@ -166,13 +233,8 @@ class GitHubUpdateChecker(
     ): UpdateCheckResult? {
         if (release == null) return null
         val remoteSemVer = SemanticVersion.parse(release.tagName) ?: return null
-        if (remoteSemVer.isPreRelease && !metadata.allowPrerelease) {
-            return UpdateCheckResult.UpToDate(
-                currentVersion = metadata.currentVersionName,
-                latestVersion = null,
-                release = null,
-                fromCache = fromCache
-            )
+        if ((release.isPrerelease || remoteSemVer.isPreRelease) && !metadata.allowPrerelease) {
+            return null
         }
         return if (remoteSemVer > currentSemVer) {
             UpdateCheckResult.UpdateAvailable(
@@ -190,90 +252,176 @@ class GitHubUpdateChecker(
         }
     }
 
-    private fun fetchLatestCandidate(existingEtag: String?): FetchOutcome {
+    private suspend fun fetchLatestCandidate(existingEtag: String?): FetchOutcome {
         val base = metadata.apiBaseUrl.trimEnd('/')
         val latestUrl = "$base/repos/${metadata.owner}/${metadata.repoName}/releases/latest"
+        var primaryFailure: String? = null
+        var onlyPrereleaseSeen = false
 
         val latestReq = buildGitHubRequest(latestUrl, existingEtag)
         try {
-            httpClient.newCall(latestReq).execute().use { resp ->
+            executeWithRetry(latestReq).use { resp ->
                 if (resp.code == 304) return FetchOutcome.NotModified
                 if (isRateLimited(resp.code, resp.header("X-RateLimit-Remaining"))) {
                     return FetchOutcome.RateLimited(parseRetryAfterEpochMs(resp))
                 }
                 if (resp.isSuccessful) {
                     val body = resp.body?.string().orEmpty()
-                    val dto = runCatching { json.decodeFromString<GitHubReleaseDto>(body) }.getOrNull()
+                    val dto = if (body.isBlank()) {
+                        null
+                    } else {
+                        runCatching { json.decodeFromString<GitHubReleaseDto>(body) }.getOrNull()
+                    }
                     val etag = resp.header("ETag")
-                    if (dto != null && !dto.draft) {
-                        val candidate = mapReleaseDto(dto)
-                        if (candidate != null) {
-                            return FetchOutcome.Success(candidate, etag)
+                    when {
+                        dto == null -> {
+                            primaryFailure = "Respons metadata rilis GitHub kosong atau tidak valid."
                         }
-                        // If /releases/latest points to a prerelease (e.g. CI build tag) while
-                        // stable channel is configured, fall through to scan /releases.
+                        dto.draft == true -> Unit
+                        else -> {
+                            val candidate = mapReleaseDto(dto)
+                            if (candidate != null) {
+                                return FetchOutcome.Success(candidate, etag, ETAG_SOURCE_LATEST)
+                            }
+                            val parsed = SemanticVersion.parse(dto.tagName)
+                            if (dto.prerelease == true || parsed?.isPreRelease == true) {
+                                onlyPrereleaseSeen = true
+                            } else {
+                                primaryFailure = "Format tag rilis GitHub tidak valid."
+                            }
+                        }
                     }
                 } else if (resp.code != 404) {
                     return FetchOutcome.Failure("Gagal memeriksa rilis GitHub (HTTP ${resp.code}).")
                 }
             }
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             return FetchOutcome.Failure("Tidak dapat terhubung ke GitHub API. Periksa koneksi internet Anda.")
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             return FetchOutcome.Failure("Gagal membaca metadata rilis GitHub.")
         }
 
-        // Fallback 1: Scan releases list (handles 404 on /releases/latest or prerelease marked latest)
-        val releasesOutcome = fetchBestFromReleasesList("$base/repos/${metadata.owner}/${metadata.repoName}/releases?per_page=20")
+        // Fallback 1: Scan releases list (handles 404 on /releases/latest, draft, or prerelease marked latest)
+        val releasesOutcome = fetchBestFromReleasesList(
+            initialUrl = "$base/repos/${metadata.owner}/${metadata.repoName}/releases?per_page=$RELEASES_PAGE_SIZE",
+            allowedBasePrefix = base
+        )
+        var releasesFailure: String? = null
         when (releasesOutcome) {
             is FetchOutcome.Success -> return releasesOutcome
             is FetchOutcome.RateLimited -> return releasesOutcome
-            else -> Unit
+            is FetchOutcome.Failure -> {
+                if (releasesOutcome.prereleaseOnly) {
+                    onlyPrereleaseSeen = true
+                } else {
+                    releasesFailure = releasesOutcome.reason
+                }
+            }
+            is FetchOutcome.NotModified -> Unit
         }
 
         // Fallback 2: Scan tags list when releases are unavailable
-        return fetchBestFromTagsList("$base/repos/${metadata.owner}/${metadata.repoName}/tags?per_page=30")
-    }
-
-    private fun fetchBestFromReleasesList(url: String): FetchOutcome {
-        return try {
-            httpClient.newCall(buildGitHubRequest(url, null)).execute().use { resp ->
-                if (isRateLimited(resp.code, resp.header("X-RateLimit-Remaining"))) {
-                    return FetchOutcome.RateLimited(parseRetryAfterEpochMs(resp))
+        val tagsOutcome = fetchBestFromTagsList(
+            url = "$base/repos/${metadata.owner}/${metadata.repoName}/tags?per_page=$TAGS_PAGE_SIZE",
+            sawPrerelease = onlyPrereleaseSeen
+        )
+        return when (tagsOutcome) {
+            is FetchOutcome.Success -> tagsOutcome
+            is FetchOutcome.RateLimited -> tagsOutcome
+            is FetchOutcome.Failure -> {
+                val combinedReason = when {
+                    releasesFailure != null -> releasesFailure
+                    primaryFailure != null -> primaryFailure
+                    else -> tagsOutcome.reason
                 }
-                if (!resp.isSuccessful) {
-                    return FetchOutcome.Failure("Rilis tidak tersedia (HTTP ${resp.code}).")
-                }
-                val body = resp.body?.string().orEmpty()
-                val list = runCatching { json.decodeFromString<List<GitHubReleaseDto>>(body) }
-                    .getOrNull() ?: return FetchOutcome.Failure("Format daftar rilis GitHub tidak valid.")
-
-                val best = list
-                    .filter { !it.draft }
-                    .mapNotNull { dto ->
-                        val info = mapReleaseDto(dto) ?: return@mapNotNull null
-                        val semVer = SemanticVersion.parse(info.tagName) ?: return@mapNotNull null
-                        semVer to info
-                    }
-                    .maxByOrNull { it.first }
-                    ?.second
-
-                if (best != null) {
-                    FetchOutcome.Success(best, resp.header("ETag"))
-                } else {
-                    FetchOutcome.Failure("Belum ada rilis versi valid di repositori GitHub.")
-                }
+                FetchOutcome.Failure(combinedReason, tagsOutcome.prereleaseOnly || onlyPrereleaseSeen)
             }
-        } catch (_: IOException) {
-            FetchOutcome.Failure("Koneksi ke daftar rilis GitHub gagal.")
-        } catch (_: Exception) {
-            FetchOutcome.Failure("Metadata daftar rilis tidak valid.")
+            is FetchOutcome.NotModified -> FetchOutcome.Failure(
+                primaryFailure ?: releasesFailure ?: "Belum ada rilis versi valid di repositori GitHub."
+            )
         }
     }
 
-    private fun fetchBestFromTagsList(url: String): FetchOutcome {
+    private suspend fun fetchBestFromReleasesList(
+        initialUrl: String,
+        allowedBasePrefix: String
+    ): FetchOutcome {
+        var nextUrl: String? = initialUrl
+        var pageCount = 0
+        var sawPrerelease = false
+
+        while (nextUrl != null && pageCount < MAX_RELEASE_PAGES) {
+            pageCount++
+            try {
+                executeWithRetry(buildGitHubRequest(nextUrl, null)).use { resp ->
+                    if (isRateLimited(resp.code, resp.header("X-RateLimit-Remaining"))) {
+                        return FetchOutcome.RateLimited(parseRetryAfterEpochMs(resp))
+                    }
+                    if (!resp.isSuccessful) {
+                        return if (resp.code == 404) {
+                            FetchOutcome.Failure("Rilis tidak tersedia (HTTP 404).")
+                        } else {
+                            FetchOutcome.Failure("Rilis tidak tersedia (HTTP ${resp.code}).")
+                        }
+                    }
+                    val body = resp.body?.string().orEmpty()
+                    val list = if (body.isBlank()) {
+                        null
+                    } else {
+                        runCatching { json.decodeFromString<List<GitHubReleaseDto>>(body) }.getOrNull()
+                    } ?: return FetchOutcome.Failure("Format daftar rilis GitHub tidak valid.")
+
+                    var best: Pair<SemanticVersion, UpdateReleaseInfo>? = null
+                    for (dto in list) {
+                        if (dto.draft == true) continue
+                        val parsed = SemanticVersion.parse(dto.tagName)
+                        if (dto.prerelease == true || parsed?.isPreRelease == true) {
+                            if (!metadata.allowPrerelease) {
+                                sawPrerelease = true
+                                continue
+                            }
+                        }
+                        val info = mapReleaseDto(dto) ?: continue
+                        val semVer = SemanticVersion.parse(info.tagName) ?: continue
+                        if (best == null || semVer > best.first) {
+                            best = semVer to info
+                        }
+                    }
+
+                    if (best != null) {
+                        // Do not persist list ETag for reuse against /releases/latest.
+                        return FetchOutcome.Success(best.second, etag = null, etagSource = null)
+                    }
+
+                    nextUrl = if (list.size >= RELEASES_PAGE_SIZE) {
+                        parseNextLinkUrl(resp.header("Link"), allowedBasePrefix)
+                    } else {
+                        null
+                    }
+                }
+            } catch (_: IOException) {
+                return FetchOutcome.Failure("Koneksi ke daftar rilis GitHub gagal.")
+            } catch (_: Exception) {
+                return FetchOutcome.Failure("Metadata daftar rilis tidak valid.")
+            }
+        }
+
+        return FetchOutcome.Failure(
+            reason = if (sawPrerelease && !metadata.allowPrerelease) {
+                "Belum ada rilis stabil di repositori GitHub (hanya build prarilis)."
+            } else {
+                "Belum ada rilis versi valid di repositori GitHub."
+            },
+            prereleaseOnly = sawPrerelease && !metadata.allowPrerelease
+        )
+    }
+
+    private suspend fun fetchBestFromTagsList(
+        url: String,
+        sawPrerelease: Boolean
+    ): FetchOutcome {
         return try {
-            httpClient.newCall(buildGitHubRequest(url, null)).execute().use { resp ->
+            executeWithRetry(buildGitHubRequest(url, null)).use { resp ->
                 if (isRateLimited(resp.code, resp.header("X-RateLimit-Remaining"))) {
                     return FetchOutcome.RateLimited(parseRetryAfterEpochMs(resp))
                 }
@@ -281,21 +429,36 @@ class GitHubUpdateChecker(
                     return FetchOutcome.Failure("Tag versi tidak tersedia (HTTP ${resp.code}).")
                 }
                 val body = resp.body?.string().orEmpty()
-                val tags = runCatching { json.decodeFromString<List<GitHubTagDto>>(body) }
-                    .getOrNull() ?: return FetchOutcome.Failure("Format daftar tag GitHub tidak valid.")
+                val tags = if (body.isBlank()) {
+                    null
+                } else {
+                    runCatching { json.decodeFromString<List<GitHubTagDto>>(body) }.getOrNull()
+                } ?: return FetchOutcome.Failure("Format daftar tag GitHub tidak valid.")
 
+                var sawTagPrerelease = sawPrerelease
                 val bestPair = tags
                     .mapNotNull { tag ->
-                        val semVer = SemanticVersion.parse(tag.name) ?: return@mapNotNull null
-                        if (semVer.isPreRelease && !metadata.allowPrerelease) return@mapNotNull null
-                        Triple(semVer, tag.name.trim(), semVer)
+                        val rawName = tag.name?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                        val semVer = SemanticVersion.parse(rawName) ?: return@mapNotNull null
+                        if (semVer.isPreRelease && !metadata.allowPrerelease) {
+                            sawTagPrerelease = true
+                            return@mapNotNull null
+                        }
+                        semVer to rawName
                     }
                     .maxByOrNull { it.first }
 
                 if (bestPair == null) {
-                    FetchOutcome.Success(null, resp.header("ETag"))
+                    FetchOutcome.Failure(
+                        reason = if (sawTagPrerelease && !metadata.allowPrerelease) {
+                            "Belum ada rilis stabil di repositori GitHub (hanya build prarilis)."
+                        } else {
+                            "Belum ada rilis atau tag versi valid di repositori GitHub."
+                        },
+                        prereleaseOnly = sawTagPrerelease && !metadata.allowPrerelease
+                    )
                 } else {
-                    val (_, rawTag, semVer) = bestPair
+                    val (semVer, rawTag) = bestPair
                     val displayTag = semVer.toDisplayTag()
                     FetchOutcome.Success(
                         release = UpdateReleaseInfo(
@@ -310,7 +473,8 @@ class GitHubUpdateChecker(
                             assets = emptyList(),
                             source = "tag"
                         ),
-                        etag = resp.header("ETag")
+                        etag = null,
+                        etagSource = null
                     )
                 }
             }
@@ -321,38 +485,72 @@ class GitHubUpdateChecker(
         }
     }
 
+    private suspend fun executeWithRetry(
+        request: Request,
+        maxRetries: Int = MAX_TRANSIENT_RETRIES
+    ): Response {
+        var attempt = 0
+        while (true) {
+            try {
+                val resp = httpClient.newCall(request).execute()
+                if (resp.code in TRANSIENT_HTTP_CODES && attempt < maxRetries) {
+                    resp.close()
+                    attempt++
+                    if (retryDelayMs > 0L) delay(retryDelayMs)
+                    continue
+                }
+                return resp
+            } catch (e: IOException) {
+                if (attempt >= maxRetries) throw e
+                attempt++
+                if (retryDelayMs > 0L) delay(retryDelayMs)
+            }
+        }
+    }
+
+    private fun parseNextLinkUrl(linkHeader: String?, allowedBasePrefix: String): String? {
+        if (linkHeader.isNullOrBlank()) return null
+        val match = NEXT_LINK_REGEX.find(linkHeader) ?: return null
+        val url = match.groupValues[1].trim()
+        return url.takeIf { it.startsWith(allowedBasePrefix, ignoreCase = true) }
+    }
+
     private fun mapReleaseDto(dto: GitHubReleaseDto): UpdateReleaseInfo? {
-        val semVer = SemanticVersion.parse(dto.tagName) ?: return null
-        val isPre = dto.prerelease || semVer.isPreRelease
+        if (dto.draft == true) return null
+        val rawTag = dto.tagName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val semVer = SemanticVersion.parse(rawTag) ?: return null
+        val isPre = (dto.prerelease == true) || semVer.isPreRelease
         if (isPre && !metadata.allowPrerelease) return null
 
-        val relevantAssets = dto.assets
-            .filter { asset ->
-                asset.name.isNotBlank() &&
-                    asset.browserDownloadUrl.startsWith("https://", ignoreCase = true) &&
-                    metadata.platformAssetSuffixes.any { suffix ->
-                        asset.name.endsWith(suffix, ignoreCase = true)
-                    }
-            }
-            .map { asset ->
+        val relevantAssets = dto.assets.orEmpty()
+            .mapNotNull { asset ->
+                val name = asset.name?.trim().orEmpty()
+                val downloadUrl = asset.browserDownloadUrl?.trim().orEmpty()
+                if (name.isBlank() ||
+                    !downloadUrl.startsWith("https://", ignoreCase = true) ||
+                    metadata.platformAssetSuffixes.none { suffix -> name.endsWith(suffix, ignoreCase = true) }
+                ) {
+                    return@mapNotNull null
+                }
                 UpdateAssetInfo(
-                    name = asset.name,
-                    downloadUrl = asset.browserDownloadUrl,
-                    sizeBytes = asset.size.coerceAtLeast(0L),
-                    contentType = asset.contentType
+                    name = name,
+                    downloadUrl = downloadUrl,
+                    sizeBytes = (asset.size ?: 0L).coerceAtLeast(0L),
+                    contentType = asset.contentType.orEmpty()
                 )
             }
 
         val displayTag = semVer.toDisplayTag()
-        val safeUrl = dto.htmlUrl.trim()
+        val rawHtmlUrl = dto.htmlUrl?.trim().orEmpty()
+        val safeUrl = rawHtmlUrl
             .takeIf { it.startsWith("https://github.com/", ignoreCase = true) }
-            ?: metadata.releaseTagPageUrl(dto.tagName)
+            ?: metadata.releaseTagPageUrl(rawTag)
 
         val resolvedTitle = dto.name?.trim().takeUnless { it.isNullOrBlank() } ?: "Rilis $displayTag"
         val resolvedSummary = summarizeReleaseBody(dto.body, relevantAssets)
 
         return UpdateReleaseInfo(
-            tagName = dto.tagName.trim(),
+            tagName = rawTag,
             normalizedVersion = semVer.toCanonicalString(),
             displayTag = displayTag,
             title = resolvedTitle,
@@ -382,7 +580,7 @@ class GitHubUpdateChecker(
         return code == 403 && remainingHeader?.trim() == "0"
     }
 
-    private fun parseRetryAfterEpochMs(resp: okhttp3.Response): Long {
+    private fun parseRetryAfterEpochMs(resp: Response): Long {
         val now = clockMs()
         val retryAfterSec = resp.header("Retry-After")?.trim()?.toLongOrNull()
         if (retryAfterSec != null && retryAfterSec > 0) {
@@ -400,13 +598,25 @@ class GitHubUpdateChecker(
 
     private sealed interface FetchOutcome {
         data object NotModified : FetchOutcome
-        data class Success(val release: UpdateReleaseInfo?, val etag: String?) : FetchOutcome
+        data class Success(
+            val release: UpdateReleaseInfo,
+            val etag: String?,
+            val etagSource: String?
+        ) : FetchOutcome
         data class RateLimited(val retryAfterEpochMs: Long) : FetchOutcome
-        data class Failure(val reason: String) : FetchOutcome
+        data class Failure(val reason: String, val prereleaseOnly: Boolean = false) : FetchOutcome
     }
 
     companion object {
         private const val TAG = "GitHubUpdateChecker"
+        private const val ETAG_SOURCE_LATEST = "latest_release"
+        private const val RELEASES_PAGE_SIZE = 30
+        private const val TAGS_PAGE_SIZE = 30
+        private const val MAX_RELEASE_PAGES = 3
+        private const val MAX_TRANSIENT_RETRIES = 1
+        private const val DEFAULT_RETRY_DELAY_MS = 250L
+        private val TRANSIENT_HTTP_CODES = setOf(502, 503, 504)
+        private val NEXT_LINK_REGEX = Regex("<([^>]+)>;\\s*rel=\"next\"", RegexOption.IGNORE_CASE)
         const val DEFAULT_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours
         private const val DEFAULT_RATE_LIMIT_BACKOFF_MS = 15L * 60L * 1000L // 15 minutes
         private const val MAX_RATE_LIMIT_BACKOFF_MS = 60L * 60L * 1000L // 1 hour

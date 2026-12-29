@@ -41,4 +41,12 @@ test('handles prerelease and build metadata per SemVer 2.0.0', () => {
   const m1 = parseSemanticVersion('1.2.3+meta1')!;
   const m2 = parseSemanticVersion('v1.2.3+meta2')!;
   assert.equal(compareSemanticVersions(m1, m2), 0);
+
+  const h1 = parseSemanticVersion('1.0.0-99999999999999999999991')!;
+  const h2 = parseSemanticVersion('1.0.0-99999999999999999999992')!;
+  assert.ok(compareSemanticVersions(h2, h1) > 0);
+
+  const z1 = parseSemanticVersion('1.0.0-build.02.1')!;
+  const z2 = parseSemanticVersion('1.0.0-build.2.9')!;
+  assert.ok(compareSemanticVersions(z2, z1) > 0);
 });

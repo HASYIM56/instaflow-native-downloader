@@ -31,6 +31,7 @@ import com.instaflow.hasyim56.subtitle.model.ModelManager
 import com.instaflow.hasyim56.subtitle.translation.AndroidTranslationEnvironment
 import com.instaflow.hasyim56.subtitle.translation.MlKitTranslationEngine
 import com.instaflow.hasyim56.subtitle.translation.TranslationEngine
+import com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrEngine
 import com.instaflow.hasyim56.subtitle.whisper.WhisperEngine
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import dagger.Binds
@@ -143,6 +144,10 @@ object NetworkAndStorageModule {
 
     @Provides
     @Singleton
+    fun provideTinyAsrEngine(): TinyAsrEngine = TinyAsrEngine()
+
+    @Provides
+    @Singleton
     fun provideTranslationEngine(
         @ApplicationContext context: Context
     ): TranslationEngine = MlKitTranslationEngine(
@@ -168,6 +173,7 @@ object NetworkAndStorageModule {
         modelManager: ModelManager,
         audioExtractor: AudioExtractor,
         whisperEngine: WhisperEngine,
+        tinyAsrEngine: TinyAsrEngine,
         translationEngine: TranslationEngine,
         subtitleExporter: SubtitleExporter,
         ffmpegProcessor: FFmpegProcessor,
@@ -180,7 +186,8 @@ object NetworkAndStorageModule {
         subtitleExporter = subtitleExporter,
         ffmpegProcessor = ffmpegProcessor,
         storageManager = storageManager,
-        appContext = context
+        appContext = context,
+        tinyAsrEngine = tinyAsrEngine
     )
 
     @Provides

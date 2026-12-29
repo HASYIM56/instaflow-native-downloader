@@ -638,7 +638,7 @@ fun SettingsScreen(
                             updateState.isUpToDate -> tokens.success
                             updateState.isRateLimited -> tokens.warning
                             updateState.isChecking -> tokens.textSecondary
-                            else -> tokens.textSecondary
+                            else -> tokens.error
                         }
                         Text(
                             text = updateState.statusMessage,

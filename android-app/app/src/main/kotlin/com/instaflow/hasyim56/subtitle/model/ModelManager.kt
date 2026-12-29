@@ -4,6 +4,8 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.StatFs
 import com.instaflow.hasyim56.core.logging.InstaFlowLog
+import com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrBundleManager
+import com.instaflow.hasyim56.subtitle.tinyasr.TinyAsrSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -54,7 +56,8 @@ class ModelManager(
     private val jitterProvider: (Long) -> Long = { bound ->
         if (bound <= 0L) 0L else ThreadLocalRandom.current().nextLong(0L, bound + 1L)
     },
-    private val useDedicatedTimeouts: Boolean = true
+    private val useDedicatedTimeouts: Boolean = true,
+    private val tinyAsrBundleManagerOverride: TinyAsrBundleManager? = null
 ) {
     constructor(
         appContext: Context,
@@ -114,6 +117,19 @@ class ModelManager(
         buildModelDownloadClient(okHttpClient, useDedicatedTimeouts)
     }
 
+    val tinyAsrBundleManager: TinyAsrBundleManager by lazy {
+        tinyAsrBundleManagerOverride ?: TinyAsrBundleManager(
+            bundleDir = File(modelsDir, TinyAsrSpec.BUNDLE_SUBDIR),
+            okHttpClient = okHttpClient,
+            availableStorageBytesProvider = availableStorageBytesProvider,
+            maxRetries = maxRetries,
+            baseRetryDelayMs = baseRetryDelayMs,
+            maxRetryDelayMs = maxRetryDelayMs,
+            jitterProvider = jitterProvider,
+            useDedicatedTimeouts = useDedicatedTimeouts
+        )
+    }
+
     private val downloadMutexes = ConcurrentHashMap<WhisperModelId, Mutex>()
     private val activeCalls = ConcurrentHashMap<WhisperModelId, Call>()
     private val activeCancelFlags = ConcurrentHashMap<WhisperModelId, AtomicBoolean>()
@@ -140,23 +156,38 @@ class ModelManager(
     private fun buildInitialStatuses(): Map<WhisperModelId, ModelStatusInfo> {
         val recommended = recommendModelForDevice()
         return WhisperModelId.entries.associateWith { model ->
-            val expectedSize = expectedSizeProvider(model)
-            val file = modelFile(model)
-            val state = when {
-                !file.exists() -> ModelState.NOT_DOWNLOADED
-                file.length() != expectedSize -> ModelState.CORRUPTED
-                else -> ModelState.READY
+            if (model.engine == AsrEngine.TINY_ASR) {
+                val ready = tinyAsrBundleManager.isBundleReady()
+                val installed = if (ready) tinyAsrBundleManager.installedBytes() else tinyAsrBundleManager.partialBytes()
+                val total = model.sizeBytes
+                ModelStatusInfo(
+                    model = model,
+                    state = if (ready) ModelState.READY else ModelState.NOT_DOWNLOADED,
+                    downloadedBytes = installed,
+                    totalBytes = total,
+                    progressPercent = if (ready) 100 else 0,
+                    filePath = if (ready) tinyAsrBundleManager.bundleDir.absolutePath else null,
+                    isRecommendedForDevice = false
+                )
+            } else {
+                val expectedSize = expectedSizeProvider(model)
+                val file = modelFile(model)
+                val state = when {
+                    !file.exists() -> ModelState.NOT_DOWNLOADED
+                    file.length() != expectedSize -> ModelState.CORRUPTED
+                    else -> ModelState.READY
+                }
+                ModelStatusInfo(
+                    model = model,
+                    state = state,
+                    downloadedBytes = if (state == ModelState.READY) expectedSize else 0L,
+                    totalBytes = expectedSize,
+                    progressPercent = if (state == ModelState.READY) 100 else 0,
+                    filePath = if (state == ModelState.READY) file.absolutePath else null,
+                    errorMessage = if (state == ModelState.CORRUPTED) "Model file size mismatch; re-download required." else null,
+                    isRecommendedForDevice = model == recommended
+                )
             }
-            ModelStatusInfo(
-                model = model,
-                state = state,
-                downloadedBytes = if (state == ModelState.READY) expectedSize else 0L,
-                totalBytes = expectedSize,
-                progressPercent = if (state == ModelState.READY) 100 else 0,
-                filePath = if (state == ModelState.READY) file.absolutePath else null,
-                errorMessage = if (state == ModelState.CORRUPTED) "Model file size mismatch; re-download required." else null,
-                isRecommendedForDevice = model == recommended
-            )
         }
     }
 
@@ -184,6 +215,21 @@ class ModelManager(
             val existing = _statuses.value[model]
             if (existing?.state == ModelState.DOWNLOADING || existing?.state == ModelState.VERIFYING) {
                 return@withContext existing
+            }
+            if (model.engine == AsrEngine.TINY_ASR) {
+                val ready = tinyAsrBundleManager.isBundleReady()
+                val installed = if (ready) tinyAsrBundleManager.installedBytes() else tinyAsrBundleManager.partialBytes()
+                val updated = ModelStatusInfo(
+                    model = model,
+                    state = if (ready) ModelState.READY else ModelState.NOT_DOWNLOADED,
+                    downloadedBytes = installed,
+                    totalBytes = if (ready) installed else model.sizeBytes,
+                    progressPercent = if (ready) 100 else 0,
+                    filePath = if (ready) tinyAsrBundleManager.bundleDir.absolutePath else null,
+                    isRecommendedForDevice = false
+                )
+                updateStatus(model, updated)
+                return@withContext updated
             }
             val file = modelFile(model)
             val expectedSize = expectedSizeProvider(model)
@@ -238,6 +284,9 @@ class ModelManager(
     }
 
     suspend fun getVerifiedModelFile(model: WhisperModelId): File? = withContext(Dispatchers.IO) {
+        if (model.engine == AsrEngine.TINY_ASR) {
+            return@withContext if (tinyAsrBundleManager.isBundleReady()) tinyAsrBundleManager.bundleDir else null
+        }
         val status = refreshStatus(model, verifyHash = true)
         if (status.state == ModelState.READY) modelFile(model) else null
     }
@@ -247,6 +296,61 @@ class ModelManager(
         overrideUrl: String? = null,
         onProgress: suspend (ModelStatusInfo) -> Unit = {}
     ): Result<File> {
+        if (model.engine == AsrEngine.TINY_ASR) {
+            val mutex = downloadMutexes.getOrPut(model) { Mutex() }
+            return mutex.withLock {
+                val res = tinyAsrBundleManager.downloadBundle { p ->
+                    val info = ModelStatusInfo(
+                        model = model,
+                        state = if (p.verifying) ModelState.VERIFYING else ModelState.DOWNLOADING,
+                        downloadedBytes = p.downloadedBytes,
+                        totalBytes = p.totalBytes,
+                        progressPercent = p.progressPercent,
+                        speedBytesPerSec = p.speedBytesPerSec,
+                        etaSeconds = p.etaSeconds,
+                        retryAttempt = p.retryAttempt,
+                        maxRetries = p.maxRetries,
+                        statusMessage = p.statusMessage,
+                        isResumed = p.isResumed,
+                        isRecommendedForDevice = false
+                    )
+                    updateStatus(model, info)
+                    onProgress(info)
+                }
+                res.onSuccess { dir ->
+                    val readyBytes = tinyAsrBundleManager.installedBytes()
+                    val ready = ModelStatusInfo(
+                        model = model,
+                        state = ModelState.READY,
+                        downloadedBytes = readyBytes,
+                        totalBytes = readyBytes.coerceAtLeast(1L),
+                        progressPercent = 100,
+                        filePath = dir.absolutePath,
+                        statusMessage = "TinyASR Lightweight siap digunakan secara offline",
+                        isRecommendedForDevice = false
+                    )
+                    updateStatus(model, ready)
+                    onProgress(ready)
+                }.onFailure { err ->
+                    val cancelled = err is CancellationException
+                    val preserved = if (cancelled) 0L else tinyAsrBundleManager.partialBytes()
+                    val failInfo = ModelStatusInfo(
+                        model = model,
+                        state = if (cancelled) ModelState.NOT_DOWNLOADED else ModelState.ERROR,
+                        downloadedBytes = preserved,
+                        totalBytes = model.sizeBytes,
+                        progressPercent = if (preserved > 0L) computeProgressPercent(preserved, model.sizeBytes) else 0,
+                        errorMessage = err.message ?: "Gagal mengunduh model TinyASR",
+                        statusMessage = err.message,
+                        isResumed = preserved > 0L,
+                        isRecommendedForDevice = false
+                    )
+                    updateStatus(model, failInfo)
+                    onProgress(failInfo)
+                }
+                res
+            }
+        }
         val mutex = downloadMutexes.getOrPut(model) { Mutex() }
         return mutex.withLock {
             withContext<Result<File>>(Dispatchers.IO) {
@@ -787,11 +891,28 @@ class ModelManager(
     }
 
     fun cancelDownload(model: WhisperModelId) {
+        if (model.engine == AsrEngine.TINY_ASR) {
+            tinyAsrBundleManager.cancelDownload()
+            return
+        }
         activeCancelFlags[model]?.set(true)
         activeCalls[model]?.cancel()
     }
 
     suspend fun deleteModel(model: WhisperModelId): Boolean = withContext(Dispatchers.IO) {
+        if (model.engine == AsrEngine.TINY_ASR) {
+            val deleted = tinyAsrBundleManager.deleteBundle()
+            val info = ModelStatusInfo(
+                model = model,
+                state = ModelState.NOT_DOWNLOADED,
+                downloadedBytes = 0L,
+                totalBytes = model.sizeBytes,
+                progressPercent = 0,
+                isRecommendedForDevice = false
+            )
+            updateStatus(model, info)
+            return@withContext deleted
+        }
         cancelDownload(model)
         val expectedSize = expectedSizeProvider(model)
         val deletedMain = modelFile(model).let { !it.exists() || it.delete() }
@@ -811,10 +932,11 @@ class ModelManager(
 
     suspend fun getStorageUsageBytes(): Long = withContext(Dispatchers.IO) {
         if (!modelsDir.exists()) return@withContext 0L
-        modelsDir.listFiles()
+        val directBytes = modelsDir.listFiles()
             ?.filter { it.isFile }
             ?.sumOf { it.length() }
             ?: 0L
+        directBytes + tinyAsrBundleManager.installedBytes()
     }
 
     private fun cleanupPartial(model: WhisperModelId) {

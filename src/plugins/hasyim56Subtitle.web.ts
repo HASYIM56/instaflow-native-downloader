@@ -9,36 +9,73 @@ import {
 
 const SUBTITLE_SETTINGS_STORAGE_KEY = 'instaflow-ai-subtitle-settings-v1';
 
-const MODEL_CATALOG: Array<Pick<WhisperModelStatus, 'modelId' | 'displayName' | 'isMultilingual' | 'totalBytes'>> = [
+const MODEL_CATALOG: Array<
+  Pick<
+    WhisperModelStatus,
+    | 'modelId'
+    | 'displayName'
+    | 'isMultilingual'
+    | 'totalBytes'
+    | 'engine'
+    | 'license'
+    | 'licenseUrl'
+    | 'supportedLanguages'
+  >
+> = [
   {
     modelId: 'tiny.en',
     displayName: 'Tiny (English-Only)',
     isMultilingual: false,
     totalBytes: 77_704_715,
+    engine: 'whisper.cpp',
+    license: 'MIT',
+    licenseUrl: null,
   },
   {
     modelId: 'base.en',
     displayName: 'Base (English-Only)',
     isMultilingual: false,
     totalBytes: 147_964_211,
+    engine: 'whisper.cpp',
+    license: 'MIT',
+    licenseUrl: null,
   },
   {
     modelId: 'tiny',
     displayName: 'Tiny (Multilingual)',
     isMultilingual: true,
     totalBytes: 77_691_713,
+    engine: 'whisper.cpp',
+    license: 'MIT',
+    licenseUrl: null,
   },
   {
     modelId: 'base',
     displayName: 'Base (Multilingual)',
     isMultilingual: true,
     totalBytes: 147_951_465,
+    engine: 'whisper.cpp',
+    license: 'MIT',
+    licenseUrl: null,
   },
   {
     modelId: 'small',
     displayName: 'Small (Multilingual · Advanced)',
     isMultilingual: true,
     totalBytes: 487_601_967,
+    engine: 'whisper.cpp',
+    license: 'MIT',
+    licenseUrl: null,
+  },
+  {
+    modelId: 'tinyasr.lightweight',
+    displayName: 'TinyASR Lightweight (ID & EN)',
+    isMultilingual: true,
+    totalBytes: 65_446_438,
+    engine: 'tinyasr',
+    license: 'Apache-2.0 (TinyASR) · Silero VAD (MIT)',
+    licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0',
+    supportedLanguages: ['id', 'en'],
   },
 ];
 

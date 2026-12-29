@@ -1,3 +1,5 @@
+[← Back to Root README.md](../README.md) · [Documentation Hub](./README.md)
+
 # Whisper Model Management (On-Demand)
 
 Model Whisper **tidak pernah** dimasukkan ke Git atau dibundel di dalam APK/AAB InstaFlow. Model diunduh secara on-demand ke penyimpanan internal aplikasi (`filesDir/models/whisper/`) hanya setelah konfirmasi pengguna.
@@ -21,3 +23,7 @@ Sumber resmi: HuggingFace `ggerganov/whisper.cpp` (`https://huggingface.co/ggerg
 3. **HTTPS Only & Atomic Write**: Unduhan ditulis ke `<file>.part` sembari menghitung SHA-256 streaming. Setelah selesai dan lolos verifikasi SHA-256 + byte length, file dipindahkan secara atomik ke `<file>.bin`.
 4. **Penanganan Rusak / Batal**: Jika checksum gagal atau dibatalkan, `.part` dihapus bersih dan status diperbarui menjadi `ERROR` atau `NOT_DOWNLOADED` agar pengguna dapat mengunduh ulang atau menghapus model dari Settings.
 5. **Kompatibilitas Mode Bahasa**: Jika pengguna memilih `ID_TO_EN` atau `AUTO_DETECT` sementara model yang dipilih adalah `.en` (English-only), `SubtitleSettings.effectiveModel()` otomatis memilih padanan multilingual (`tiny.en -> tiny`, `base.en -> base`).
+
+## Model Engine Alternatif: TinyASR Lightweight
+
+Untuk perangkat dengan RAM terbatas yang hanya membutuhkan bahasa Indonesia (`id`) atau Inggris (`en`), InstaFlow juga mendukung bundle on-demand **TinyASR Lightweight** (termasuk deteksi bahasa opsional via `tinylid.bin`) yang dikelola oleh `TinyAsrBundleManager` secara terpisah dari model Whisper. Detail atribusi lisensi (`Apache-2.0`) dan sumber upstream tersedia di [`THIRD_PARTY_LICENSES_TINYASR.md`](./THIRD_PARTY_LICENSES_TINYASR.md).

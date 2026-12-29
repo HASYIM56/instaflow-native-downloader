@@ -1,3 +1,5 @@
+[← Back to Root README.md](../README.md) · [Documentation Hub](./README.md)
+
 # InstaFlow — Embedded `yt-dlp` Integration Guide (Capacitor v8 + Kotlin + Chaquopy `hasyim56`)
 
 ## 1. Layered Architecture Overview
@@ -6,21 +8,21 @@
 Frontend TypeScript / React (src/plugins/hasyim56YtDlp.ts, src/hooks/useHasyim56YtDlp.ts)
         │  Capacitor v8 Bridge (registerPlugin('Hasyim56YtDlp') + notifyListeners)
         ▼
-Custom Capacitor Plugin (com.instaflow.app.capacitor.hasyim56.Hasyim56YtDlpPlugin)
+Custom Capacitor Plugin (com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56YtDlpPlugin)
         │  Async Coroutines + EventSink + SAF ActivityCallback
         ▼
-Native Kotlin Service (com.instaflow.app.capacitor.hasyim56.Hasyim56YtDlpService)
+Native Kotlin Service (com.instaflow.hasyim56.capacitor.hasyim56.Hasyim56YtDlpService)
         │  Concurrency Guard · Timeouts · Cancellation · Hasyim56StorageManager (SAF / MediaStore)
         ▼
 Chaquopy Python Runtime (Hasyim56ChaquopyRuntime -> Python.start + Python.getInstance)
-        │  app/src/main/python/hasyim56_ytdlp/
+        │  app/src/main/python/hasyim56_ytdlp/ (+ hasyim56_instaloader/)
         ▼
 Embedded yt-dlp Engine (engine_hasyim56.py, adapter_hasyim56.py, config_hasyim56.py, errors_hasyim56.py)
 ```
 
 All existing application features (`MainActivity` Jetpack Compose UI, `MediaRepositoryImpl`, `MediaDownloadWorker`, Express `server.ts`, and Golang `backend/`) remain intact and functional. `Hasyim56CapacitorBridgeActivity` hosts the Capacitor v8 WebView bridge alongside `MainActivity`.
 
-Every plugin element carries the `hasyim56` identifier (`Hasyim56YtDlp`, `com.instaflow.app.capacitor.hasyim56`, `hasyim56_ytdlp`, `pluginSignature: "hasyim56"`, and event names `hasyim56_status`, `hasyim56_progress`, `hasyim56_stage`, `hasyim56_result`, `hasyim56_error`).
+Every plugin element carries the `hasyim56` identifier (`Hasyim56YtDlp`, `com.instaflow.hasyim56.capacitor.hasyim56`, `hasyim56_ytdlp`, `pluginSignature: "hasyim56"`, and event names `hasyim56_status`, `hasyim56_progress`, `hasyim56_stage`, `hasyim56_result`, `hasyim56_error`).
 
 ---
 
@@ -53,14 +55,14 @@ Every plugin element carries the `hasyim56` identifier (`Hasyim56YtDlp`, `com.in
             │   │   ├── errors_hasyim56.py
             │   │   ├── adapter_hasyim56.py
             │   │   └── engine_hasyim56.py
-            │   └── kotlin/com/instaflow/app/capacitor/hasyim56/
+            │   └── kotlin/com/instaflow/hasyim56/capacitor/hasyim56/
             │       ├── Hasyim56ChaquopyRuntime.kt
             │       ├── Hasyim56StorageManager.kt
             │       ├── Hasyim56YtDlpService.kt
             │       ├── Hasyim56YtDlpPlugin.kt
             │       └── Hasyim56CapacitorBridgeActivity.kt
             └── test/
-                ├── kotlin/com/instaflow/app/Hasyim56YtDlpBridgeTest.kt
+                ├── kotlin/com/instaflow/hasyim56/Hasyim56YtDlpBridgeTest.kt
                 └── python/test_hasyim56_ytdlp.py
 ```
 
@@ -69,7 +71,7 @@ Every plugin element carries the `hasyim56` identifier (`Hasyim56YtDlp`, `com.in
 ## 3. Gradle, Chaquopy & Capacitor v8 Configuration
 
 - **Chaquopy Version**: `17.2.0` (compatible with AGP `7.3`–`9.5`, Python `3.10`–`3.15`, `minSdk >= 24`).
-- **Project AGP / SDK**: AGP `8.13.0` (Gradle `8.14.3`), `minSdk = 26`, `compileSdk = 36`, `targetSdk = 35`, `JavaVersion.VERSION_21` (required by `@capacitor/android@8.7.1`).
+- **Project AGP / SDK**: AGP `8.13.2`, `minSdk = 26`, `compileSdk = 36`, `targetSdk = 35`, `JavaVersion.VERSION_21` (required by `@capacitor/android@8.7.2`).
 - **Python Runtime**: `version = "3.11"` (required by `yt-dlp >= 2026.x` which specifies `requires_python >= 3.11`).
 - **ABI Filters**: `arm64-v8a`, `armeabi-v7a`, `x86_64`.
 
@@ -79,14 +81,15 @@ Every plugin element carries the `hasyim56` identifier (`Hasyim56YtDlp`, `com.in
 
 | Package / Binary | Status on Android (Chaquopy 3.11) | Resolution / Constraint |
 | :--- | :--- | :--- |
-| `yt-dlp` | Compatible (`py3-none-any`) | Installed via `pip { install("yt-dlp") }` |
-| `certifi`, `requests`, `urllib3`, `mutagen`, `websockets` | Compatible (pure Python wheels) | Installed via Chaquopy `pip` |
-| `pycryptodomex`, `brotli` | Compatible via Chaquopy `pypi-13.1` `cp311` Android wheels | Prebuilt `.whl` available for `arm64-v8a`, `armeabi-v7a`, `x86_64` |
+| `yt-dlp==2026.12.12` | Compatible (`py3-none-any`) | Pinned in `android-app/app/build.gradle.kts` |
+| `instaloader==4.16.1` | Compatible (`py3-none-any`) | Powers image & carousel extraction via `hasyim56_instaloader` |
+| `certifi==2026.11.20`, `requests==2.34.2`, `urllib3==2.8.1`, `mutagen==1.48.1`, `websockets==17.4` | Compatible (pure Python wheels) | Pinned via Chaquopy `pip` |
+| `pycryptodomex==3.21.0`, `brotli==1.0.7` | Compatible via Chaquopy `pypi-13.1` `cp311` Android wheels | Prebuilt `.whl` available for `arm64-v8a`, `armeabi-v7a`, `x86_64` |
 | `curl_cffi` | **Incompatible out-of-the-box** | Requires native `libcurl` + `BoringSSL` NDK cross-compilation; intentionally omitted (`404` on Chaquopy wheel index). Standard Python TLS + `certifi` is used. |
-| `ffmpeg` / `ffprobe` | **External native binary (not a pip package)** | Not bundled in APK by default; `config_hasyim56.py` selects progressive/muxed MP4 or M4A streams when `ffmpeg` is absent and auto-detects `libffmpeg.so` or `filesDir/hasyim56_bin/ffmpeg` if supplied. `validateEnvironment()` reports `ffmpegAvailable: false` honestly when absent. |
-| `deno` / `node` (`yt-dlp-ejs`) | **External JS runtime not bundled** | Not required for basic public Instagram extraction; JS challenge solvers remain unavailable without a bundled JS binary. |
+| `ffmpeg` / `ffprobe` | Bundled via `ffmpeg-kit-16kb:6.1.1` (Android) | Note: Python `config_hasyim56.py` reports `ffmpegAvailable: false` when no standalone `ffmpeg` binary is inside `filesDir/hasyim56_bin/`; adaptive stream merging uses `Hasyim56StreamMuxer` and FFmpegKit on Android. |
+| `deno` / `node` (`yt-dlp-ejs`) | **External JS runtime not bundled** | Not required for basic public extraction; JS challenge solvers remain unavailable without a bundled JS binary. |
 
-**Compliance**: Only public/authorized HTTPS Instagram URLs (`instagram.com`, `www.instagram.com`, `m.instagram.com`, `instagr.am`, `www.instagr.am`) are accepted; authentication bypass, paywall bypass, DRM circumvention, and desktop browser cookie scraping (`cookiesfrombrowser`) are explicitly disabled.
+**Compliance**: Only public/authorized HTTPS URLs for supported platforms (Instagram, YouTube, TikTok, Facebook) are accepted; authentication bypass, paywall bypass, DRM circumvention, and desktop browser cookie scraping (`cookiesfrombrowser`) are explicitly disabled.
 
 ---
 
@@ -130,4 +133,4 @@ cd android-app
 7. **Concurrent Requests**: `Hasyim56YtDlpService` enforces `maxConcurrentJobs` (`CONCURRENCY_LIMIT`) and isolates job state in `ConcurrentHashMap`.
 8. **Storage Access**: `Hasyim56StorageManager` validates SAF `DocumentFile` tree URI permissions or writes atomically to `MediaStore` (`IS_PENDING`).
 9. **ABI Compatibility**: `ndk.abiFilters` packages `arm64-v8a`, `armeabi-v7a`, and `x86_64` Chaquopy Python 3.11 binaries.
-10. **Release Build (R8/Minify)**: `proguard-rules.pro` keeps `com.chaquo.python.**`, `com.instaflow.app.capacitor.hasyim56.**`, and Capacitor `@CapacitorPlugin` / `@PluginMethod` annotations.
+10. **Release Build (R8/Minify)**: `proguard-rules.pro` keeps `com.chaquo.python.**`, `com.instaflow.hasyim56.capacitor.hasyim56.**`, and Capacitor `@CapacitorPlugin` / `@PluginMethod` annotations.

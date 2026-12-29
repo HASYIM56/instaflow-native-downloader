@@ -19,7 +19,12 @@ test('Hasyim56Subtitle defaults to OFF with non-intrusive config', async () => {
 
   const modelsResp = await web.getModelStatus();
   assert.ok('models' in modelsResp);
-  assert.equal(modelsResp.models.length, 5);
+  assert.equal(modelsResp.models.length, 6);
+  const modelIds = modelsResp.models.map((m) => m.modelId);
+  for (const legacyId of ['tiny.en', 'base.en', 'tiny', 'base', 'small']) {
+    assert.ok(modelIds.includes(legacyId as (typeof modelIds)[number]));
+  }
+  assert.ok(modelIds.includes('tinyasr.lightweight'));
   assert.ok(modelsResp.models.every((m) => m.state === 'NOT_DOWNLOADED'));
 
   await assert.rejects(

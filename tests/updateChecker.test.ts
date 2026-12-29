@@ -246,3 +246,196 @@ test('Express /api/v1/updates/check endpoint exposes structured update payload',
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('never reports up_to_date for prerelease-only, empty, malformed, or failed GitHub responses', async () => {
+  const meta = resolveRepositoryMetadata({
+    env: { GITHUB_REPOSITORY: 'demo-org/demo-app', APP_VERSION: '1.2.0', ALLOW_PRERELEASE_UPDATES: 'false' },
+  });
+
+  // Prerelease-only repo (e.g. CI v1.2.0-build.58 tags with prerelease=false)
+  const preOnlyChecker = createGitHubUpdateChecker({
+    metadata: meta,
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.endsWith('/releases/latest')) {
+        return new Response(JSON.stringify({ tag_name: 'v1.2.0-build.58', draft: false, prerelease: false }), {
+          status: 200,
+        });
+      }
+      if (u.includes('/releases?')) {
+        return new Response(JSON.stringify([{ tag_name: 'v1.2.0-build.58', draft: false, prerelease: false }]), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify([{ name: 'v1.2.0-build.58' }]), { status: 200 });
+    },
+  });
+  const preOnlyRes = await preOnlyChecker.checkForUpdate(true);
+  assert.equal(preOnlyRes.status, 'unavailable');
+  assert.equal(preOnlyRes.hasUpdate, false);
+
+  // Malformed JSON / empty API response
+  const emptyChecker = createGitHubUpdateChecker({
+    metadata: meta,
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith('/releases/latest')) {
+        return new Response('not-json', { status: 200 });
+      }
+      return new Response('[]', { status: 200 });
+    },
+  });
+  const emptyRes = await emptyChecker.checkForUpdate(true);
+  assert.equal(emptyRes.status, 'unavailable');
+  assert.equal(emptyRes.hasUpdate, false);
+
+  // Network disconnect
+  const offlineChecker = createGitHubUpdateChecker({
+    metadata: meta,
+    retryDelayMs: 0,
+    fetchImpl: async () => {
+      throw new TypeError('fetch failed');
+    },
+  });
+  const offlineRes = await offlineChecker.checkForUpdate(true);
+  assert.equal(offlineRes.status, 'unavailable');
+  assert.equal(offlineRes.hasUpdate, false);
+
+  // Failure after equal cached release must NOT claim up_to_date
+  let phase = 0;
+  let now = 1_000_000;
+  const cachedEqualChecker = createGitHubUpdateChecker({
+    metadata: meta,
+    checkIntervalMs: 60_000,
+    clockMs: () => now,
+    retryDelayMs: 0,
+    fetchImpl: async () => {
+      phase++;
+      if (phase === 1) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v1.2.0',
+            draft: false,
+            prerelease: false,
+            html_url: 'https://github.com/demo-org/demo-app/releases/tag/v1.2.0',
+          }),
+          { status: 200, headers: { ETag: '"etag-120"' } }
+        );
+      }
+      return new Response('', { status: 500 });
+    },
+  });
+  assert.equal((await cachedEqualChecker.checkForUpdate(false)).status, 'up_to_date');
+  now += 70_000;
+  assert.equal((await cachedEqualChecker.checkForUpdate(true)).status, 'unavailable');
+});
+
+test('force check bypasses cache/ETag, detects new release, paginates /releases, and retries transient 503', async () => {
+  const meta = resolveRepositoryMetadata({
+    env: { GITHUB_REPOSITORY: 'demo-org/demo-app', APP_VERSION: '1.2.0', ALLOW_PRERELEASE_UPDATES: 'false' },
+  });
+
+  // 1. Force check bypasses TTL & ETag when a new release is published
+  let callIdx = 0;
+  let secondIfNoneMatch: string | null = null;
+  let now = 10_000_000;
+  const liveChecker = createGitHubUpdateChecker({
+    metadata: meta,
+    checkIntervalMs: 300_000,
+    clockMs: () => now,
+    retryDelayMs: 0,
+    fetchImpl: async (_url, init) => {
+      callIdx++;
+      const headers = new Headers(init?.headers);
+      if (callIdx === 1) {
+        return new Response(
+          JSON.stringify({ tag_name: 'v1.2.0', draft: false, prerelease: false }),
+          { status: 200, headers: { ETag: '"etag-old"' } }
+        );
+      }
+      secondIfNoneMatch = headers.get('if-none-match');
+      return new Response(
+        JSON.stringify({ tag_name: 'v1.3.0', draft: false, prerelease: false }),
+        { status: 200, headers: { ETag: '"etag-new"' } }
+      );
+    },
+  });
+  assert.equal((await liveChecker.checkForUpdate(false)).status, 'up_to_date');
+  now += 1_000;
+  const updated = await liveChecker.checkForUpdate(true);
+  assert.equal(updated.status, 'update_available');
+  assert.equal(updated.release?.displayTag, 'v1.3.0');
+  assert.equal(secondIfNoneMatch, null);
+
+  // 2. Paginates /releases when page 1 only has prerelease builds
+  const page1 = Array.from({ length: 30 }, (_, i) => ({
+    tag_name: `v1.2.0-build.${i + 1}`,
+    draft: false,
+    prerelease: false,
+  }));
+  const pagedChecker = createGitHubUpdateChecker({
+    metadata: meta,
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.endsWith('/releases/latest')) {
+        return new Response(JSON.stringify({ tag_name: 'v1.2.0-build.30', draft: false, prerelease: false }), {
+          status: 200,
+        });
+      }
+      if (u.includes('page=2')) {
+        return new Response(
+          JSON.stringify([{ tag_name: 'v1.5.0', name: 'Stable Release', draft: false, prerelease: false }]),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify(page1), {
+        status: 200,
+        headers: {
+          Link: '<https://api.github.com/repos/demo-org/demo-app/releases?per_page=30&page=2>; rel="next"',
+        },
+      });
+    },
+  });
+  const pagedRes = await pagedChecker.checkForUpdate(true);
+  assert.equal(pagedRes.status, 'update_available');
+  assert.equal(pagedRes.release?.displayTag, 'v1.5.0');
+  assert.equal(pagedChecker.getSnapshot()?.etag, null);
+
+  // 3. Transient 503 retries once and succeeds
+  let retryAttempts = 0;
+  const retryChecker = createGitHubUpdateChecker({
+    metadata: meta,
+    retryDelayMs: 0,
+    fetchImpl: async () => {
+      retryAttempts++;
+      if (retryAttempts === 1) {
+        return new Response('', { status: 503 });
+      }
+      return new Response(JSON.stringify({ tag_name: 'v1.2.4', draft: false, prerelease: false }), {
+        status: 200,
+      });
+    },
+  });
+  const retryRes = await retryChecker.checkForUpdate(true);
+  assert.equal(retryRes.status, 'update_available');
+  assert.equal(retryRes.release?.displayTag, 'v1.2.4');
+  assert.equal(retryAttempts, 2);
+});
+
+test('local version newer than GitHub release reports up_to_date only after verified response', async () => {
+  const meta = resolveRepositoryMetadata({
+    env: { GITHUB_REPOSITORY: 'demo-org/demo-app', APP_VERSION: '2.0.0' },
+  });
+  const checker = createGitHubUpdateChecker({
+    metadata: meta,
+    retryDelayMs: 0,
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ tag_name: 'v1.9.9', draft: false, prerelease: false }), { status: 200 }),
+  });
+  const res = await checker.checkForUpdate(true);
+  assert.equal(res.status, 'up_to_date');
+  assert.equal(res.hasUpdate, false);
+  assert.equal(res.latestVersion, 'v1.9.9');
+});

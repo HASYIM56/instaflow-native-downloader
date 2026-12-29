@@ -50,16 +50,27 @@ data class SemanticVersion(
             val b = other.preRelease[i]
             if (a == b) continue
 
-            val aNum = a.toLongOrNull()
-            val bNum = b.toLongOrNull()
-            return when {
-                aNum != null && bNum != null -> aNum.compareTo(bNum)
-                aNum != null -> -1 // numeric identifiers have lower precedence than non-numeric
-                bNum != null -> 1
+            val aIsNum = a.isNotEmpty() && a.all { it.isDigit() }
+            val bIsNum = b.isNotEmpty() && b.all { it.isDigit() }
+            val cmp = when {
+                aIsNum && bIsNum -> compareNumericStrings(a, b)
+                aIsNum -> -1 // numeric identifiers have lower precedence than non-numeric
+                bIsNum -> 1
                 else -> a.compareTo(b)
             }
+            if (cmp != 0) return cmp
         }
         return preRelease.size.compareTo(other.preRelease.size)
+    }
+
+    private fun compareNumericStrings(a: String, b: String): Int {
+        val normA = a.trimStart('0').ifEmpty { "0" }
+        val normB = b.trimStart('0').ifEmpty { "0" }
+        return if (normA.length != normB.length) {
+            normA.length.compareTo(normB.length)
+        } else {
+            normA.compareTo(normB)
+        }
     }
 
     companion object {

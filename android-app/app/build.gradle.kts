@@ -140,10 +140,18 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++17", "-fexceptions", "-frtti")
-                arguments += listOf(
-                    "-DANDROID_STL=c++_shared",
-                    "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
-                )
+                val requireTinyAsr = (
+                    providers.gradleProperty("requireTinyAsr").orNull
+                        ?: System.getenv("REQUIRE_TINYASR")
+                        ?: "false"
+                ).trim().let { it.equals("true", ignoreCase = true) || it == "1" }
+                arguments += buildList {
+                    add("-DANDROID_STL=c++_shared")
+                    add("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
+                    if (requireTinyAsr) {
+                        add("-DREQUIRE_TINYASR=ON")
+                    }
+                }
             }
         }
     }

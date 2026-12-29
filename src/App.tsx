@@ -256,6 +256,8 @@ export default function App() {
     setUpdateState((prev) => ({
       ...prev,
       isChecking: true,
+      isUpToDate: force ? false : prev.isUpToDate,
+      isRateLimited: force ? false : prev.isRateLimited,
       statusMessage: force ? 'Memeriksa pembaruan di GitHub…' : prev.statusMessage,
     }));
     if (force) {
@@ -272,6 +274,9 @@ export default function App() {
         setUpdateState((prev) => ({
           ...prev,
           isChecking: false,
+          isUpToDate: false,
+          isRateLimited: false,
+          release: force ? null : prev.release,
           statusMessage: force ? 'Gagal memeriksa pembaruan GitHub.' : prev.statusMessage,
         }));
         return;
@@ -298,6 +303,9 @@ export default function App() {
       setUpdateState((prev) => ({
         ...prev,
         isChecking: false,
+        isUpToDate: false,
+        isRateLimited: false,
+        release: force ? null : prev.release,
         statusMessage: force ? 'Tidak dapat terhubung ke layanan pembaruan.' : prev.statusMessage,
       }));
     }

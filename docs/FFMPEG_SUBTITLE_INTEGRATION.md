@@ -1,3 +1,5 @@
+[← Back to Root README.md](../README.md) · [Documentation Hub](./README.md)
+
 # Integrasi FFmpeg Android untuk AI Subtitle (Soft & Hard Subtitle)
 
 Dokumen ini menjelaskan arsitektur, dependensi, konfigurasi ABI, lisensi, perintah pemrosesan, penanganan error, dan verifikasi integrasi **FFmpeg** setelah transkripsi `Whisper.cpp` dan terjemahan `TranslationEngine` selesai.
@@ -16,7 +18,7 @@ Dokumen ini menjelaskan arsitektur, dependensi, konfigurasi ABI, lisensi, perint
 
 ## 2. Arsitektur Pipeline End-to-End (Extend, Don't Replace)
 
-Downloader Instagram, `Hasyim56YtDlpPlugin`, Chaquopy/yt-dlp, `ModelManager`, `WhisperEngine`, `TranslationEngine`, dan navigasi lama tetap dipertahankan tanpa perubahan perilaku saat AI Subtitle nonaktif. Modul baru **`FFmpegProcessor`** (`com.instaflow.app.subtitle.ffmpeg.FFmpegProcessor`) disuntikkan via Hilt (`AppModule`) ke `SubtitleManager`.
+Downloader Instagram, `Hasyim56YtDlpPlugin`, Chaquopy/yt-dlp, `ModelManager`, `WhisperEngine`, `TranslationEngine`, dan navigasi lama tetap dipertahankan tanpa perubahan perilaku saat AI Subtitle nonaktif. Modul **`FFmpegProcessor`** (`com.instaflow.hasyim56.subtitle.ffmpeg.FFmpegProcessor`) disuntikkan via Hilt (`AppModule`) ke `SubtitleManager`.
 
 ```
 Source Video (file:// atau content:// read-only)

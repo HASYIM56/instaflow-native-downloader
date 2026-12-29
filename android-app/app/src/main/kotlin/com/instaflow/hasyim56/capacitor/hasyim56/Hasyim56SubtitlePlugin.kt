@@ -259,6 +259,20 @@ class Hasyim56SubtitlePlugin : Plugin() {
         put("filePath", info.filePath ?: JSONObject.NULL)
         put("errorMessage", info.errorMessage ?: JSONObject.NULL)
         put("isRecommendedForDevice", info.isRecommendedForDevice)
+        put("engine", info.model.engine.id)
+        put("speedBytesPerSec", info.speedBytesPerSec)
+        put("etaSeconds", info.etaSeconds ?: JSONObject.NULL)
+        put("retryAttempt", info.retryAttempt)
+        put("maxRetries", info.maxRetries)
+        put("statusMessage", info.statusMessage ?: JSONObject.NULL)
+        put("isResumed", info.isResumed)
+        put("license", info.model.licenseSummary)
+        put("licenseUrl", info.model.licenseUrl ?: JSONObject.NULL)
+        if (info.model.supportedLanguageCodes.isNotEmpty()) {
+            val langs = JSArray()
+            info.model.supportedLanguageCodes.sorted().forEach { langs.put(it) }
+            put("supportedLanguages", langs)
+        }
     }
 
     private fun stateToJsObject(state: SubtitleJobState): JSObject = JSObject().apply {

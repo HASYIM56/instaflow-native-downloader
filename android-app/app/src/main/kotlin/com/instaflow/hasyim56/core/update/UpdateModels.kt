@@ -5,32 +5,32 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class GitHubAssetDto(
-    val name: String = "",
-    val size: Long = 0L,
+    val name: String? = null,
+    val size: Long? = 0L,
     @SerialName("content_type")
-    val contentType: String = "",
+    val contentType: String? = null,
     @SerialName("browser_download_url")
-    val browserDownloadUrl: String = ""
+    val browserDownloadUrl: String? = null
 )
 
 @Serializable
 data class GitHubReleaseDto(
     @SerialName("tag_name")
-    val tagName: String = "",
+    val tagName: String? = null,
     val name: String? = null,
     val body: String? = null,
-    val draft: Boolean = false,
-    val prerelease: Boolean = false,
+    val draft: Boolean? = false,
+    val prerelease: Boolean? = false,
     @SerialName("published_at")
     val publishedAt: String? = null,
     @SerialName("html_url")
-    val htmlUrl: String = "",
-    val assets: List<GitHubAssetDto> = emptyList()
+    val htmlUrl: String? = null,
+    val assets: List<GitHubAssetDto>? = null
 )
 
 @Serializable
 data class GitHubTagDto(
-    val name: String = ""
+    val name: String? = null
 )
 
 @Serializable
@@ -66,7 +66,10 @@ data class CachedUpdateSnapshot(
     val checkedAtEpochMs: Long,
     val etag: String? = null,
     val rateLimitResetEpochMs: Long = 0L,
-    val release: UpdateReleaseInfo? = null
+    val release: UpdateReleaseInfo? = null,
+    val etagSource: String? = null,
+    val allowPrerelease: Boolean? = null,
+    val checkedVersionName: String? = null
 )
 
 sealed interface UpdateCheckResult {

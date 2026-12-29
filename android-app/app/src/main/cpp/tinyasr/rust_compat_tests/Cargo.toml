@@ -1,0 +1,10 @@
+[package]
+name = "tinyasr_compat_tests"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "FFI ABI, audio normalization, JSON contract, and license compatibility tests for InstaFlow TinyASR integration."
+
+[lib]
+name = "tinyasr_compat_tests"
+crate-type = ["rlib"]

@@ -498,6 +498,8 @@ class MainViewModel @Inject constructor(
                     repositoryFullName = repoMetadata.fullName,
                     repositoryUrl = repoMetadata.repoUrl,
                     currentVersion = repoMetadata.currentVersionName,
+                    isUpToDate = if (force) false else it.isUpToDate,
+                    isRateLimited = if (force) false else it.isRateLimited,
                     dismissedTag = if (force) null else cachedDismissed,
                     statusMessage = if (force) "Memeriksa pembaruan di GitHub…" else it.statusMessage
                 )
@@ -519,6 +521,9 @@ class MainViewModel @Inject constructor(
                     }
                 }
                 is UpdateCheckResult.UpToDate -> {
+                    val normalizedCurrent = com.instaflow.hasyim56.core.update.SemanticVersion
+                        .normalizeTag(result.currentVersion)
+                        .ifBlank { result.currentVersion }
                     _updateState.update {
                         it.copy(
                             isChecking = false,
@@ -527,7 +532,7 @@ class MainViewModel @Inject constructor(
                             isRateLimited = false,
                             fromCache = result.fromCache,
                             lastCheckedEpochMs = updateChecker.getCachedSnapshot()?.checkedAtEpochMs ?: System.currentTimeMillis(),
-                            statusMessage = "Aplikasi sudah versi terbaru (v${result.currentVersion})."
+                            statusMessage = "Aplikasi sudah versi terbaru (v$normalizedCurrent)."
                         )
                     }
                 }
@@ -538,7 +543,7 @@ class MainViewModel @Inject constructor(
                             availableRelease = null,
                             isUpToDate = false,
                             isRateLimited = result.rateLimited,
-                            fromCache = result.fallbackRelease != null,
+                            fromCache = false,
                             statusMessage = result.reason
                         )
                     }

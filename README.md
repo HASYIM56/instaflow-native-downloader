@@ -333,7 +333,11 @@ REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 bash ../tools/verify_apk.sh \
   release-assets/instaflow_release.apk
 ```
 
-> **Release Signing Note:** `android-app/app/build.gradle.kts` currently defines `signingConfigs.getByName("debug")` only and does **not** configure a `signingConfig` on `buildTypes.release`. Without a release keystore configured, Gradle produces `app-release-unsigned.apk`, which is intentionally rejected by `tools/verify_apk.sh` and CI. Configure a release keystore via secrets before publishing signed `instaflow_release.apk` artifacts.
+> **Release Signing Setup:** `android-app/app/build.gradle.kts` enables V1/V2/V3 signing on `buildTypes.release` automatically when `RELEASE_KEYSTORE_PATH`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD` are provided (via environment variables or `-PreleaseKeystorePath`, `-PreleaseKeystorePassword`, `-PreleaseKeyAlias`, `-PreleaseKeyPassword`). In GitHub Actions:
+> - **Persistent signing (recommended for seamless in-place updates):** Add `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD` under **Settings → Secrets and variables → Actions**.
+> - **Automatic CI fallback (no computer required):** If those secrets are missing or fail keystore verification on release runs, `.github/workflows/ci.yml` automatically generates a temporary PKCS12 RSA-2048 keystore with a masked random password (`openssl rand -hex 24`) to sign and verify `instaflow_release.apk`, then deletes it immediately after the build. Because each fallback run uses a new certificate, updating between two auto-signed builds may require uninstalling the previous APK first.
+>
+> Never commit keystores or passwords to the repository. Pull requests without secrets continue to run an unsigned `assembleRelease` compile check.
 
 ### Quick API Health Check
 

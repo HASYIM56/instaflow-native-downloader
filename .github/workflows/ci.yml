@@ -203,10 +203,99 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest lintDebug -PrequireTinyAsr=true -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
+      - name: Configure Release Signing Keystore
+        id: signing
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          EVENT_NAME: ${{ github.event_name }}
+          GIT_REF: ${{ github.ref }}
+        run: |
+          IS_RELEASE_EVENT=0
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]] || { [[ "$EVENT_NAME" == "push" ]] && { [[ "$GIT_REF" == "refs/heads/main" ]] || [[ "$GIT_REF" == refs/tags/v* ]]; }; }; then
+            IS_RELEASE_EVENT=1
+          fi
+
+          KEYSTORE_PATH="${{ runner.temp }}/instaflow-release.jks"
+          rm -f "$KEYSTORE_PATH"
+          USE_SECRET_KEYSTORE=0
+          FALLBACK_REASON=""
+
+          MISSING=()
+          [[ -z "${RELEASE_KEYSTORE_BASE64:-}" ]] && MISSING+=("RELEASE_KEYSTORE_BASE64")
+          [[ -z "${RELEASE_KEYSTORE_PASSWORD:-}" ]] && MISSING+=("RELEASE_KEYSTORE_PASSWORD")
+          [[ -z "${RELEASE_KEY_ALIAS:-}" ]] && MISSING+=("RELEASE_KEY_ALIAS")
+          [[ -z "${RELEASE_KEY_PASSWORD:-}" ]] && MISSING+=("RELEASE_KEY_PASSWORD")
+
+          if (( ${#MISSING[@]} > 0 )); then
+            FALLBACK_REASON="missing secret(s): ${MISSING[*]}"
+          elif printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH" 2>/dev/null \
+            && [[ -s "$KEYSTORE_PATH" ]] \
+            && keytool -list -keystore "$KEYSTORE_PATH" -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" >/dev/null 2>&1; then
+            chmod 600 "$KEYSTORE_PATH"
+            USE_SECRET_KEYSTORE=1
+          else
+            rm -f "$KEYSTORE_PATH"
+            FALLBACK_REASON="existing RELEASE_KEYSTORE_* secrets are not a valid keystore/password/alias combination"
+          fi
+
+          if [[ "$USE_SECRET_KEYSTORE" -eq 1 ]]; then
+            {
+              echo "RELEASE_KEYSTORE_PATH=${KEYSTORE_PATH}"
+              echo "RELEASE_KEYSTORE_PASSWORD=${RELEASE_KEYSTORE_PASSWORD}"
+              echo "RELEASE_KEY_ALIAS=${RELEASE_KEY_ALIAS}"
+              echo "RELEASE_KEY_PASSWORD=${RELEASE_KEY_PASSWORD}"
+            } >> "$GITHUB_ENV"
+            {
+              echo "configured=true"
+              echo "signing_mode=secret"
+            } >> "$GITHUB_OUTPUT"
+            echo "Release signing configured from repository RELEASE_KEYSTORE_* secrets."
+          elif [[ "$IS_RELEASE_EVENT" -eq 1 ]]; then
+            echo "::warning::${FALLBACK_REASON}. Automatically generating a temporary PKCS12 release keystore for this CI run so instaflow_release.apk can be signed and verified."
+            AUTO_ALIAS="instaflow"
+            AUTO_PASS="$(openssl rand -hex 24)"
+            echo "::add-mask::${AUTO_PASS}"
+            export AUTO_PASS
+            keytool -genkeypair \
+              -keystore "$KEYSTORE_PATH" \
+              -storetype PKCS12 \
+              -alias "$AUTO_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass:env AUTO_PASS \
+              -keypass:env AUTO_PASS \
+              -dname "CN=InstaFlow, OU=Mobile, O=InstaFlow, L=Jakarta, ST=JK, C=ID" >/dev/null 2>&1
+            chmod 600 "$KEYSTORE_PATH"
+            {
+              echo "RELEASE_KEYSTORE_PATH=${KEYSTORE_PATH}"
+              echo "RELEASE_KEYSTORE_PASSWORD=${AUTO_PASS}"
+              echo "RELEASE_KEY_ALIAS=${AUTO_ALIAS}"
+              echo "RELEASE_KEY_PASSWORD=${AUTO_PASS}"
+            } >> "$GITHUB_ENV"
+            {
+              echo "configured=true"
+              echo "signing_mode=ephemeral"
+            } >> "$GITHUB_OUTPUT"
+            echo "Temporary CI release signing keystore generated automatically (password masked)."
+          else
+            echo "::warning::${FALLBACK_REASON}. Continuing with unsigned assembleRelease compile check for pull_request."
+            {
+              echo "configured=false"
+              echo "signing_mode=unsigned"
+            } >> "$GITHUB_OUTPUT"
+          fi
       - name: Build Release APK
         working-directory: android-app
         run: ./gradlew assembleRelease -PrequireTinyAsr=true -PversionCode=${{ github.run_number }} -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
+      - name: Cleanup Decoded Release Keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/instaflow-release.jks"
       - name: Stage & Verify Consistent instaflow_release.apk Output
+        if: steps.signing.outputs.configured == 'true'
         run: |
           rm -rf android-app/release-assets
           mkdir -p android-app/release-assets
@@ -216,7 +305,7 @@ jobs:
           fi
           if [ -z "$RELEASE_APK" ] || [ ! -s "$RELEASE_APK" ]; then
             if find android-app/app/build/outputs/apk/release -maxdepth 2 -type f -name '*unsigned*.apk' | grep -q .; then
-              echo "Error: only an unsigned release APK was produced. Configure buildTypes.release signingConfig with repository keystore secrets so the APK can pass tools/verify_apk.sh."
+              echo "Error: only an unsigned release APK was produced. Verify RELEASE_KEYSTORE_* secrets and buildTypes.release signingConfig."
             else
               echo "Error: signed release APK was not produced or is empty."
             fi
@@ -254,6 +343,12 @@ jobs:
             echo "release_url=${RELEASE_URL}"
           } >> "$GITHUB_OUTPUT"
 
+          SIGNING_MODE="${{ steps.signing.outputs.signing_mode }}"
+          SIGNING_NOTE="Signed with persistent repository keystore secrets."
+          if [[ "$SIGNING_MODE" == "ephemeral" ]]; then
+            SIGNING_NOTE="Auto-signed with a temporary CI key (no valid persistent keystore secrets configured; updating over a previous auto-signed build may require uninstalling the old APK first)."
+          fi
+
           cat <<EOF > "${{ runner.temp }}/release-notes.md"
           ## InstaFlow ${RELEASE_TAG}
 
@@ -261,6 +356,7 @@ jobs:
 
           - **Asset**: \`instaflow_release.apk\` (\`${SIZE_HR}\`)
           - **SHA-256**: \`${SHA256}\`
+          - **Signing**: ${SIGNING_NOTE}
           - **Direct Download**: [instaflow_release.apk](${DOWNLOAD_URL})
           - **Commit**: \`${{ github.sha }}\`
           EOF
@@ -345,6 +441,7 @@ jobs:
             echo "- **Direct \`instaflow_release.apk\` Download**: ${{ steps.meta.outputs.download_url }}"
             echo "- **Size**: \`${{ steps.meta.outputs.size }}\`"
             echo "- **SHA-256**: \`${{ steps.meta.outputs.sha256 }}\`"
+            echo "- **Signing Mode**: \`${{ steps.signing.outputs.signing_mode }}\`"
             echo ""
             echo '```markdown'
             echo "[![Download instaflow_release.apk](https://img.shields.io/badge/Download-instaflow__release.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10)](${{ steps.meta.outputs.download_url }})"

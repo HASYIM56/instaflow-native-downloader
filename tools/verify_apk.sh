@@ -86,7 +86,7 @@ if [[ -n "$ZIPALIGN" ]]; then
 
     echo "[Verify APK] Checking 16 KB page-size alignment (-P 16)..."
     if ! "$ZIPALIGN" -c -P 16 4 "$APK_PATH"; then
-        echo "::warning::debug.apk failed 16 KB zip alignment (-P 16); verify native libraries on Android 15+/16 devices."
+        echo "::warning::${APK_PATH} failed 16 KB zip alignment (-P 16); verify native libraries on Android 15+/16 devices."
     fi
 else
     echo "[WARN] zipalign not found; skipping zip alignment verification."

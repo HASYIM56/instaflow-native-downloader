@@ -156,11 +156,39 @@ android {
         }
     }
 
+    val releaseStorePath = providers.gradleProperty("releaseKeystorePath").orNull
+        ?: System.getenv("RELEASE_KEYSTORE_PATH")
+    val releaseStorePassword = providers.gradleProperty("releaseKeystorePassword").orNull
+        ?: System.getenv("RELEASE_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = providers.gradleProperty("releaseKeyAlias").orNull
+        ?: System.getenv("RELEASE_KEY_ALIAS")
+    val releaseKeyPassword = providers.gradleProperty("releaseKeyPassword").orNull
+        ?: System.getenv("RELEASE_KEY_PASSWORD")
+    val releaseKeystoreFile = releaseStorePath
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { file(it) }
+    val hasReleaseSigning = releaseKeystoreFile?.isFile == true &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
     signingConfigs {
         getByName("debug") {
             enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true
+        }
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
         }
     }
 
@@ -171,6 +199,9 @@ android {
             buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8080/\"")
         }
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

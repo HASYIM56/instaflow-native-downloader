@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
@@ -373,6 +374,7 @@ fun TactileSurfaceCard(
     val resolvedRadius = when {
         tokens.isVelorisStyle -> minOf(cornerRadius, 18.dp)
         tokens.isMintStyle -> minOf(cornerRadius, 26.dp)
+        tokens.isMatteTactileStyle -> minOf(cornerRadius, 26.dp)
         else -> cornerRadius
     }
     val shape = RoundedCornerShape(resolvedRadius)
@@ -381,6 +383,8 @@ fun TactileSurfaceCard(
         tokens.isVelorisStyle -> tokens.borderSubtle
         tokens.isMintStyle && highlighted -> tokens.accentBorderSoft
         tokens.isMintStyle -> tokens.borderSubtle
+        tokens.isMatteTactileStyle && highlighted -> tokens.borderMedium
+        tokens.isMatteTactileStyle -> tokens.borderSubtle
         highlighted -> tokens.borderMedium
         else -> tokens.borderSubtle
     }
@@ -393,6 +397,17 @@ fun TactileSurfaceCard(
                     .matchParentSize()
                     .offset(y = 4.dp)
                     .background(tokens.cardShadowLip, shape)
+            )
+        } else if (tokens.isMatteTactileStyle) {
+            // Subtle sunken matte drop lip (--shadow-surface / --shadow-elevated)
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(y = if (highlighted) 4.dp else 3.dp)
+                    .background(
+                        tokens.cardShadowLip.copy(alpha = if (highlighted) 0.48f else 0.36f),
+                        shape
+                    )
             )
         }
         Box(
@@ -411,6 +426,12 @@ fun TactileSurfaceCard(
                             colors = listOf(tokens.bgCardHover, tokens.bgCard)
                         )
                         tokens.isMintStyle -> Brush.verticalGradient(
+                            colors = listOf(tokens.bgCard, tokens.bgCard)
+                        )
+                        tokens.isMatteTactileStyle && highlighted -> Brush.verticalGradient(
+                            colors = listOf(tokens.bgElevated, tokens.bgElevated)
+                        )
+                        tokens.isMatteTactileStyle -> Brush.verticalGradient(
                             colors = listOf(tokens.bgCard, tokens.bgCard)
                         )
                         tokens.isCartoonStyle -> Brush.verticalGradient(
@@ -440,6 +461,26 @@ fun TactileSurfaceCard(
                             )
                         )
                 )
+            } else if (tokens.isMatteTactileStyle) {
+                // Crisp matte top inset highlight & subtle bottom inner rim matching prototype
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = resolvedRadius / 2)
+                        .background(
+                            if (highlighted) Color(0x14FFFFFF) else Color(0x0EFFFFFF)
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = resolvedRadius / 2)
+                        .background(Color(0x40000000))
+                )
             }
             Box(modifier = Modifier.padding(contentPadding)) {
                 content()
@@ -463,7 +504,11 @@ fun TactileActionButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.98f else 1f,
+        targetValue = when {
+            pressed && enabled && tokens.isMatteTactileStyle -> 0.975f
+            pressed && enabled -> 0.98f
+            else -> 1f
+        },
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -489,95 +534,174 @@ fun TactileActionButton(
                     .offset(y = if (pressed) 1.dp else 4.dp)
                     .background(tokens.accentBottomLip, CircleShape)
             )
-        }
-        if (tokens.isVelorisStyle) {
-            val goldGradient = Brush.verticalGradient(
-                colors = if (enabled) {
-                    listOf(tokens.accentCream, tokens.accent, tokens.accentGold)
-                } else {
-                    listOf(Color(0xFF2B2619), Color(0xFF1F1C14))
-                }
-            )
+        } else if (tokens.isMatteTactileStyle && enabled) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(height)
-                    .clip(buttonShape)
-                    .background(goldGradient, buttonShape)
-                    .border(
-                        width = 1.dp,
-                        color = if (enabled) {
-                            Color(0x80FCF0CE)
-                        } else {
-                            tokens.borderSubtle
-                        },
-                        shape = buttonShape
-                    )
-                    .clickable(
-                        enabled = enabled,
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = onClick
-                    )
-                    .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (enabled) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .align(Alignment.TopCenter)
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color(0xB3FFFFFF),
-                                        Color.Transparent
+                    .offset(y = if (pressed) 1.dp else 3.dp)
+                    .background(tokens.cardShadowLip.copy(alpha = if (pressed) 0.25f else 0.55f), CircleShape)
+            )
+        }
+        when {
+            tokens.isVelorisStyle -> {
+                val goldGradient = Brush.verticalGradient(
+                    colors = if (enabled) {
+                        listOf(tokens.accentCream, tokens.accent, tokens.accentGold)
+                    } else {
+                        listOf(Color(0xFF2B2619), Color(0xFF1F1C14))
+                    }
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(height)
+                        .clip(buttonShape)
+                        .background(goldGradient, buttonShape)
+                        .border(
+                            width = 1.dp,
+                            color = if (enabled) {
+                                Color(0x80FCF0CE)
+                            } else {
+                                tokens.borderSubtle
+                            },
+                            shape = buttonShape
+                        )
+                        .clickable(
+                            enabled = enabled,
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = onClick
+                        )
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (enabled) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .align(Alignment.TopCenter)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color(0xB3FFFFFF),
+                                            Color.Transparent
+                                        )
                                     )
                                 )
-                            )
-                    )
-                }
-                androidx.compose.runtime.CompositionLocalProvider(
-                    androidx.compose.material3.LocalContentColor provides if (enabled) {
-                        tokens.onAccent
-                    } else {
-                        tokens.textSecondary.copy(alpha = 0.72f)
+                        )
                     }
-                ) {
-                    androidx.compose.material3.ProvideTextStyle(
-                        value = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.1.sp
-                        )
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        androidx.compose.material3.LocalContentColor provides if (enabled) {
+                            tokens.onAccent
+                        } else {
+                            tokens.textSecondary.copy(alpha = 0.72f)
+                        }
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                            content = content
-                        )
+                        androidx.compose.material3.ProvideTextStyle(
+                            value = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.1.sp
+                            )
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                                content = content
+                            )
+                        }
                     }
                 }
             }
-        } else {
-            Button(
-                onClick = onClick,
-                enabled = enabled,
-                interactionSource = interactionSource,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(height)
-                    .offset(y = if (tokens.isCartoonStyle && pressed && enabled) 2.dp else 0.dp),
-                shape = buttonShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = tokens.accent,
-                    contentColor = tokens.onAccent,
-                    disabledContainerColor = if (tokens.isMintStyle) tokens.bgPill else tokens.accent.copy(alpha = 0.55f),
-                    disabledContentColor = if (tokens.isMintStyle) tokens.textTertiary else tokens.onAccent.copy(alpha = 0.7f)
-                ),
-                content = content
-            )
+            tokens.isMatteTactileStyle -> {
+                // Matte gummy pill button (--bg-pill-active: #eceef0, top specular inset, bottom lip, 0.42 disabled alpha)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(height)
+                        .offset(y = if (pressed && enabled) 1.dp else 0.dp)
+                        .alpha(if (enabled) 1f else 0.42f)
+                        .clip(buttonShape)
+                        .background(tokens.accent, buttonShape)
+                        .border(
+                            width = 1.dp,
+                            color = if (pressed && enabled) tokens.accentBottomLip else Color.Transparent,
+                            shape = buttonShape
+                        )
+                        .clickable(
+                            enabled = enabled,
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = onClick
+                        )
+                        .padding(horizontal = 22.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (enabled && !pressed) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 16.dp)
+                                .background(Color(0xE6FFFFFF))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(tokens.accentBottomLip)
+                        )
+                    } else if (enabled) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .align(Alignment.TopCenter)
+                                .background(Color(0x59000000))
+                        )
+                    }
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        androidx.compose.material3.LocalContentColor provides tokens.onAccent
+                    ) {
+                        androidx.compose.material3.ProvideTextStyle(
+                            value = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = tokens.displayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.1).sp
+                            )
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                                content = content
+                            )
+                        }
+                    }
+                }
+            }
+            else -> {
+                Button(
+                    onClick = onClick,
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(height)
+                        .offset(y = if (tokens.isCartoonStyle && pressed && enabled) 2.dp else 0.dp),
+                    shape = buttonShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.accent,
+                        contentColor = tokens.onAccent,
+                        disabledContainerColor = if (tokens.isMintStyle) tokens.bgPill else tokens.accent.copy(alpha = 0.55f),
+                        disabledContentColor = if (tokens.isMintStyle) tokens.textTertiary else tokens.onAccent.copy(alpha = 0.7f)
+                    ),
+                    content = content
+                )
+            }
         }
     }
 }
@@ -641,7 +765,7 @@ fun ThemeSelectorSection(
                         ThemePreviewCard(
                             theme = theme,
                             selected = theme == selectedTheme,
-                            featured = pair.size == 1 && theme == AppTheme.VELORIS,
+                            featured = pair.size == 1 && (theme == AppTheme.VELORIS || theme == AppTheme.MATTE_TACTILE),
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 if (hapticEnabled) {
@@ -651,7 +775,7 @@ fun ThemeSelectorSection(
                             }
                         )
                     }
-                    if (pair.size == 1 && pair.first() != AppTheme.VELORIS) {
+                    if (pair.size == 1 && pair.first() != AppTheme.VELORIS && pair.first() != AppTheme.MATTE_TACTILE) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
@@ -675,6 +799,7 @@ private fun ThemePreviewCard(
             selected -> tokens.accent
             theme == AppTheme.VELORIS -> preview.accentBorderSoft
             theme == AppTheme.DARK_SMOOTH_MINT -> preview.accentBorderSoft
+            theme == AppTheme.MATTE_TACTILE -> preview.borderMedium
             else -> tokens.borderSubtle
         },
         label = "themeCardBorder_${theme.id}"
@@ -682,7 +807,9 @@ private fun ThemePreviewCard(
     val cardBg by animateColorAsState(
         targetValue = when {
             selected && tokens.isMintStyle -> tokens.accentTint
+            selected && tokens.isMatteTactileStyle -> tokens.bgElevated
             selected -> tokens.bgPill
+            tokens.isMatteTactileStyle -> tokens.bgCard
             else -> tokens.bgElevated
         },
         label = "themeCardBg_${theme.id}"
@@ -698,6 +825,7 @@ private fun ThemePreviewCard(
     val cardCorner = when {
         tokens.isVelorisStyle || theme == AppTheme.VELORIS -> 16.dp
         tokens.isMintStyle || theme == AppTheme.DARK_SMOOTH_MINT -> 24.dp
+        tokens.isMatteTactileStyle || theme == AppTheme.MATTE_TACTILE -> 24.dp
         else -> 22.dp
     }
 
@@ -778,16 +906,24 @@ private fun ThemePreviewCard(
                             modifier = Modifier
                                 .size(6.dp)
                                 .background(
-                                    if (preview.isVelorisStyle) preview.accentCream else preview.pastelMint,
+                                    when {
+                                        preview.isVelorisStyle -> preview.accentCream
+                                        preview.isMatteTactileStyle -> Color(0xFF3A3E44)
+                                        else -> preview.pastelMint
+                                    },
                                     CircleShape
                                 )
                         )
-                        if (preview.isCartoonStyle || preview.isVelorisStyle) {
+                        if (preview.isCartoonStyle || preview.isVelorisStyle || preview.isMatteTactileStyle) {
                             Box(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .background(
-                                        if (preview.isVelorisStyle) preview.accentMuted else preview.pastelLilac,
+                                        when {
+                                            preview.isVelorisStyle -> preview.accentMuted
+                                            preview.isMatteTactileStyle -> Color(0xFF3A3E44)
+                                            else -> preview.pastelLilac
+                                        },
                                         CircleShape
                                     )
                             )
@@ -864,6 +1000,36 @@ private fun ThemePreviewCard(
                                 color = preview.onAccent
                             )
                         }
+                    } else if (featured && preview.isMatteTactileStyle) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Aa Nunito · Matte",
+                                fontFamily = preview.displayFontFamily,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = preview.textPrimary
+                            )
+                            Text(
+                                text = "Graphite · Soft UI · Zero Glow",
+                                fontFamily = preview.monoFontFamily,
+                                fontSize = 7.8.sp,
+                                color = preview.textSecondary
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(preview.accent, CircleShape)
+                                .padding(horizontal = 11.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "Matte",
+                                fontFamily = preview.displayFontFamily,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = preview.onAccent
+                            )
+                        }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Box(
@@ -914,7 +1080,7 @@ private fun ThemePreviewCard(
                 Text(
                     text = theme.label,
                     fontFamily = when (theme) {
-                        AppTheme.VELORIS, AppTheme.DARK_SMOOTH_MINT -> preview.displayFontFamily
+                        AppTheme.VELORIS, AppTheme.DARK_SMOOTH_MINT, AppTheme.MATTE_TACTILE -> preview.displayFontFamily
                         else -> MaterialTheme.typography.titleSmall.fontFamily
                     },
                     fontSize = 14.sp,

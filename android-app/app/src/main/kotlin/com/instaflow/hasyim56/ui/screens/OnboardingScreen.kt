@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -101,6 +102,7 @@ fun OnboardingScreen(
                 cornerRadius = when {
                     tokens.isVelorisStyle -> 22.dp
                     tokens.isMintStyle -> 26.dp
+                    tokens.isMatteTactileStyle -> 26.dp
                     else -> 32.dp
                 },
                 highlighted = true,
@@ -116,17 +118,38 @@ fun OnboardingScreen(
                             Box(
                                 modifier = Modifier
                                     .size(9.dp)
-                                    .background(if (tokens.isVelorisStyle || tokens.isMintStyle) tokens.accent else tokens.pastelMint, CircleShape)
+                                    .background(
+                                        when {
+                                            tokens.isVelorisStyle || tokens.isMintStyle -> tokens.accent
+                                            tokens.isMatteTactileStyle -> Color(0xFF3A3E44)
+                                            else -> tokens.pastelMint
+                                        },
+                                        CircleShape
+                                    )
                             )
                             Box(
                                 modifier = Modifier
                                     .size(9.dp)
-                                    .background(if (tokens.isVelorisStyle || tokens.isMintStyle) tokens.accentCream else tokens.pastelLilac, CircleShape)
+                                    .background(
+                                        when {
+                                            tokens.isVelorisStyle || tokens.isMintStyle -> tokens.accentCream
+                                            tokens.isMatteTactileStyle -> Color(0xFF3A3E44)
+                                            else -> tokens.pastelLilac
+                                        },
+                                        CircleShape
+                                    )
                             )
                             Box(
                                 modifier = Modifier
                                     .size(9.dp)
-                                    .background(if (tokens.isVelorisStyle || tokens.isMintStyle) tokens.accentMuted else tokens.pastelPeach, CircleShape)
+                                    .background(
+                                        when {
+                                            tokens.isVelorisStyle || tokens.isMintStyle -> tokens.accentMuted
+                                            tokens.isMatteTactileStyle -> Color(0xFF3A3E44)
+                                            else -> tokens.pastelPeach
+                                        },
+                                        CircleShape
+                                    )
                             )
                         }
                         val badgeShape = when {

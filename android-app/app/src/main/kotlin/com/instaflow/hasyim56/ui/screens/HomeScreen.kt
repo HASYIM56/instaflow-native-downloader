@@ -331,6 +331,7 @@ fun HomeScreen(
                 cornerRadius = when {
                     tokens.isVelorisStyle -> 18.dp
                     tokens.isMintStyle -> 26.dp
+                    tokens.isMatteTactileStyle -> 26.dp
                     else -> 28.dp
                 }
             ) {
@@ -370,6 +371,7 @@ fun HomeScreen(
                                     when {
                                         tokens.isVelorisStyle -> tokens.accentTintSoft
                                         tokens.isMintStyle -> tokens.accentTint
+                                        tokens.isMatteTactileStyle -> tokens.bgElevated
                                         else -> tokens.bgPill
                                     }
                                 )
@@ -422,10 +424,15 @@ fun HomeScreen(
                         focusedContainerColor = when {
                             tokens.isVelorisStyle -> tokens.bgVoid
                             tokens.isMintStyle -> tokens.bgCardHover
+                            tokens.isMatteTactileStyle -> tokens.bgVoid
                             else -> tokens.bgElevated
                         },
-                        unfocusedContainerColor = if (tokens.isVelorisStyle) tokens.bgVoid else tokens.bgElevated,
-                        focusedBorderColor = if (tokens.isMintStyle) tokens.accentBorder else tokens.accent,
+                        unfocusedContainerColor = if (tokens.isVelorisStyle || tokens.isMatteTactileStyle) tokens.bgVoid else tokens.bgElevated,
+                        focusedBorderColor = when {
+                            tokens.isMintStyle -> tokens.accentBorder
+                            tokens.isMatteTactileStyle -> tokens.borderMedium
+                            else -> tokens.accent
+                        },
                         unfocusedBorderColor = tokens.borderSubtle,
                         focusedTextColor = tokens.textPrimary,
                         unfocusedTextColor = tokens.textPrimary,
@@ -1070,6 +1077,7 @@ fun HomeScreen(
             when {
                 tokens.isVelorisStyle -> 18.dp
                 tokens.isMintStyle -> 26.dp
+                tokens.isMatteTactileStyle -> 26.dp
                 else -> 28.dp
             }
         )

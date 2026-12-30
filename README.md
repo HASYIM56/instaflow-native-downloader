@@ -391,7 +391,6 @@ Automated workflows live in [`.github/workflows/`](.github/workflows/):
 | [`deps-update.yml`](.github/workflows/deps-update.yml) | Weekly cron (Mon 03:00 UTC), Manual | Runs compatibility/EOL/security audit via `tools/dep_compatibility_audit.py` |
 | [`update-download-badge.yml`](.github/workflows/update-download-badge.yml) | Release events, every 6h cron, Manual | Aggregates historical `debug.apk` download counts into `.github/badges/total-downloads.svg` |
 | [`update-screenshot-gallery.yml`](.github/workflows/update-screenshot-gallery.yml) | Push to `docs/screenshots/**`, Manual | Rebuilds `docs/screenshots/README.md` via `docs/screenshots/generate_gallery.py` |
-| [`ai-cleared.yml`](.github/workflows/ai-cleared.yml) | Manual (`workflow_dispatch`) | Optional deep-cleaned repository ZIP export utility |
 
 **Go Backend Container (`backend/Dockerfile`):**
 

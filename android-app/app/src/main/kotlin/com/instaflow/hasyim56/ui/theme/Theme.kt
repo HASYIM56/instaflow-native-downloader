@@ -99,6 +99,7 @@ val NunitoFontFamily = FontFamily(
  * - Dark Silver (#0D0D10 smoky base, #141418 card, #E6E8ED metallic silver, pastel accents)
  * - Veloris Obsidian Gold (#070709 pure obsidian base, #101014 tonal surface, #E5BE5C/#C99A34 metallic gold accents, Bricolage Grotesque & IBM Plex Mono)
  * - Dark Smooth Mint (#000000 absolute black base, #0B0D0E/#111416/#171C1E soft dark tonal ladder, #8AD6BE controlled mint accent, Nunito & Plus Jakarta Sans)
+ * - Matte Tactile (#131416 sunken, #161719 canvas, #1E2023 surface, #25272B elevated, #ECEEF0 matte pill accent, Nunito rounded typography, zero glow)
  */
 data class MochiThemeTokens(
     val theme: AppTheme,
@@ -131,6 +132,7 @@ data class MochiThemeTokens(
     val isCartoonStyle: Boolean = false,
     val isVelorisStyle: Boolean = false,
     val isMintStyle: Boolean = false,
+    val isMatteTactileStyle: Boolean = false,
     val badgeLabel: String = "Theme",
     val accentCream: Color = accentSoft,
     val accentGold: Color = accent,
@@ -378,6 +380,59 @@ object MochiPalettes {
         monoFontFamily = JetBrainsMonoFontFamily
     )
 
+    val MatteTactile = MochiThemeTokens(
+        theme = AppTheme.MATTE_TACTILE,
+        // Strictly matte dark charcoal & graphite surface ladder — zero neon, zero glow
+        bgVoid = Color(0xFF131416),       // --bg-sunken
+        bgBase = Color(0xFF161719),       // --bg-canvas
+        bgElevated = Color(0xFF25272B),   // --bg-elevated
+        bgCard = Color(0xFF1E2023),       // --bg-surface
+        bgCardHover = Color(0xFF2A2D32),  // --bg-elevated-hover
+        bgPill = Color(0xFF25272B),       // --bg-elevated
+        bgGlass = Color(0xE0161719),      // rgba(22, 23, 25, 0.88)
+        bgGlassStrong = Color(0xF0161719),
+        // High-contrast monochrome matte pill accents
+        accent = Color(0xFFECEEF0),       // --bg-pill-active
+        accentSoft = Color(0xFFD8DCE0),
+        accentCream = Color(0xFFF5F6F7),  // primary pill hover
+        accentGold = Color(0xFFA0A5AC),   // --text-secondary
+        accentMuted = Color(0xFF8A9099),
+        accentTint = Color(0x14ECEEF0),
+        accentTintSoft = Color(0x0CECEEF0),
+        accentBorder = Color(0x29ECEEF0),
+        accentBorderSoft = Color(0x1CECEEF0),
+        onAccent = Color(0xFF161719),     // --text-inverse
+        // Calm matte neutral typography
+        textPrimary = Color(0xFFECEEF0),  // --text-primary
+        textSecondary = Color(0xFFA0A5AC), // --text-secondary
+        textTertiary = Color(0xFF6C727A), // --text-muted
+        // Crisp hairline borders & tactile inner highlight/shadow lips
+        borderSubtle = Color(0x0FFFFFFF), // rgba(255, 255, 255, 0.06)
+        borderMedium = Color(0x1CFFFFFF), // rgba(255, 255, 255, 0.11)
+        borderStrong = Color(0x2EFFFFFF),
+        innerHighlight = Color(0x14FFFFFF), // rgba(255, 255, 255, 0.08)
+        // Muted matte semantic accents matching prototype toast dots (zero neon)
+        success = Color(0xFFC7D1C9),
+        warning = Color(0xFFC9C0AE),
+        error = Color(0xFFD69A9A),
+        blobTint = Color.Transparent,     // zero ambient glow/blobs
+        accentBottomLip = Color(0x2E000000), // rgba(0, 0, 0, 0.18)
+        cardShadowLip = Color(0x73000000),   // rgba(0, 0, 0, 0.45) --border-sunken
+        pastelMint = Color(0xFFC7D1C9),
+        pastelLilac = Color(0xFFA0A5AC),
+        pastelPeach = Color(0xFFC9C0AE),
+        pastelSky = Color(0xFFD8DCE0),
+        isCartoonStyle = false,
+        isVelorisStyle = false,
+        isMintStyle = false,
+        isMatteTactileStyle = true,
+        badgeLabel = "Matte",
+        // Uses bundled offline Nunito static TTFs (Quicksand TTF is not bundled in res/font/)
+        displayFontFamily = NunitoFontFamily,
+        bodyFontFamily = NunitoFontFamily,
+        monoFontFamily = JetBrainsMonoFontFamily
+    )
+
     fun forTheme(theme: AppTheme): MochiThemeTokens = when (theme) {
         AppTheme.PITCH_BLACK -> PitchBlack
         AppTheme.SOFT_CHARCOAL -> SoftCharcoal
@@ -385,6 +440,7 @@ object MochiPalettes {
         AppTheme.DARK_SILVER -> DarkSilver
         AppTheme.VELORIS -> Veloris
         AppTheme.DARK_SMOOTH_MINT -> DarkSmoothMint
+        AppTheme.MATTE_TACTILE -> MatteTactile
     }
 }
 
@@ -402,25 +458,32 @@ private fun MochiThemeTokens.toColorScheme() = if (isDark) {
         primaryContainer = when {
             isVelorisStyle -> accentTint
             isMintStyle -> accentTint
+            isMatteTactileStyle -> bgElevated
             else -> bgPill
         },
         onPrimaryContainer = when {
             isVelorisStyle -> accentCream
             isMintStyle -> accent
+            isMatteTactileStyle -> textPrimary
             else -> accentSoft
         },
         secondary = accentSoft,
         onSecondary = onAccent,
-        secondaryContainer = if (isMintStyle) bgCardHover else bgElevated,
+        secondaryContainer = if (isMintStyle || isMatteTactileStyle) bgCardHover else bgElevated,
         onSecondaryContainer = textPrimary,
         tertiary = accentGold,
         onTertiary = onAccent,
         tertiaryContainer = when {
             isVelorisStyle -> accentTintSoft
             isMintStyle -> accentTintSoft
+            isMatteTactileStyle -> bgElevated
             else -> bgElevated
         },
-        onTertiaryContainer = if (isMintStyle) accentCream else accentSoft,
+        onTertiaryContainer = when {
+            isMintStyle -> accentCream
+            isMatteTactileStyle -> textSecondary
+            else -> accentSoft
+        },
         background = bgBase,
         onBackground = textPrimary,
         surface = bgCard,
@@ -758,6 +821,101 @@ private val DarkSmoothMintShapes = Shapes(
     extraLarge = RoundedCornerShape(30.dp)
 )
 
+// Matte Tactile Soft UI typography: offline Nunito rounded family with prototype proportions
+// (headings: -0.015em letter-spacing, ~1.22 line-height; body: ~1.6 line-height)
+private val MatteTactileTypography = Typography(
+    displaySmall = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.45).sp
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 27.sp,
+        letterSpacing = (-0.33).sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        lineHeight = 24.5.sp,
+        letterSpacing = (-0.3).sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.27).sp
+    ),
+    titleMedium = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 16.sp,
+        lineHeight = 20.sp,
+        letterSpacing = (-0.24).sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.5.sp,
+        lineHeight = 18.sp,
+        letterSpacing = (-0.2).sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.5.sp,
+        lineHeight = 25.sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.5.sp,
+        lineHeight = 23.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 21.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        letterSpacing = 0.05.sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = NunitoFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = JetBrainsMonoFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.25.sp,
+        fontFeatureSettings = "tnum"
+    )
+)
+
+// Matte Tactile Soft UI radii (--radius-sm: 14px, --radius-md: 20px, --radius-lg: 26px)
+private val MatteTactileShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(30.dp)
+)
+
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -789,6 +947,7 @@ fun InstaFlowTheme(
             window.navigationBarColor = when {
                 tokens.isVelorisStyle -> tokens.bgGlassStrong.toArgb()
                 tokens.isMintStyle -> tokens.bgGlassStrong.toArgb()
+                tokens.isMatteTactileStyle -> tokens.bgBase.toArgb()
                 else -> tokens.bgElevated.toArgb()
             }
             val controller = WindowCompat.getInsetsController(window, view)
@@ -803,11 +962,13 @@ fun InstaFlowTheme(
             typography = when {
                 tokens.isVelorisStyle -> VelorisTypography
                 tokens.isMintStyle -> DarkSmoothMintTypography
+                tokens.isMatteTactileStyle -> MatteTactileTypography
                 else -> MochiTypography
             },
             shapes = when {
                 tokens.isVelorisStyle -> VelorisShapes
                 tokens.isMintStyle -> DarkSmoothMintShapes
+                tokens.isMatteTactileStyle -> MatteTactileShapes
                 else -> MochiShapes
             },
             content = content

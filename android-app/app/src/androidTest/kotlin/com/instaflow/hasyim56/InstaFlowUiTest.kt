@@ -594,6 +594,102 @@ class InstaFlowUiTest {
         composeRule.waitForIdle()
     }
 
+    @Test
+    fun themeSelectorSelectsMatteTactileAndSwitchesBackToLegacyThemes() {
+        val picked = mutableListOf<com.instaflow.hasyim56.domain.model.AppTheme>()
+        var activeTheme by mutableStateOf(com.instaflow.hasyim56.domain.model.AppTheme.PITCH_BLACK)
+
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = activeTheme.isDark, themeId = activeTheme.id) {
+                com.instaflow.hasyim56.ui.theme.ThemeSelectorSection(
+                    selectedTheme = activeTheme,
+                    onThemeSelected = {
+                        picked.add(it)
+                        activeTheme = it
+                    }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("theme_option_matte_tactile").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("theme_option_pitch").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("theme_option_light").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(
+            listOf(
+                com.instaflow.hasyim56.domain.model.AppTheme.MATTE_TACTILE,
+                com.instaflow.hasyim56.domain.model.AppTheme.PITCH_BLACK,
+                com.instaflow.hasyim56.domain.model.AppTheme.MINIMAL_WHITE
+            ),
+            picked
+        )
+    }
+
+    @Test
+    fun matteTactileThemeRendersChromeButtonsAndHomeStatesCleanly() {
+        var homeState by mutableStateOf(
+            HomeUiState(
+                urlInput = "https://www.instagram.com/reel/Matte01/",
+                isInspecting = false
+            )
+        )
+        var actionClicks = 0
+
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true, themeId = "matte_tactile") {
+                androidx.compose.foundation.layout.Column {
+                    com.instaflow.hasyim56.ui.navigation.InstaFlowTopAppBar(
+                        title = "Home",
+                        scrolled = true,
+                        onToggleTheme = {},
+                        onOpenSettings = {}
+                    )
+                    com.instaflow.hasyim56.ui.theme.TactileActionButton(
+                        enabled = false,
+                        onClick = { actionClicks++ }
+                    ) {
+                        androidx.compose.material3.Text("Disabled Pill")
+                    }
+                    Box(modifier = Modifier.height(420.dp)) {
+                        HomeScreen(
+                            state = homeState,
+                            autoPreview = true,
+                            onUrlChanged = {},
+                            onInspectClicked = {},
+                            onFormatSelected = {},
+                            onDownloadClicked = {},
+                            onOpenDetails = {}
+                        )
+                    }
+                    com.instaflow.hasyim56.ui.navigation.InstaFlowBottomNavBar(
+                        currentTab = com.instaflow.hasyim56.ui.navigation.AppTab.HOME,
+                        activeDownloadCount = 1,
+                        onSelectTab = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("instaflow_top_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("instaflow_bottom_nav").assertIsDisplayed()
+        composeRule.onNodeWithText("Disabled Pill").assertIsDisplayed().performClick()
+        assertEquals(0, actionClicks)
+
+        composeRule.runOnIdle {
+            homeState = homeState.copy(isInspecting = true, errorMessage = null)
+        }
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            homeState = homeState.copy(isInspecting = false, errorMessage = "Simulated network error")
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Simulated network error").assertIsDisplayed()
+    }
+
     private fun sampleInspectMetadata(postId: String): MediaMetadata = MediaMetadata(
         postId = postId,
         normalizedUrl = "https://www.instagram.com/reel/$postId/",

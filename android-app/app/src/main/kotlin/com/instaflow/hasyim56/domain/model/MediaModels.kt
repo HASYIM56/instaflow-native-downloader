@@ -198,6 +198,12 @@ enum class AppTheme(
         label = "Dark Smooth Mint",
         description = "Absolute black canvas with calm dark tonal layers, controlled mint accents, Nunito & Plus Jakarta Sans",
         isDark = true
+    ),
+    MATTE_TACTILE(
+        id = "matte_tactile",
+        label = "Matte Tactile",
+        description = "Matte dark graphite surfaces with gummy tactile pills, inner highlights, and rounded Nunito typography",
+        isDark = true
     );
 
     companion object {

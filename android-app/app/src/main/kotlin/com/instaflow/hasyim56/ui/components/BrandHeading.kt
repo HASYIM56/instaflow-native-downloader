@@ -101,6 +101,17 @@ fun resolveBrandPalette(tokens: MochiThemeTokens): InstaFlowBrandPalette = when 
         orbBorder = Color(0x368AD6BE),
         orbHalo = Color(0x188AD6BE)
     )
+    tokens.isMatteTactileStyle -> InstaFlowBrandPalette(
+        instaGradient = listOf(Color(0xFFECEEF0), Color(0xFFD8DCE0), Color(0xFFA0A5AC)),
+        instaGlow = Color.Transparent,
+        flowGradient = listOf(Color(0xFFECEEF0), Color(0xFFA0A5AC)),
+        flowGlow = Color.Transparent,
+        subtextMuted = Color(0xFF6C727A),
+        ambientCore = Color.Transparent,
+        ambientMid = Color.Transparent,
+        orbBorder = Color(0x1CFFFFFF),
+        orbHalo = Color.Transparent
+    )
     tokens.isDark -> InstaFlowBrandPalette(
         instaGradient = listOf(Color(0xFFFFFFFF), Color(0xFFEEF1F6), Color(0xFFD4D8E0)),
         instaGlow = Color(0x1FFFFFFF),

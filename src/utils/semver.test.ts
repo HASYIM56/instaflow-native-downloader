@@ -50,3 +50,27 @@ test('handles prerelease and build metadata per SemVer 2.0.0', () => {
   const z2 = parseSemanticVersion('1.0.0-build.2.9')!;
   assert.ok(compareSemanticVersions(z2, z1) > 0);
 });
+
+test('parses and compares vendor dot-suffix versions like 1.2.1.h56', () => {
+  const local = parseSemanticVersion('1.2.1.h56');
+  const tagged = parseSemanticVersion('v1.2.1.h56');
+  const withPre = parseSemanticVersion('v1.2.1.h56-build.12');
+  const withMeta = parseSemanticVersion('1.2.1.h56+meta');
+
+  assert.deepEqual(local, tagged);
+  assert.equal(local?.major, 1);
+  assert.equal(local?.minor, 2);
+  assert.equal(local?.patch, 1);
+  assert.equal(local?.buildMetadata, 'h56');
+  assert.equal(formatDisplayTag(local), 'v1.2.1');
+  assert.deepEqual(withPre?.preRelease, ['build', '12']);
+  assert.equal(withMeta?.buildMetadata, 'h56.meta');
+
+  assert.equal(parseSemanticVersion('1.2.1.4'), null);
+  assert.equal(parseSemanticVersion('1.2.h56'), null);
+
+  assert.equal(isNewerVersion('v1.2.2', '1.2.1.h56'), true);
+  assert.equal(isNewerVersion('v1.3.0', 'v1.2.1.h56'), true);
+  assert.equal(isNewerVersion('v1.2.1', '1.2.1.h56'), false);
+  assert.equal(isNewerVersion('v1.2.0', '1.2.1.h56'), false);
+});

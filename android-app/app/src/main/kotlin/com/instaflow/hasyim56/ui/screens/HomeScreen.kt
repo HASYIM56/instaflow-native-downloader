@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,10 +50,18 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,10 +70,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,6 +97,44 @@ import com.instaflow.hasyim56.ui.theme.TactileSurfaceCard
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.ceil
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/**
+ * Computes the target scroll offset needed to bring the Download button fully into view
+ * inside the scrollable Home viewport.
+ *
+ * Returns `null` when layout is unmeasured, the button is already completely visible
+ * (including [bottomMarginPx]), or the target equals [currentScrollPx].
+ */
+internal fun computeDownloadAutoScrollTarget(
+    currentScrollPx: Int,
+    maxScrollPx: Int,
+    viewportTopRootPx: Float,
+    viewportHeightPx: Int,
+    targetTopRootPx: Float,
+    targetBottomRootPx: Float,
+    bottomMarginPx: Int
+): Int? {
+    if (viewportHeightPx <= 0 || maxScrollPx <= 0) return null
+    val viewportBottomRootPx = viewportTopRootPx + viewportHeightPx.toFloat()
+    val requiredBottomPx = targetBottomRootPx + bottomMarginPx.toFloat()
+    val isFullyVisible = targetTopRootPx >= viewportTopRootPx && requiredBottomPx <= viewportBottomRootPx
+    if (isFullyVisible) return null
+
+    val rawTarget = when {
+        requiredBottomPx > viewportBottomRootPx -> {
+            currentScrollPx + ceil(requiredBottomPx - viewportBottomRootPx).toInt()
+        }
+        targetTopRootPx < viewportTopRootPx -> {
+            currentScrollPx - ceil(viewportTopRootPx - targetTopRootPx).toInt()
+        }
+        else -> return null
+    }
+    val clamped = rawTarget.coerceIn(0, maxScrollPx)
+    return if (clamped == currentScrollPx) null else clamped
+}
 
 @Composable
 fun HomeScreen(
@@ -112,15 +163,105 @@ fun HomeScreen(
     val haptic = LocalHapticFeedback.current
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
+    val density = LocalDensity.current
     val scrollState = rememberScrollState()
+    val scrollScope = rememberCoroutineScope()
     val isScrolled by remember { derivedStateOf { scrollState.value > 8 } }
+    val bottomMarginPx = remember(density) { with(density) { 20.dp.roundToPx() } }
+
+    var viewportTopRootPx by remember { mutableFloatStateOf(0f) }
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    var downloadBtnTopRootPx by remember { mutableStateOf<Float?>(null) }
+    var downloadBtnBottomRootPx by remember { mutableStateOf<Float?>(null) }
+    var lastAutoScrolledToken by rememberSaveable { mutableIntStateOf(0) }
+    val autoScrollController = remember {
+        object {
+            var job: Job? = null
+            var userDragged: Boolean = false
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            autoScrollController.job?.cancel()
+            autoScrollController.job = null
+        }
+    }
+
+    LaunchedEffect(scrollState.interactionSource) {
+        scrollState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                autoScrollController.userDragged = true
+                autoScrollController.job?.cancel()
+                autoScrollController.job = null
+            }
+        }
+    }
 
     LaunchedEffect(isScrolled) {
         onScrolledChange(isScrolled)
     }
     LaunchedEffect(scrollToTopTrigger) {
         if (scrollToTopTrigger > 0) {
+            autoScrollController.job?.cancel()
+            autoScrollController.job = null
             scrollState.animateScrollTo(0)
+        }
+    }
+    LaunchedEffect(state.metadata != null) {
+        if (state.metadata == null) {
+            downloadBtnTopRootPx = null
+            downloadBtnBottomRootPx = null
+        }
+    }
+    LaunchedEffect(state.inspectSuccessToken, state.isInspecting, state.metadata != null) {
+        if (state.isInspecting || state.metadata == null) {
+            autoScrollController.job?.cancel()
+            autoScrollController.job = null
+            return@LaunchedEffect
+        }
+        val token = state.inspectSuccessToken
+        if (token <= 0 || token == lastAutoScrolledToken) {
+            return@LaunchedEffect
+        }
+        lastAutoScrolledToken = token
+        autoScrollController.userDragged = false
+        autoScrollController.job?.cancel()
+        autoScrollController.job = scrollScope.launch {
+            var lastBottom = Float.NaN
+            var lastMaxScroll = -1
+            var stableFrames = 0
+            // Wait for layout & AnimatedVisibility vertical expansion to settle
+            for (frame in 0 until 45) {
+                withFrameNanos { }
+                if (autoScrollController.userDragged) return@launch
+                val top = downloadBtnTopRootPx
+                val bottom = downloadBtnBottomRootPx
+                val maxScroll = scrollState.maxValue
+                if (top != null && bottom != null && viewportHeightPx > 0) {
+                    if (bottom == lastBottom && maxScroll == lastMaxScroll) {
+                        stableFrames++
+                        if (stableFrames >= 3) break
+                    } else {
+                        lastBottom = bottom
+                        lastMaxScroll = maxScroll
+                        stableFrames = 0
+                    }
+                }
+            }
+            if (autoScrollController.userDragged) return@launch
+            val top = downloadBtnTopRootPx ?: return@launch
+            val bottom = downloadBtnBottomRootPx ?: return@launch
+            val target = computeDownloadAutoScrollTarget(
+                currentScrollPx = scrollState.value,
+                maxScrollPx = scrollState.maxValue,
+                viewportTopRootPx = viewportTopRootPx,
+                viewportHeightPx = viewportHeightPx,
+                targetTopRootPx = top,
+                targetBottomRootPx = bottom,
+                bottomMarginPx = bottomMarginPx
+            ) ?: return@launch
+            scrollState.animateScrollTo(target)
         }
     }
 
@@ -148,6 +289,11 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .testTag("home_scroll_container")
+                .onGloballyPositioned { coords ->
+                    viewportTopRootPx = coords.positionInRoot().y
+                    viewportHeightPx = coords.size.height
+                }
                 .verticalScroll(scrollState)
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -704,6 +850,13 @@ fun HomeScreen(
                                 if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onDownloadClicked()
                             },
+                            modifier = Modifier
+                                .testTag("home_download_button")
+                                .onGloballyPositioned { coords ->
+                                    val topY = coords.positionInRoot().y
+                                    downloadBtnTopRootPx = topY
+                                    downloadBtnBottomRootPx = topY + coords.size.height.toFloat()
+                                },
                             enabled = !state.isStartingDownload,
                             height = 52.dp
                         ) {
@@ -749,7 +902,13 @@ fun HomeScreen(
                         enabled = !state.isStartingDownload,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp),
+                            .height(48.dp)
+                            .testTag("home_download_button")
+                            .onGloballyPositioned { coords ->
+                                val topY = coords.positionInRoot().y
+                                downloadBtnTopRootPx = topY
+                                downloadBtnBottomRootPx = topY + coords.size.height.toFloat()
+                            },
                         shape = if (tokens.isVelorisStyle) RoundedCornerShape(12.dp) else CircleShape,
                         border = if (tokens.isVelorisStyle) BorderStroke(1.dp, tokens.accentBorderSoft) else ButtonDefaults.outlinedButtonBorder(enabled = !state.isStartingDownload),
                         colors = ButtonDefaults.outlinedButtonColors(

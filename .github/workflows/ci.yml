@@ -203,26 +203,30 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest lintDebug -PrequireTinyAsr=true -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
-      - name: Build Debug & Release APKs
+      - name: Build Release APK
         working-directory: android-app
-        run: ./gradlew assembleDebug assembleRelease -PrequireTinyAsr=true -PversionCode=${{ github.run_number }} -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
-      - name: Stage & Verify Consistent debug.apk Output
+        run: ./gradlew assembleRelease -PrequireTinyAsr=true -PversionCode=${{ github.run_number }} -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
+      - name: Stage & Verify Consistent instaflow_release.apk Output
         run: |
           rm -rf android-app/release-assets
           mkdir -p android-app/release-assets
-          DEBUG_APK="android-app/app/build/outputs/apk/debug/app-debug.apk"
-          if [ ! -f "$DEBUG_APK" ]; then
-            DEBUG_APK="$(find android-app/app/build/outputs/apk/debug -maxdepth 2 -type f -name '*.apk' ! -name '*unsigned*' ! -name '*androidTest*' | head -n 1)"
+          RELEASE_APK="android-app/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$RELEASE_APK" ]; then
+            RELEASE_APK="$(find android-app/app/build/outputs/apk/release -maxdepth 2 -type f -name '*.apk' ! -name '*unsigned*' ! -name '*androidTest*' | head -n 1)"
           fi
-          if [ -z "$DEBUG_APK" ] || [ ! -s "$DEBUG_APK" ]; then
-            echo "Error: signed debug APK was not produced or is empty."
+          if [ -z "$RELEASE_APK" ] || [ ! -s "$RELEASE_APK" ]; then
+            if find android-app/app/build/outputs/apk/release -maxdepth 2 -type f -name '*unsigned*.apk' | grep -q .; then
+              echo "Error: only an unsigned release APK was produced. Configure buildTypes.release signingConfig with repository keystore secrets so the APK can pass tools/verify_apk.sh."
+            else
+              echo "Error: signed release APK was not produced or is empty."
+            fi
             exit 1
           fi
-          cp "$DEBUG_APK" android-app/release-assets/debug.apk
-          REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 bash tools/verify_apk.sh android-app/release-assets/debug.apk
+          cp "$RELEASE_APK" android-app/release-assets/instaflow_release.apk
+          REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 bash tools/verify_apk.sh android-app/release-assets/instaflow_release.apk
           ASSET_COUNT="$(find android-app/release-assets -type f | wc -l | tr -d ' ')"
           test "$ASSET_COUNT" -eq 1
-          ls -lh android-app/release-assets/debug.apk
+          ls -lh android-app/release-assets/instaflow_release.apk
       - name: Prepare Release Metadata & Notes
         if: >-
           (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
@@ -230,15 +234,15 @@ jobs:
         id: meta
         run: |
           APP_VERSION="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android-app/app/build.gradle.kts | head -n 1)"
-          APP_VERSION="${APP_VERSION:-1.2.0}"
+          APP_VERSION="${APP_VERSION:-1.2.1.h56}"
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             RELEASE_TAG="${{ github.ref_name }}"
           else
-            RELEASE_TAG="v${APP_VERSION}-build.${{ github.run_number }}"
+            RELEASE_TAG="v${APP_VERSION#v}-build.${{ github.run_number }}"
           fi
-          SHA256="$(sha256sum android-app/release-assets/debug.apk | awk '{print $1}')"
-          SIZE_HR="$(ls -lh android-app/release-assets/debug.apk | awk '{print $5}')"
-          DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/latest/download/debug.apk"
+          SHA256="$(sha256sum android-app/release-assets/instaflow_release.apk | awk '{print $1}')"
+          SIZE_HR="$(ls -lh android-app/release-assets/instaflow_release.apk | awk '{print $5}')"
+          DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/latest/download/instaflow_release.apk"
           RELEASE_URL="https://github.com/${{ github.repository }}/releases/tag/${RELEASE_TAG}"
 
           {
@@ -253,14 +257,14 @@ jobs:
           cat <<EOF > "${{ runner.temp }}/release-notes.md"
           ## InstaFlow ${RELEASE_TAG}
 
-          [![Download debug.apk](https://img.shields.io/badge/Download-debug.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10)](${DOWNLOAD_URL})
+          [![Download instaflow_release.apk](https://img.shields.io/badge/Download-instaflow__release.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10)](${DOWNLOAD_URL})
 
-          - **Asset**: \`debug.apk\` (\`${SIZE_HR}\`)
+          - **Asset**: \`instaflow_release.apk\` (\`${SIZE_HR}\`)
           - **SHA-256**: \`${SHA256}\`
-          - **Direct Download**: [debug.apk](${DOWNLOAD_URL})
+          - **Direct Download**: [instaflow_release.apk](${DOWNLOAD_URL})
           - **Commit**: \`${{ github.sha }}\`
           EOF
-      - name: Publish GitHub Release (debug.apk only)
+      - name: Publish GitHub Release (instaflow_release.apk only)
         if: >-
           (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
           github.event_name == 'workflow_dispatch'
@@ -270,10 +274,10 @@ jobs:
           TAG="${{ steps.meta.outputs.tag }}"
           NOTES_FILE="${{ runner.temp }}/release-notes.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "android-app/release-assets/debug.apk#debug.apk" --clobber
+            gh release upload "$TAG" "android-app/release-assets/instaflow_release.apk#instaflow_release.apk" --clobber
             gh release edit "$TAG" --title "InstaFlow ${TAG}" --notes-file "$NOTES_FILE" --latest
           else
-            gh release create "$TAG" "android-app/release-assets/debug.apk#debug.apk" \
+            gh release create "$TAG" "android-app/release-assets/instaflow_release.apk#instaflow_release.apk" \
               --title "InstaFlow ${TAG}" \
               --notes-file "$NOTES_FILE" \
               --latest
@@ -281,14 +285,14 @@ jobs:
           ASSETS="$(gh release view "$TAG" --json assets -q '.assets[].name')"
           echo "Published release assets:"
           echo "$ASSETS"
-          test "$ASSETS" = "debug.apk"
+          test "$ASSETS" = "instaflow_release.apk"
           rm -rf android-app/release-assets
       - name: Update GitHub Release Badge SVG
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           LABEL="RELEASE"
-          VALUE="${TAG} · debug.apk"
+          VALUE="${TAG} · instaflow_release.apk"
           python3 - "$LABEL" "$VALUE" <<'PYEOF'
           import sys, html
           label, value = sys.argv[1], sys.argv[2]
@@ -338,11 +342,11 @@ jobs:
             echo "### Release Published: \`${{ steps.meta.outputs.tag }}\`"
             echo ""
             echo "- **Release Page**: ${{ steps.meta.outputs.release_url }}"
-            echo "- **Direct \`debug.apk\` Download**: ${{ steps.meta.outputs.download_url }}"
+            echo "- **Direct \`instaflow_release.apk\` Download**: ${{ steps.meta.outputs.download_url }}"
             echo "- **Size**: \`${{ steps.meta.outputs.size }}\`"
             echo "- **SHA-256**: \`${{ steps.meta.outputs.sha256 }}\`"
             echo ""
             echo '```markdown'
-            echo "[![Download debug.apk](https://img.shields.io/badge/Download-debug.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10)](${{ steps.meta.outputs.download_url }})"
+            echo "[![Download instaflow_release.apk](https://img.shields.io/badge/Download-instaflow__release.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10)](${{ steps.meta.outputs.download_url }})"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

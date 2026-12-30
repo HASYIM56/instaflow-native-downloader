@@ -63,7 +63,8 @@ data class HomeUiState(
     val selectedAudioTrackId: String? = null,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
-    val pendingDuplicatePrompt: DuplicatePromptState? = null
+    val pendingDuplicatePrompt: DuplicatePromptState? = null,
+    val inspectSuccessToken: Int = 0
 )
 
 @HiltViewModel
@@ -188,7 +189,8 @@ class MainViewModel @Inject constructor(
                             metadata = res.data,
                             selectedFormatId = picked,
                             selectedAudioTrackId = pickedAudioTrackId,
-                            statusMessage = "Media information loaded"
+                            statusMessage = "Media information loaded",
+                            inspectSuccessToken = it.inspectSuccessToken + 1
                         )
                     }
                 }

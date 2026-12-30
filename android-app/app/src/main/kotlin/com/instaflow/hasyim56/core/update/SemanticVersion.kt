@@ -75,7 +75,7 @@ data class SemanticVersion(
 
     companion object {
         private val SEMVER_REGEX = Regex(
-            pattern = "^[vV]?(\\d+)\\.(\\d+)(?:\\.(\\d+))?(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$"
+            pattern = "^[vV]?(\\d+)\\.(\\d+)(?:\\.(\\d+)(?:\\.([A-Za-z][0-9A-Za-z-]*))?)?(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$"
         )
 
         /**
@@ -103,8 +103,12 @@ data class SemanticVersion(
             val major = match.groupValues[1].toIntOrNull() ?: return null
             val minor = match.groupValues[2].toIntOrNull() ?: return null
             val patch = match.groupValues[3].ifEmpty { "0" }.toIntOrNull() ?: return null
-            val preRaw = match.groupValues[4]
-            val buildRaw = match.groupValues[5].ifBlank { null }
+            val vendorRaw = match.groupValues[4].ifBlank { null }
+            val preRaw = match.groupValues[5]
+            val metaRaw = match.groupValues[6].ifBlank { null }
+            val buildRaw = listOfNotNull(vendorRaw, metaRaw)
+                .joinToString(".")
+                .ifBlank { null }
 
             val preParts = if (preRaw.isEmpty()) {
                 emptyList()

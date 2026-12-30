@@ -7,7 +7,7 @@ export interface SemanticVersion {
 }
 
 const SEMVER_RE =
-  /^[vV]?(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+  /^[vV]?(\d+)\.(\d+)(?:\.(\d+)(?:\.([A-Za-z][0-9A-Za-z-]*))?)?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 
 export function normalizeVersionTag(raw: string | null | undefined): string {
   if (!raw) return '';
@@ -28,14 +28,17 @@ export function parseSemanticVersion(raw: string | null | undefined): SemanticVe
   if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || !Number.isSafeInteger(patch)) {
     return null;
   }
-  const preRelease = match[4] ? match[4].split('.') : [];
+  const vendorSuffix = match[4] || null;
+  const preRelease = match[5] ? match[5].split('.') : [];
   if (preRelease.some((part) => !part)) return null;
+  const metaSuffix = match[6] || null;
+  const buildMetadata = [vendorSuffix, metaSuffix].filter(Boolean).join('.') || null;
   return {
     major,
     minor,
     patch,
     preRelease,
-    buildMetadata: match[5] || null,
+    buildMetadata,
   };
 }
 

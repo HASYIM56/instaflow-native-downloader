@@ -76,8 +76,31 @@ class SemanticVersionTest {
         assertNull(SemanticVersion.parse("latest"))
         assertNull(SemanticVersion.parse("release-2026"))
         assertNull(SemanticVersion.parse("vv1.2.3"))
+        assertNull(SemanticVersion.parse("1.2.1.4"))
+        assertNull(SemanticVersion.parse("1.2.h56"))
         assertFalse(SemanticVersion.isNewer("invalid", "1.0.0"))
         assertFalse(SemanticVersion.isNewer("v2.0.0", "bad"))
+    }
+
+    @Test
+    fun `parses and compares vendor dot-suffix version like 1_2_1_h56`() {
+        val local = SemanticVersion.parse("1.2.1.h56")
+        val tagged = SemanticVersion.parse("v1.2.1.h56")
+        val withBuild = SemanticVersion.parse("v1.2.1.h56-build.12")
+        val withMeta = SemanticVersion.parse("1.2.1.h56+meta")
+
+        assertNotNull(local)
+        assertEquals(local, tagged)
+        assertEquals("h56", local?.buildMetadata)
+        assertEquals("1.2.1+h56", local?.toCanonicalString())
+        assertEquals("v1.2.1", local?.toDisplayTag())
+        assertEquals(listOf("build", "12"), withBuild?.preRelease)
+        assertEquals("h56.meta", withMeta?.buildMetadata)
+
+        assertTrue(SemanticVersion.isNewer("v1.2.2", "1.2.1.h56"))
+        assertTrue(SemanticVersion.isNewer("v1.3.0", "v1.2.1.h56"))
+        assertFalse(SemanticVersion.isNewer("v1.2.1", "1.2.1.h56"))
+        assertFalse(SemanticVersion.isNewer("v1.2.0", "1.2.1.h56"))
     }
 
     @Test

@@ -6,11 +6,11 @@
 
 <!-- Release & Distribution -->
 <p>
-  <a href="https://github.com/HASYIM56/h56-instagram-downloader/releases/latest/download/debug.apk">
-    <img src=".github/badges/release-debug-apk.svg" alt="Latest Debug APK Release" height="24" />
+  <a href="https://github.com/HASYIM56/h56-instagram-downloader/releases/latest/download/instaflow_release.apk">
+    <img src=".github/badges/release-debug-apk.svg" alt="Latest Release APK" height="24" />
   </a>
   <a href="https://github.com/HASYIM56/h56-instagram-downloader/releases">
-    <img src="https://img.shields.io/badge/Download-debug.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10" alt="Download debug.apk" height="24" />
+    <img src="https://img.shields.io/badge/Download-instaflow__release.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10" alt="Download instaflow_release.apk" height="24" />
   </a>
   <a href="https://github.com/HASYIM56/h56-instagram-downloader/actions/workflows/ci.yml">
     <img src="https://github.com/HASYIM56/h56-instagram-downloader/actions/workflows/ci.yml/badge.svg" alt="InstaFlow CI/CD" height="24" />
@@ -23,7 +23,7 @@
 <!-- Core Stack & Versions -->
 <p>
   <a href="android-app/app/build.gradle.kts">
-    <img src="https://img.shields.io/badge/Android-API%2026--35%20%7C%20v1.2.0-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android API 26-35 v1.2.0" />
+    <img src="https://img.shields.io/badge/Android-API%2026--35%20%7C%20v1.2.1.h56-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android API 26-35 v1.2.1.h56" />
   </a>
   <a href="android-app/gradle/libs.versions.toml">
     <img src="https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin 2.0.21" />
@@ -118,7 +118,7 @@
 
 | Channel | Link | Notes |
 | :--- | :--- | :--- |
-| **Direct APK** | [`debug.apk` (Latest Release)](https://github.com/HASYIM56/h56-instagram-downloader/releases/latest/download/debug.apk) | Signed debug APK verified by `tools/verify_apk.sh` |
+| **Direct APK** | [`instaflow_release.apk` (Latest Release)](https://github.com/HASYIM56/h56-instagram-downloader/releases/latest/download/instaflow_release.apk) | Signed release APK (`v1.2.1.h56`) staged and verified by `tools/verify_apk.sh` (requires `buildTypes.release` keystore signing config in CI) |
 | **All Releases** | [GitHub Releases](https://github.com/HASYIM56/h56-instagram-downloader/releases) | Changelogs, SHA-256 digests, and historical builds |
 | **Screenshot Gallery** | [`docs/screenshots/README.md`](docs/screenshots/README.md) | Auto-generated gallery from verified device captures |
 
@@ -127,6 +127,7 @@
 ## Key Features
 
 - **Multi-Platform Media Downloading (Android Native)** — Supports **Instagram** (Reels, Posts, TV, Photos/Carousels via `yt-dlp` and `Instaloader`), **YouTube** (Watch, Shorts, Live, Embed, Music), **TikTok**, and **Facebook** with strict HTTPS URL & SSRF validation.
+- **Inspect Media Auto-Scroll** — After metadata inspection finishes and layout expansion settles, the Native Downloader smoothly scrolls once until the **Download Media** button is visible. It does **not** auto-download, skips scrolling when already visible, never fires on failed/cancelled inspections or recompositions, and immediately yields if the user scrolls manually.
 - **Floating Download Overlay (3 Variants)** — System-level `SYSTEM_ALERT_WINDOW` popup triggered by Android Share (`ACTION_SEND`, including `ClipData` fallback) or foreground clipboard detection, customizable across **Legacy** (XML default), **Media Island**, and **Glass Dock** (Compose liquid glass with Android 12+ blur).
 - **Local Offline AI Subtitle Suite (Default `OFF`)** — Dual ASR engines (**`whisper.cpp` v1.9.6** and optional **TinyASR Lightweight** for Indonesian `id` & English `en` with optional `tinylid` auto-detection), on-device **ML Kit Translation** (`EN <-> ID`), and **FFmpegKit** export for **Hard Subtitle** (burned `.ass`), **Soft Subtitle** (`mov_text` mux), or **Subtitle Only** (`.srt` / `.vtt`).
 - **5 Synchronized Visual Themes** — Switchable in **Settings → Appearance & Theme** across Android Compose and Web Workbench:
@@ -316,15 +317,23 @@ cd backend
 go run ./cmd/server
 ```
 
-### Build & Install Android Debug APK
+### Build & Verify Android Release APK (`v1.2.1.h56`)
 
 ```bash
 cd android-app
-./gradlew assembleDebug -PrequireTinyAsr=true --no-daemon
+./gradlew assembleRelease -PrequireTinyAsr=true --no-daemon
+
+# Gradle output: android-app/app/build/outputs/apk/release/app-release.apk
+# CI stages final artifact as: android-app/release-assets/instaflow_release.apk
+mkdir -p release-assets
+cp app/build/outputs/apk/release/app-release.apk release-assets/instaflow_release.apk
+
 # Verify archive integrity, signature, 16 KB ELF alignment, and TinyASR .so entries
 REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 bash ../tools/verify_apk.sh \
-  app/build/outputs/apk/debug/app-debug.apk
+  release-assets/instaflow_release.apk
 ```
+
+> **Release Signing Note:** `android-app/app/build.gradle.kts` currently defines `signingConfigs.getByName("debug")` only and does **not** configure a `signingConfig` on `buildTypes.release`. Without a release keystore configured, Gradle produces `app-release-unsigned.apk`, which is intentionally rejected by `tools/verify_apk.sh` and CI. Configure a release keystore via secrets before publishing signed `instaflow_release.apk` artifacts.
 
 ### Quick API Health Check
 
@@ -363,8 +372,8 @@ See [`docs/DEVELOPMENT_GUIDE.md`](docs/DEVELOPMENT_GUIDE.md) for branching, Kotl
 | **Android Python** | `python3 -m unittest discover -s android-app/app/src/test/python -p "test_*.py" -v` | `yt-dlp`, `instaloader`, TikTok, Facebook, audit regressions |
 | **Repo Automation Python** | `python3 -m unittest discover -s tests -p "test_*.py" -v` | Gallery generator, badge updater, dependency auditor, AI-cleared export |
 | **Go Backend** | `cd backend && go test -race -v ./...` | URL/SSRF validator, biometric auth, REST handlers |
-| **Android JVM & Lint** | `cd android-app && ./gradlew testDebugUnitTest lintDebug -PrequireTinyAsr=true --no-daemon` | ViewModel/Repo/Worker, Floating UI, Whisper/TinyASR, FFmpeg, Translation, Exporter |
-| **Android UI** | `cd android-app && ./gradlew connectedDebugAndroidTest` | Room DAO, Compose UI, Floating customization & cross-platform tests |
+| **Android JVM & Lint** | `cd android-app && ./gradlew testDebugUnitTest lintDebug -PrequireTinyAsr=true --no-daemon` | ViewModel/Repo/Worker, `HomeInspectAutoScrollTest`, SemVer (`1.2.1.h56`), Floating UI, Whisper/TinyASR, FFmpeg, Translation, Exporter |
+| **Android UI** | `cd android-app && ./gradlew connectedDebugAndroidTest` | Room DAO, `InstaFlowUiTest` (including Inspect Media auto-scroll regressions), Floating customization & cross-platform tests |
 
 ---
 
@@ -374,9 +383,9 @@ Automated workflows live in [`.github/workflows/`](.github/workflows/):
 
 | Workflow | Trigger | Purpose |
 | :--- | :--- | :--- |
-| [`ci.yml`](.github/workflows/ci.yml) | Push (`main`, `v*`), PR, Manual | Builds & tests `web-api`, `go-backend`, and `android-app` (Rust TinyASR + `whisper.cpp` + Gradle + `verify_apk.sh`), stages & publishes `debug.apk` release, updates release badge SVG |
+| [`ci.yml`](.github/workflows/ci.yml) | Push (`main`, `v*`), PR, Manual | Builds & tests `web-api`, `go-backend`, and `android-app` (Rust TinyASR + `whisper.cpp` + Gradle `assembleRelease` + `verify_apk.sh`), stages & publishes `instaflow_release.apk` (`v1.2.1.h56` fallback), updates release badge SVG |
 | [`deps-update.yml`](.github/workflows/deps-update.yml) | Weekly cron (Mon 03:00 UTC), Manual | Runs compatibility/EOL/security audit via `tools/dep_compatibility_audit.py` |
-| [`update-download-badge.yml`](.github/workflows/update-download-badge.yml) | Release events, every 6h cron, Manual | Aggregates cumulative `debug.apk` download counts into `.github/badges/total-downloads.svg` |
+| [`update-download-badge.yml`](.github/workflows/update-download-badge.yml) | Release events, every 6h cron, Manual | Aggregates historical `debug.apk` download counts into `.github/badges/total-downloads.svg` |
 | [`update-screenshot-gallery.yml`](.github/workflows/update-screenshot-gallery.yml) | Push to `docs/screenshots/**`, Manual | Rebuilds `docs/screenshots/README.md` via `docs/screenshots/generate_gallery.py` |
 | [`ai-cleared.yml`](.github/workflows/ai-cleared.yml) | Manual (`workflow_dispatch`) | Optional deep-cleaned repository ZIP export utility |
 

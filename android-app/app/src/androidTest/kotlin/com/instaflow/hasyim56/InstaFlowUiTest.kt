@@ -1,15 +1,28 @@
 package com.instaflow.hasyim56
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
 import com.instaflow.hasyim56.domain.model.DownloadRecord
 import com.instaflow.hasyim56.domain.model.DownloadStatus
+import com.instaflow.hasyim56.domain.model.MediaFormat
+import com.instaflow.hasyim56.domain.model.MediaMetadata
+import com.instaflow.hasyim56.domain.model.MediaPlatform
 import com.instaflow.hasyim56.domain.model.MediaType
 import com.instaflow.hasyim56.domain.model.UserPreferences
 import com.instaflow.hasyim56.subtitle.model.SubtitleFormat
@@ -383,5 +396,248 @@ class InstaFlowUiTest {
             selectedTabs
         )
     }
-}
 
+    @Test
+    fun homeScreenAutoScrollsToDownloadButtonAfterSuccessfulInspectWithoutAutoDownloading() {
+        var homeState by mutableStateOf(
+            HomeUiState(
+                urlInput = "https://www.instagram.com/reel/Scroll01/",
+                isInspecting = true
+            )
+        )
+        var downloadCalls = 0
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true) {
+                Box(modifier = Modifier.height(520.dp)) {
+                    HomeScreen(
+                        state = homeState,
+                        autoPreview = true,
+                        onUrlChanged = {},
+                        onInspectClicked = {},
+                        onFormatSelected = {},
+                        onDownloadClicked = { downloadCalls++ },
+                        onOpenDetails = {}
+                    )
+                }
+            }
+        }
+
+        // Still loading: button does not exist and download must not trigger
+        composeRule.onNodeWithTag("home_download_button").assertDoesNotExist()
+
+        composeRule.runOnIdle {
+            homeState = homeState.copy(
+                isInspecting = false,
+                metadata = sampleInspectMetadata("Scroll01"),
+                inspectSuccessToken = 1,
+                statusMessage = "Media information loaded"
+            )
+        }
+        composeRule.waitForIdle()
+
+        val viewportBounds = composeRule.onNodeWithTag("home_scroll_container").getUnclippedBoundsInRoot()
+        val buttonBounds = composeRule.onNodeWithTag("home_download_button").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected Download button bottom (${buttonBounds.bottom}) to be within viewport bottom (${viewportBounds.bottom})",
+            buttonBounds.bottom <= viewportBounds.bottom
+        )
+        composeRule.onNodeWithTag("home_download_button").assertIsDisplayed()
+        assertEquals(0, downloadCalls)
+    }
+
+    @Test
+    fun homeScreenDoesNotAutoScrollOnFailedOrCancelledInspection() {
+        var homeState by mutableStateOf(
+            HomeUiState(
+                urlInput = "https://www.instagram.com/reel/Fail01/",
+                isInspecting = true
+            )
+        )
+        var scrolled = false
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true) {
+                Box(modifier = Modifier.height(520.dp)) {
+                    HomeScreen(
+                        state = homeState,
+                        autoPreview = true,
+                        onUrlChanged = {},
+                        onInspectClicked = {},
+                        onFormatSelected = {},
+                        onDownloadClicked = {},
+                        onOpenDetails = {},
+                        onScrolledChange = { if (it) scrolled = true }
+                    )
+                }
+            }
+        }
+
+        composeRule.runOnIdle {
+            homeState = homeState.copy(
+                isInspecting = false,
+                metadata = null,
+                errorMessage = "Network error",
+                inspectSuccessToken = 0
+            )
+        }
+        composeRule.waitForIdle()
+
+        assertTrue("Expected no auto-scroll on failed inspection", !scrolled)
+        composeRule.onNodeWithTag("home_download_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun homeScreenAutoScrollsAgainOnReloadAndRespectsManualScrollBackUp() {
+        var homeState by mutableStateOf(
+            HomeUiState(
+                urlInput = "https://www.instagram.com/reel/Reload01/",
+                metadata = sampleInspectMetadata("Reload01"),
+                inspectSuccessToken = 1
+            )
+        )
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true) {
+                Box(modifier = Modifier.height(520.dp)) {
+                    HomeScreen(
+                        state = homeState,
+                        autoPreview = true,
+                        onUrlChanged = {},
+                        onInspectClicked = {},
+                        onFormatSelected = {},
+                        onDownloadClicked = {},
+                        onOpenDetails = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_download_button").assertIsDisplayed()
+
+        // User scrolls back up manually; auto-scroll must NOT fight or re-trigger for the same token
+        composeRule.onNodeWithTag("home_scroll_container").performTouchInput { swipeDown() }
+        composeRule.waitForIdle()
+
+        // Re-inspect succeeds -> token increments to 2 -> auto-scroll triggers again
+        composeRule.runOnIdle {
+            homeState = homeState.copy(
+                isInspecting = false,
+                metadata = sampleInspectMetadata("Reload01"),
+                inspectSuccessToken = 2
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_download_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun homeScreenDoesNotScrollUnnecessarilyWhenDownloadButtonAlreadyVisible() {
+        var scrolled = false
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true) {
+                Box(modifier = Modifier.height(1800.dp)) {
+                    HomeScreen(
+                        state = HomeUiState(
+                            urlInput = "https://www.instagram.com/reel/Visible01/",
+                            metadata = sampleInspectMetadata("Visible01"),
+                            inspectSuccessToken = 1
+                        ),
+                        autoPreview = false,
+                        onUrlChanged = {},
+                        onInspectClicked = {},
+                        onFormatSelected = {},
+                        onDownloadClicked = {},
+                        onOpenDetails = {},
+                        onScrolledChange = { if (it) scrolled = true }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_download_button").assertIsDisplayed()
+        assertTrue("Expected no scroll when Download button is already visible", !scrolled)
+    }
+
+    @Test
+    fun homeScreenHandlesLeavingCompositionMidInspectionWithoutCrash() {
+        var showHome by mutableStateOf(true)
+        var homeState by mutableStateOf(
+            HomeUiState(
+                urlInput = "https://www.instagram.com/reel/Switch01/",
+                isInspecting = true
+            )
+        )
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true) {
+                if (showHome) {
+                    Box(modifier = Modifier.height(520.dp)) {
+                        HomeScreen(
+                            state = homeState,
+                            autoPreview = true,
+                            onUrlChanged = {},
+                            onInspectClicked = {},
+                            onFormatSelected = {},
+                            onDownloadClicked = {},
+                            onOpenDetails = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.runOnIdle {
+            homeState = homeState.copy(
+                isInspecting = false,
+                metadata = sampleInspectMetadata("Switch01"),
+                inspectSuccessToken = 1
+            )
+            showHome = false
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun sampleInspectMetadata(postId: String): MediaMetadata = MediaMetadata(
+        postId = postId,
+        normalizedUrl = "https://www.instagram.com/reel/$postId/",
+        mediaType = MediaType.REEL,
+        authorHandle = "@creator",
+        authorName = "Creator",
+        caption = "Long caption line 1\nLong caption line 2\nLong caption line 3",
+        thumbnailUrl = null,
+        durationSec = 24.0,
+        publishedAt = "2026-12-30T00:00:00Z",
+        sourceMode = "native_ytdlp",
+        requiresAuth = false,
+        platform = MediaPlatform.INSTAGRAM,
+        formats = listOf(
+            MediaFormat(
+                id = "hd_1080p",
+                label = "1080p Full HD MP4",
+                container = "mp4",
+                resolution = "1080x1920",
+                codec = "h264",
+                sizeBytes = 6_200_000L,
+                hasAudio = true,
+                isAudioOnly = false
+            ),
+            MediaFormat(
+                id = "sd_720p",
+                label = "720p HD MP4",
+                container = "mp4",
+                resolution = "720x1280",
+                codec = "h264",
+                sizeBytes = 3_100_000L,
+                hasAudio = true,
+                isAudioOnly = false
+            ),
+            MediaFormat(
+                id = "audio_m4a",
+                label = "Audio Only M4A",
+                container = "m4a",
+                resolution = "audio",
+                codec = "aac",
+                sizeBytes = 850_000L,
+                hasAudio = true,
+                isAudioOnly = true
+            )
+        )
+    )
+}

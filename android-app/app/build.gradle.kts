@@ -21,7 +21,7 @@ android {
         targetSdk = 35
         val ciVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull()?.takeIf { it > 0 }
         versionCode = ciVersionCode ?: 2
-        versionName = "1.2.0"
+        versionName = "1.2.1.h56"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

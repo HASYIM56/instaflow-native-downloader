@@ -234,4 +234,4 @@ jobs:
         working-directory: android-app
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest lintDebug --no-daemon --stacktrace
+          ./gradlew testDebugUnitTest lintDebug -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'true' }}" --no-daemon --stacktrace

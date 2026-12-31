@@ -560,5 +560,119 @@ class GitHubUpdateCheckerTest {
         val res = checker.checkForUpdate(force = true)
         assertTrue(res is UpdateCheckResult.Unavailable)
     }
+
+    @Test
+    fun `compares CI build suffix against currentVersionCode when allowPrerelease is true`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"tag_name":"v1.2.1.h56-build.15","name":"CI Build 15","draft":false,"prerelease":false,"html_url":"https://github.com/example-owner/example-repo/releases/tag/v1.2.1.h56-build.15"}""")
+        )
+        val newerBuildChecker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.1.h56", allowPrerelease = true).copy(currentVersionCode = 10),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = InMemoryUpdateCacheStore()
+        )
+        val newer = newerBuildChecker.checkForUpdate(force = true)
+        assertTrue(newer is UpdateCheckResult.UpdateAvailable)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"tag_name":"v1.2.1.h56-build.10","name":"CI Build 10","draft":false,"prerelease":false,"html_url":"https://github.com/example-owner/example-repo/releases/tag/v1.2.1.h56-build.10"}""")
+        )
+        val sameBuildChecker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.1.h56", allowPrerelease = true).copy(currentVersionCode = 10),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = InMemoryUpdateCacheStore()
+        )
+        val same = sameBuildChecker.checkForUpdate(force = true)
+        assertTrue(same is UpdateCheckResult.UpToDate)
+        assertFalse((same as UpdateCheckResult.UpToDate).isLocalNewer)
+    }
+
+    @Test
+    fun `invalidates cached snapshot when currentVersionCode changes`() = runTest {
+        val now = 2_000_000L
+        val cache = InMemoryUpdateCacheStore()
+        cache.saveSnapshot(
+            com.instaflow.hasyim56.core.update.CachedUpdateSnapshot(
+                repositoryFullName = "example-owner/example-repo",
+                checkedAtEpochMs = now - 1_000L,
+                allowPrerelease = true,
+                checkedVersionName = "1.2.1.h56",
+                checkedVersionCode = 10,
+                release = com.instaflow.hasyim56.core.update.UpdateReleaseInfo(
+                    tagName = "v1.2.1.h56-build.12",
+                    normalizedVersion = "1.2.1-build.12",
+                    displayTag = "v1.2.1-build.12",
+                    title = "Build 12",
+                    description = "Cached",
+                    publishedAt = null,
+                    htmlUrl = "https://github.com/example-owner/example-repo/releases/tag/v1.2.1.h56-build.12"
+                )
+            )
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"tag_name":"v1.2.1.h56-build.12","name":"Build 12","draft":false,"prerelease":false,"html_url":"https://github.com/example-owner/example-repo/releases/tag/v1.2.1.h56-build.12"}""")
+        )
+        val checker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.1.h56", allowPrerelease = true).copy(currentVersionCode = 12),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = cache,
+            checkIntervalMs = 60_000L,
+            clockMs = { now }
+        )
+        val res = checker.checkForUpdate(force = false)
+        assertTrue(res is UpdateCheckResult.UpToDate)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `classifies unconfigured, parse error, and HTTP error kinds accurately`() = runTest {
+        val unconfigured = GitHubUpdateChecker(
+            metadata = testMetadata().copy(owner = "", repoName = "", repoUrl = ""),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = InMemoryUpdateCacheStore()
+        )
+        val unconfRes = unconfigured.checkForUpdate(force = true) as UpdateCheckResult.Unavailable
+        assertEquals(com.instaflow.hasyim56.core.update.UpdateErrorKind.REPO_UNCONFIGURED, unconfRes.errorKind)
+
+        server.enqueue(MockResponse().setResponseCode(500))
+        val httpChecker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.0.0"),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = InMemoryUpdateCacheStore(),
+            retryDelayMs = 0L
+        )
+        val httpRes = httpChecker.checkForUpdate(force = true) as UpdateCheckResult.Unavailable
+        assertEquals(com.instaflow.hasyim56.core.update.UpdateErrorKind.HTTP_ERROR, httpRes.errorKind)
+    }
+
+    @Test
+    fun `selectApkForAbis picks matching split APK and falls back to universal`() = runTest {
+        val release = com.instaflow.hasyim56.core.update.UpdateReleaseInfo(
+            tagName = "v1.2.2",
+            normalizedVersion = "1.2.2",
+            displayTag = "v1.2.2",
+            title = "Split Release",
+            description = "ABI split APKs",
+            publishedAt = null,
+            htmlUrl = "https://github.com/example-owner/example-repo/releases/tag/v1.2.2",
+            assets = listOf(
+                com.instaflow.hasyim56.core.update.UpdateAssetInfo("instaflow_arm64_release.apk", "https://example.com/arm64.apk"),
+                com.instaflow.hasyim56.core.update.UpdateAssetInfo("instaflow_arm32_release.apk", "https://example.com/arm32.apk"),
+                com.instaflow.hasyim56.core.update.UpdateAssetInfo("instaflow_x86_64_release.apk", "https://example.com/x86_64.apk"),
+                com.instaflow.hasyim56.core.update.UpdateAssetInfo("instaflow_universal_release.apk", "https://example.com/universal.apk")
+            )
+        )
+        assertEquals("instaflow_arm64_release.apk", release.selectApkForAbis(listOf("arm64-v8a", "armeabi-v7a"))?.name)
+        assertEquals("instaflow_arm32_release.apk", release.selectApkForAbis(listOf("armeabi-v7a"))?.name)
+        assertEquals("instaflow_x86_64_release.apk", release.selectApkForAbis(listOf("x86_64"))?.name)
+        assertEquals("instaflow_universal_release.apk", release.selectApkForAbis(listOf("mips"))?.name)
+    }
 }
+
 

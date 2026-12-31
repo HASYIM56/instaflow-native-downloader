@@ -10,6 +10,7 @@ import com.instaflow.hasyim56.core.update.AppRepositoryMetadata
 import com.instaflow.hasyim56.core.update.AppUpdateUiState
 import com.instaflow.hasyim56.core.update.GitHubUpdateChecker
 import com.instaflow.hasyim56.core.update.UpdateCheckResult
+import com.instaflow.hasyim56.core.update.UpdateErrorKind
 import com.instaflow.hasyim56.domain.duplicate.DuplicateCheckResult
 import com.instaflow.hasyim56.domain.duplicate.DuplicateContentDetector
 import com.instaflow.hasyim56.domain.duplicate.DuplicateMatch
@@ -34,6 +35,7 @@ import com.instaflow.hasyim56.subtitle.model.SubtitleOutputType
 import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
 import com.instaflow.hasyim56.subtitle.model.WhisperModelId
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -510,8 +512,18 @@ class MainViewModel @Inject constructor(
                     statusMessage = if (force) "Memeriksa pembaruan di GitHub…" else it.statusMessage
                 )
             }
-            when (val result = runCatching { updateChecker.checkForUpdate(force = force) }
-                .getOrElse { UpdateCheckResult.Unavailable("Gagal memeriksa pembaruan.") }) {
+            val result = try {
+                updateChecker.checkForUpdate(force = force)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                InstaFlowLog.w("MainViewModel", "Unexpected update check failure", t)
+                UpdateCheckResult.Unavailable(
+                    reason = "Gagal memeriksa pembaruan.",
+                    errorKind = UpdateErrorKind.UNKNOWN
+                )
+            }
+            when (result) {
                 is UpdateCheckResult.UpdateAvailable -> {
                     val normalizedCurrent = com.instaflow.hasyim56.core.update.SemanticVersion
                         .normalizeTag(result.currentVersion)
@@ -525,6 +537,7 @@ class MainViewModel @Inject constructor(
                             latestReleaseTag = result.release.displayTag,
                             isRateLimited = false,
                             fromCache = result.fromCache,
+                            errorKind = UpdateErrorKind.NONE,
                             dismissedTag = if (force) null else updateChecker.getDismissedTag(),
                             lastCheckedEpochMs = updateChecker.getCachedSnapshot()?.checkedAtEpochMs ?: System.currentTimeMillis(),
                             statusMessage = "New Update Available · ${result.release.displayTag} (Installed: v$normalizedCurrent)"
@@ -549,6 +562,7 @@ class MainViewModel @Inject constructor(
                             latestReleaseTag = result.latestVersion,
                             isRateLimited = false,
                             fromCache = result.fromCache,
+                            errorKind = UpdateErrorKind.NONE,
                             lastCheckedEpochMs = updateChecker.getCachedSnapshot()?.checkedAtEpochMs ?: System.currentTimeMillis(),
                             statusMessage = message
                         )
@@ -563,6 +577,7 @@ class MainViewModel @Inject constructor(
                             isLocalNewer = false,
                             isRateLimited = result.rateLimited,
                             fromCache = false,
+                            errorKind = result.errorKind,
                             statusMessage = result.reason
                         )
                     }

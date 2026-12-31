@@ -302,8 +302,8 @@ class HomeInspectAutoScrollTest {
 
         val repoMetadata = AppRepositoryMetadata(
             owner = "HASYIM56",
-            repoName = "h56-instagram-downloader",
-            repoUrl = "https://github.com/HASYIM56/h56-instagram-downloader",
+            repoName = "instaflow-native-downloader",
+            repoUrl = "https://github.com/HASYIM56/instaflow-native-downloader",
             buildConfigPath = "android-app/app/build.gradle.kts",
             workflowDir = ".github/workflows",
             currentVersionName = "1.2.1.h56",

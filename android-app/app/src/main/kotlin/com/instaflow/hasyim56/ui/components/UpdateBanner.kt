@@ -1,5 +1,6 @@
 package com.instaflow.hasyim56.ui.components
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -187,7 +188,7 @@ fun UpdateNotificationBanner(
                                 if (shouldShowTitle) {
                                     append(normalizedTitle)
                                 }
-                                info.primaryAsset?.takeIf { it.sizeBytes > 0L }?.let { asset ->
+                                info.selectApkForAbis(Build.SUPPORTED_ABIS.toList())?.takeIf { it.sizeBytes > 0L }?.let { asset ->
                                     if (isNotEmpty()) append(" · ")
                                     append(asset.name)
                                     append(" (")

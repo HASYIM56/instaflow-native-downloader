@@ -6,14 +6,14 @@
 
 <!-- Release & Distribution -->
 <p>
-  <a href="https://github.com/HASYIM56/h56-instagram-downloader/releases/latest/download/instaflow_release.apk">
-    <img src=".github/badges/release-debug-apk.svg" alt="Latest Release APK" height="24" />
+  <a href="https://github.com/HASYIM56/instaflow-native-downloader/releases/latest/download/instaflow_universal_release.apk">
+    <img src=".github/badges/release-debug-apk.svg" alt="Latest Release APKs" height="24" />
   </a>
-  <a href="https://github.com/HASYIM56/h56-instagram-downloader/releases">
-    <img src="https://img.shields.io/badge/Download-instaflow__release.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10" alt="Download instaflow_release.apk" height="24" />
+  <a href="https://github.com/HASYIM56/instaflow-native-downloader/releases">
+    <img src="https://img.shields.io/badge/Download-ABI%20Split%20APKs-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10" alt="Download InstaFlow Release APKs" height="24" />
   </a>
-  <a href="https://github.com/HASYIM56/h56-instagram-downloader/actions/workflows/ci.yml">
-    <img src="https://github.com/HASYIM56/h56-instagram-downloader/actions/workflows/ci.yml/badge.svg" alt="InstaFlow CI/CD" height="24" />
+  <a href="https://github.com/HASYIM56/instaflow-native-downloader/actions/workflows/ci.yml">
+    <img src="https://github.com/HASYIM56/instaflow-native-downloader/actions/workflows/ci.yml/badge.svg" alt="InstaFlow CI/CD" height="24" />
   </a>
   <a href="#license">
     <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square&logo=gnu&logoColor=white" alt="License GPL-3.0" height="24" />
@@ -62,7 +62,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/HASYIM56/h56-instagram-downloader/releases">
+  <a href="https://github.com/HASYIM56/instaflow-native-downloader/releases">
     <img src=".github/badges/total-downloads.svg" alt="Total App Downloads" height="58" />
   </a>
 </p>
@@ -118,9 +118,14 @@
 
 | Channel | Link | Notes |
 | :--- | :--- | :--- |
-| **Direct APK** | [`instaflow_release.apk` (Latest Release)](https://github.com/HASYIM56/h56-instagram-downloader/releases/latest/download/instaflow_release.apk) | Signed release APK (`v1.2.1.h56`) staged and verified by `tools/verify_apk.sh` (requires `buildTypes.release` keystore signing config in CI) |
-| **All Releases** | [GitHub Releases](https://github.com/HASYIM56/h56-instagram-downloader/releases) | Changelogs, SHA-256 digests, and historical builds |
+| **`arm64-v8a` (Recommended)** | [`instaflow_arm64_release.apk`](https://github.com/HASYIM56/instaflow-native-downloader/releases/latest/download/instaflow_arm64_release.apk) | Modern 64-bit ARM devices (smallest download) |
+| **`armeabi-v7a`** | [`instaflow_arm32_release.apk`](https://github.com/HASYIM56/instaflow-native-downloader/releases/latest/download/instaflow_arm32_release.apk) | Legacy 32-bit ARM devices |
+| **`x86_64`** | [`instaflow_x86_64_release.apk`](https://github.com/HASYIM56/instaflow-native-downloader/releases/latest/download/instaflow_x86_64_release.apk) | 64-bit emulators & ChromeOS/x86_64 |
+| **Universal Fallback** | [`instaflow_universal_release.apk`](https://github.com/HASYIM56/instaflow-native-downloader/releases/latest/download/instaflow_universal_release.apk) | Bundles all supported ABIs (`arm64-v8a`, `armeabi-v7a`, `x86_64`) |
+| **All Releases** | [GitHub Releases](https://github.com/HASYIM56/instaflow-native-downloader/releases) | Changelogs, SHA-256 digests, and historical builds |
 | **Screenshot Gallery** | [`docs/screenshots/README.md`](docs/screenshots/README.md) | Auto-generated gallery from verified device captures |
+
+> **Note:** 32-bit `x86` (`instaflow_x86_release.apk`) is intentionally excluded because Chaquopy 17 and TinyASR (`tools/build_tinyasr_android.sh`) do not support 32-bit `x86`.
 
 ---
 
@@ -242,8 +247,8 @@ Start at [`docs/README.md`](docs/README.md) for guided reading paths, or jump di
 ### 1. Clone Repository
 
 ```bash
-git clone https://github.com/HASYIM56/h56-instagram-downloader.git
-cd h56-instagram-downloader
+git clone https://github.com/HASYIM56/instaflow-native-downloader.git
+cd instaflow-native-downloader
 ```
 
 ### 2. Web Workbench & Express API Server
@@ -317,20 +322,23 @@ cd backend
 go run ./cmd/server
 ```
 
-### Build & Verify Android Release APK (`v1.2.1.h56`)
+### Build & Verify Android ABI-Split Release APKs (`v1.2.1.h56`)
+
+Because Chaquopy 17 does not support Gradle `splits.abi`, split APKs are built per architecture via `-PtargetAbis` and staged non-destructively with `stageReleaseApk`:
 
 ```bash
 cd android-app
-./gradlew assembleRelease -PrequireTinyAsr=true --no-daemon
+# Single-ABI release builds (arm64-v8a, armeabi-v7a, x86_64)
+./gradlew stageReleaseApk -PrequireTinyAsr=true -PtargetAbis=arm64-v8a -PapkOutputName=instaflow_arm64_release.apk --no-daemon
+./gradlew stageReleaseApk -PrequireTinyAsr=true -PtargetAbis=armeabi-v7a -PapkOutputName=instaflow_arm32_release.apk --no-daemon
+./gradlew stageReleaseApk -PrequireTinyAsr=true -PtargetAbis=x86_64 -PapkOutputName=instaflow_x86_64_release.apk --no-daemon
 
-# Gradle output: android-app/app/build/outputs/apk/release/app-release.apk
-# CI stages final artifact as: android-app/release-assets/instaflow_release.apk
-mkdir -p release-assets
-cp app/build/outputs/apk/release/app-release.apk release-assets/instaflow_release.apk
+# Universal fallback APK (arm64-v8a, armeabi-v7a, x86_64)
+./gradlew stageReleaseApk -PrequireTinyAsr=true -PapkOutputName=instaflow_universal_release.apk --no-daemon
 
-# Verify archive integrity, signature, 16 KB ELF alignment, and TinyASR .so entries
-REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 bash ../tools/verify_apk.sh \
-  release-assets/instaflow_release.apk
+# Verify integrity, signature, 16 KB ELF alignment, and TinyASR .so for each ABI
+REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 EXPECTED_ABIS=arm64-v8a \
+  bash ../tools/verify_apk.sh release-assets/instaflow_arm64_release.apk
 ```
 
 > **Release Signing Setup:** `android-app/app/build.gradle.kts` enables V1/V2/V3 signing on `buildTypes.release` automatically when `RELEASE_KEYSTORE_PATH`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD` are provided (via environment variables or `-PreleaseKeystorePath`, `-PreleaseKeystorePassword`, `-PreleaseKeyAlias`, `-PreleaseKeyPassword`). In GitHub Actions:
@@ -387,9 +395,9 @@ Automated workflows live in [`.github/workflows/`](.github/workflows/):
 
 | Workflow | Trigger | Purpose |
 | :--- | :--- | :--- |
-| [`ci.yml`](.github/workflows/ci.yml) | Push (`main`, `v*`), PR, Manual | Builds & tests `web-api`, `go-backend`, and `android-app` (Rust TinyASR + `whisper.cpp` + Gradle `assembleRelease` + `verify_apk.sh`), stages & publishes `instaflow_release.apk` (`v1.2.1.h56` fallback), updates release badge SVG |
+| [`ci.yml`](.github/workflows/ci.yml) | Push (`main`, `v*`), PR, Manual | Builds & tests `web-api`, `go-backend`, and `android-app` (Rust TinyASR + `whisper.cpp` + sequential ABI-split `stageReleaseApk` + `verify_apk.sh` + `analyze_apk_size.py --compare`), publishes 4 APKs (`arm64`, `arm32`, `x86_64`, `universal`) with SHA-256 checksums, updates release badge SVG |
 | [`deps-update.yml`](.github/workflows/deps-update.yml) | Weekly cron (Mon 03:00 UTC), Manual | Runs compatibility/EOL/security audit via `tools/dep_compatibility_audit.py` |
-| [`update-download-badge.yml`](.github/workflows/update-download-badge.yml) | Release events, every 6h cron, Manual | Aggregates historical `debug.apk` download counts into `.github/badges/total-downloads.svg` |
+| [`update-download-badge.yml`](.github/workflows/update-download-badge.yml) | Release events, every 6h cron, Manual | Aggregates cumulative ABI-split + legacy APK download counts into `.github/badges/total-downloads.svg` |
 | [`update-screenshot-gallery.yml`](.github/workflows/update-screenshot-gallery.yml) | Push to `docs/screenshots/**`, Manual | Rebuilds `docs/screenshots/README.md` via `docs/screenshots/generate_gallery.py` |
 
 **Go Backend Container (`backend/Dockerfile`):**

@@ -25,8 +25,8 @@ Panduan lengkap untuk menyiapkan lingkungan lokal, membangun APK Android dengan 
 
 ### 2.1 Clone & Konfigurasi Environment
 ```bash
-git clone https://github.com/HASYIM56/h56-instagram-downloader.git
-cd h56-instagram-downloader
+git clone https://github.com/HASYIM56/instaflow-native-downloader.git
+cd instaflow-native-downloader
 cp .env.example .env
 ```
 
@@ -93,8 +93,13 @@ docker run --rm -p 8080:8080 --env-file .env instaflow-backend
 5. **Verifikasi integritas APK hasil build (termasuk native `.so`, 16 KB alignment, dan Chaquopy):**
    ```bash
    cd ..
+   # Untuk APK universal (semua ABI):
    REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 \
-     bash tools/verify_apk.sh android-app/app/build/outputs/apk/debug/app-debug.apk
+     bash tools/verify_apk.sh android-app/release-assets/instaflow_universal_release.apk
+
+   # Untuk APK single-ABI (contoh arm64-v8a; x86 tidak didukung Chaquopy 17 / TinyASR):
+   REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 EXPECTED_ABIS=arm64-v8a \
+     bash tools/verify_apk.sh android-app/release-assets/instaflow_arm64_release.apk
    ```
 
 ---
@@ -131,11 +136,11 @@ Dependensi inti Android sengaja di-pin sebagai **satu jalur terkoordinasi** pada
 
 | Workflow | Trigger | Fungsi Utama |
 | --- | --- | --- |
-| **`ci.yml`** (*InstaFlow CI/CD*) | `push` (`main`, tag `v*`), `pull_request` (`main`), `workflow_dispatch` | 3 job berurutan: `web-api` (Node 22 + FFmpeg + lint/test/build) & `go-backend` (Go 1.26 + race test + build) → `android-app` (JDK 21, SDK 36, NDK 27.2.12479018, Rust stable, cache `whisper.cpp` v1.9.6 & `libtinyasr.a`, Chaquopy/Python tests, Gradle `-PrequireTinyAsr=true`, `verify_apk.sh REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1`, publikasi GitHub Release berisi **`debug.apk`**, dan update `.github/badges/release-debug-apk.svg`). |
+| **`ci.yml`** (*InstaFlow CI/CD*) | `push` (`main`, tag `v*`), `pull_request` (`main`), `workflow_dispatch` | 3 job berurutan: `web-api` (Node 22 + FFmpeg + lint/test/build) & `go-backend` (Go 1.26 + race test + build) → `android-app` (JDK 21, SDK 36, NDK 27.2.12479018, Rust stable, cache `whisper.cpp` v1.9.6 & `libtinyasr.a`, Chaquopy/Python tests, `stageReleaseApk` untuk `arm64-v8a`, `armeabi-v7a`, `x86_64`, dan universal fallback, `verify_apk.sh` dengan `EXPECTED_ABIS`, `analyze_apk_size.py --compare`, publikasi 4 APK di GitHub Release, dan update `.github/badges/release-debug-apk.svg`). |
 | **`deps-update.yml`** (*Automated Dependency Maintenance*) | Cron mingguan `0 3 * * 1`, `workflow_dispatch` | Audit ekosistem & EOL (`dep_compatibility_audit.py`), penerapan update kompatibel dengan gerbang test & rollback otomatis, PR otomatis via `peter-evans/create-pull-request`, serta verifikasi Android opsional. |
-| **`update-download-badge.yml`** | Cron `0 */6 * * *`, `workflow_dispatch` | Menghitung total unduhan kumulatif `debug.apk` di seluruh rilis dan memperbarui `.github/badges/total-downloads.svg`. |
+| **`update-download-badge.yml`** | Cron `0 */6 * * *`, `workflow_dispatch` | Menghitung total unduhan kumulatif APK ABI-split + legacy di seluruh rilis dan memperbarui `.github/badges/total-downloads.svg`. |
 | **`update-screenshot-gallery.yml`** | `workflow_dispatch` | Memindai `docs/screenshots/` dan membangun ulang `docs/screenshots/README.md` via `docs/screenshots/generate_gallery.py`. |
-| **`ai-cleared.yml`** | `workflow_dispatch` (opsional) | Menjalankan `tools/ai_clear_export.py` untuk mengemas ekspor bersih repositori ZIP dengan opsi `dry_run` dan `strict_verify`. |
+| **`ai-cleared.yml`** | `workflow_dispatch` (opsional) | Menjalankan `tools/ai_clear_export.py` untuk mengemas ekspor bersih repositori ZIP (`instaflow-native-downloader-clean.zip`) dengan opsi `dry_run` dan `strict_verify`. |
 
 ---
 

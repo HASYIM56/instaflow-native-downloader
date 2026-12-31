@@ -7,9 +7,12 @@ import android.content.pm.PackageManager
 import androidx.core.app.NotificationManagerCompat
 import com.instaflow.hasyim56.core.notification.CustomNotificationThemeResolver
 import com.instaflow.hasyim56.core.notification.DownloadNotificationHelper
+import com.instaflow.hasyim56.core.notification.DownloadProgressTracker
 import com.instaflow.hasyim56.core.notification.NotificationDownloadState
+import com.instaflow.hasyim56.core.notification.NotificationJobMetadata
 import com.instaflow.hasyim56.core.notification.NotificationLayoutMode
 import com.instaflow.hasyim56.core.notification.NotificationStylePrefs
+import com.instaflow.hasyim56.core.notification.NotificationThumbnailLoader
 import com.instaflow.hasyim56.domain.model.AppTheme
 import com.instaflow.hasyim56.domain.model.UserPreferences
 import com.instaflow.hasyim56.ui.theme.MochiPalettes
@@ -111,8 +114,9 @@ class CustomNotificationBarTest {
     }
 
     @Test
-    fun `palette adapts dynamically across all 7 native themes and all 4 download states with readable contrast`() {
+    fun `palette adapts dynamically across all 7 native themes and all 7 download states with readable contrast`() {
         assertEquals(7, AppTheme.entries.size)
+        assertEquals(7, NotificationDownloadState.entries.size)
         val seenIslandColors = mutableSetOf<Int>()
 
         for (theme in AppTheme.entries) {
@@ -269,10 +273,169 @@ class CustomNotificationBarTest {
             "src/main/res/drawable/notif_island_surface_stroke.xml",
             "src/main/res/drawable/notif_island_box_shape.xml",
             "src/main/res/drawable/notif_island_badge_shape.xml",
-            "src/main/res/drawable/notif_island_pill_shape.xml"
+            "src/main/res/drawable/notif_island_pill_shape.xml",
+            "src/main/res/drawable/ic_notif_island_processing.xml",
+            "src/main/res/drawable/ic_notif_island_cancelled.xml",
+            "src/main/res/drawable/ic_notif_meta_size.xml",
+            "src/main/res/drawable/ic_notif_meta_source.xml",
+            "src/main/res/drawable/ic_notif_meta_speed.xml",
+            "src/main/res/drawable/ic_notif_meta_clock.xml",
+            "src/main/res/drawable/ic_notif_btn_cancel.xml",
+            "src/main/res/drawable/ic_notif_btn_retry.xml",
+            "src/main/res/drawable/ic_notif_btn_open.xml",
+            "src/main/res/drawable/notif_island_badge_chip.xml",
+            "src/main/res/drawable/notif_island_control_shape.xml",
+            "src/main/res/drawable/notif_island_control_stroke.xml"
         )
         required.forEach { rel ->
             assertTrue("Missing custom notification resource: $rel", resolveProjectFile(rel).isFile)
         }
+    }
+
+    @Test
+    fun `progress tracker computes real ema speed eta history cap and stage resets`() {
+        val tracker = DownloadProgressTracker(maxEntries = 3, maxHistoryPoints = 4, emaAlpha = 0.5)
+        tracker.registerMetadata(
+            NotificationJobMetadata(
+                jobId = "job_1",
+                title = "Night Drive",
+                fileName = "yt_night_drive.mp4",
+                platformLabel = "YouTube",
+                formatBadge = "MP4",
+                resolutionBadge = "1080p",
+                codecBadge = "H.264",
+                totalBytes = 10_000_000L
+            ),
+            nowMs = 1_000L
+        )
+
+        // First sample after 1s with 1 MB downloaded => ~1 MB/s
+        val s1 = tracker.recordSample("job_1", bytesDownloaded = 1_000_000L, totalBytes = 10_000_000L, nowMs = 2_000L)
+        assertEquals(1_000_000L, s1.speedBytesPerSec)
+        assertEquals(9L, s1.etaSeconds)
+        assertEquals(listOf(1_000_000L), s1.speedHistory)
+
+        // Second sample after 1s with +2 MB => EMA(0.5 * 2MB + 0.5 * 1MB) = 1.5 MB/s
+        val s2 = tracker.recordSample("job_1", bytesDownloaded = 3_000_000L, totalBytes = 10_000_000L, nowMs = 3_000L)
+        assertEquals(1_500_000L, s2.speedBytesPerSec)
+        assertEquals(2, s2.speedHistory.size)
+        assertTrue(s2.etaSeconds in 4L..6L)
+
+        // Cap sparkline history at maxHistoryPoints = 4
+        tracker.recordSample("job_1", 4_000_000L, 10_000_000L, 4_000L)
+        tracker.recordSample("job_1", 5_000_000L, 10_000_000L, 5_000L)
+        val s5 = tracker.recordSample("job_1", 6_000_000L, 10_000_000L, 6_000L)
+        assertEquals(4, s5.speedHistory.size)
+
+        // Stage reset (bytes drop) does not produce negative speed or crash
+        val reset = tracker.recordSample("job_1", bytesDownloaded = 100_000L, totalBytes = 10_000_000L, nowMs = 7_000L)
+        assertTrue(reset.speedBytesPerSec >= 0L)
+
+        // Eviction respects maxEntries = 3
+        tracker.recordSample("job_2", 10L, 100L, 8_000L)
+        tracker.recordSample("job_3", 10L, 100L, 9_000L)
+        tracker.recordSample("job_4", 10L, 100L, 10_000L)
+        assertEquals(null, tracker.snapshot("job_1"))
+        assertTrue(tracker.snapshot("job_4") != null)
+    }
+
+    @Test
+    fun `v2 speed resolution codec duration and https thumbnail helpers behave safely`() {
+        assertEquals("0" to "KB/s", CustomNotificationThemeResolver.formatSpeedParts(0L))
+        assertEquals("512" to "KB/s", CustomNotificationThemeResolver.formatSpeedParts(512L * 1024L))
+        assertEquals("4.2" to "MB/s", CustomNotificationThemeResolver.formatSpeedParts((4.2 * 1024 * 1024).toLong()))
+
+        assertEquals("—", CustomNotificationThemeResolver.formatEtaNatural(-1.0))
+        assertEquals("< 1 dtk", CustomNotificationThemeResolver.formatEtaNatural(0.4))
+        assertEquals("12 dtk", CustomNotificationThemeResolver.formatEtaNatural(11.2))
+        assertEquals("1 mnt 05 dtk", CustomNotificationThemeResolver.formatEtaNatural(65.0))
+
+        assertEquals("4K", CustomNotificationThemeResolver.parseResolutionBadge("2160p Ultra HD", null))
+        assertEquals("1080p", CustomNotificationThemeResolver.parseResolutionBadge("Full HD", "hd_1080p"))
+        assertEquals("AUDIO", CustomNotificationThemeResolver.parseResolutionBadge("Audio 320 kbps M4A", "audio_320k"))
+        assertEquals("AV1", CustomNotificationThemeResolver.parseCodecBadge("1080p AV1", "mp4"))
+        assertEquals("H.264", CustomNotificationThemeResolver.parseCodecBadge("1080p AVC", "mp4"))
+        assertEquals("AAC", CustomNotificationThemeResolver.parseCodecBadge("Source Audio", "m4a"))
+
+        assertEquals("4:18", CustomNotificationThemeResolver.formatDurationLabel(258.0))
+        assertEquals("1:02:05", CustomNotificationThemeResolver.formatDurationLabel(3725.0))
+        assertEquals("", CustomNotificationThemeResolver.formatDurationLabel(null))
+
+        assertEquals(
+            "https://i.ytimg.com/vi/abc/hqdefault.jpg",
+            NotificationThumbnailLoader.normalizeHttpsUrl("  https://i.ytimg.com/vi/abc/hqdefault.jpg ")
+        )
+        assertEquals(null, NotificationThumbnailLoader.normalizeHttpsUrl("http://insecure.example.com/a.jpg"))
+        assertEquals(null, NotificationThumbnailLoader.normalizeHttpsUrl("file:///sdcard/a.jpg"))
+        assertEquals(null, NotificationThumbnailLoader.normalizeHttpsUrl(""))
+
+        val cancelledMeta = CustomNotificationThemeResolver.buildDisplayMeta(
+            appName = "InstaFlow",
+            rawTitle = "tiktok_clip.mp4",
+            statusText = "",
+            progress = 28,
+            state = NotificationDownloadState.CANCELLED
+        )
+        assertEquals("BATAL", cancelledMeta.percentLabel)
+        assertEquals("TikTok", cancelledMeta.platformLabel)
+        assertFalse(cancelledMeta.isIndeterminate)
+
+        val preparingMeta = CustomNotificationThemeResolver.buildDisplayMeta(
+            appName = "InstaFlow",
+            rawTitle = "fb_clip.mp4",
+            statusText = "",
+            progress = 0,
+            state = NotificationDownloadState.PREPARING
+        )
+        assertTrue(preparingMeta.isIndeterminate)
+        assertEquals("•••", preparingMeta.percentLabel)
+        assertEquals("Facebook", preparingMeta.platformLabel)
+    }
+
+    @Test
+    fun `resolvePlatformLabel supports shorthand prefixes precedence and avoids false positives`() {
+        // Boundary-safe shorthand prefixes
+        assertEquals("Facebook", CustomNotificationThemeResolver.resolvePlatformLabel("fb_clip.mp4"))
+        assertEquals("Facebook", CustomNotificationThemeResolver.resolvePlatformLabel("fb-reel-123.mp4"))
+        assertEquals("Facebook", CustomNotificationThemeResolver.resolvePlatformLabel("2026_fb_clip.mp4"))
+        assertEquals("Facebook", CustomNotificationThemeResolver.resolvePlatformLabel("FB_20261231.mp4"))
+        assertEquals("YouTube", CustomNotificationThemeResolver.resolvePlatformLabel("yt_night_drive.mp4"))
+        assertEquals("TikTok", CustomNotificationThemeResolver.resolvePlatformLabel("tt_sound.m4a"))
+        assertEquals("Instagram", CustomNotificationThemeResolver.resolvePlatformLabel("ig_reel_42.mp4"))
+
+        // Explicit URL domain beats caption/title mentioning another platform
+        assertEquals(
+            "TikTok",
+            CustomNotificationThemeResolver.resolvePlatformLabel(
+                "YouTube reaction clip",
+                "https://www.tiktok.com/@creator/video/12345"
+            )
+        )
+        // Candidate priority beats global keyword order
+        assertEquals(
+            "TikTok",
+            CustomNotificationThemeResolver.resolvePlatformLabel(
+                "tiktok_clip.mp4",
+                "Mentioned youtube in caption"
+            )
+        )
+        assertEquals(
+            "TikTok",
+            CustomNotificationThemeResolver.resolvePlatformLabel("tiktok_vs_youtube.mp4")
+        )
+
+        // Avoid false positives on ordinary words, app brand name, spoofed hosts, and shared Meta CDN
+        assertEquals("Media", CustomNotificationThemeResolver.resolvePlatformLabel("big_cat.mp4"))
+        assertEquals("Media", CustomNotificationThemeResolver.resolvePlatformLabel("byte_test.mp4"))
+        assertEquals("Media", CustomNotificationThemeResolver.resolvePlatformLabel("butter_clip.mp4"))
+        assertEquals("Media", CustomNotificationThemeResolver.resolvePlatformLabel("cfb_clip.mp4"))
+        assertEquals("Media", CustomNotificationThemeResolver.resolvePlatformLabel("InstaFlow · demo_clip.mp4"))
+        assertEquals("Media", CustomNotificationThemeResolver.resolvePlatformLabel("https://notfacebook.com/video"))
+        assertEquals("Media", CustomNotificationThemeResolver.resolvePlatformLabel("https://facebook.com.evil.example/v"))
+        assertEquals("Media", CustomNotificationThemeResolver.resolvePlatformLabel("https://scontent.xx.fbcdn.net/v/a.jpg"))
+        assertEquals("Media", CustomNotificationThemeResolver.resolvePlatformLabel(null, "   "))
+
+        // Ensure 59.x seconds rolls over cleanly instead of rendering "60 dtk"
+        assertEquals("1 mnt 00 dtk", CustomNotificationThemeResolver.formatEtaNatural(59.2))
     }
 }

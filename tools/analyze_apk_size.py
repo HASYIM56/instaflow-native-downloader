@@ -158,11 +158,30 @@ def render_report(report: dict, markdown: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_comparison(target: dict, baseline: dict, markdown: bool = False) -> str:
+    t_size = target["file_size"]
+    b_size = baseline["file_size"]
+    delta = t_size - b_size
+    pct = (delta / b_size * 100.0) if b_size else 0.0
+    sign = "+" if delta > 0 else ""
+    if markdown:
+        return (
+            f"\n| Comparison vs `{os.path.basename(baseline['path'])}` | Baseline | Current | Delta |\n"
+            f"|---|---:|---:|---:|\n"
+            f"| File size | {fmt_mb(b_size)} | {fmt_mb(t_size)} | {sign}{fmt_mb(delta)} ({sign}{pct:.1f}%) |\n"
+        )
+    return (
+        f"\nComparison vs {baseline['path']}:\n"
+        f"  baseline={fmt_mb(b_size)}  current={fmt_mb(t_size)}  delta={sign}{fmt_mb(delta)} ({sign}{pct:.1f}%)\n"
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Analyze Android APK/AAB size breakdown by category and ABI.")
     parser.add_argument("archive", help="Path to APK or AAB file")
     parser.add_argument("--markdown", action="store_true", help="Emit Markdown tables suitable for GITHUB_STEP_SUMMARY")
     parser.add_argument("--top", type=int, default=12, help="Max native libraries listed per ABI (default: 12)")
+    parser.add_argument("--compare", default=None, help="Optional baseline APK/AAB path for size delta comparison")
     args = parser.parse_args()
 
     if not os.path.isfile(args.archive):
@@ -171,6 +190,12 @@ def main() -> int:
 
     report = analyze_archive(args.archive, top_n=args.top)
     sys.stdout.write(render_report(report, markdown=args.markdown))
+    if args.compare:
+        if not os.path.isfile(args.compare):
+            print(f"[ERROR] Baseline file not found: {args.compare}", file=sys.stderr)
+            return 1
+        baseline = analyze_archive(args.compare, top_n=args.top)
+        sys.stdout.write(render_comparison(report, baseline, markdown=args.markdown))
     return 0
 
 

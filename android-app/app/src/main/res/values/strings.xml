@@ -33,9 +33,16 @@
     <string name="notif_island_label_source">PLATFORM</string>
     <string name="notif_island_label_speed">KECEPATAN</string>
     <string name="notif_island_label_eta">ETA</string>
+    <string name="notif_island_state_preparing">MENYIAPKAN</string>
     <string name="notif_island_state_downloading">MENGUNDUH</string>
+    <string name="notif_island_state_processing">MEMPROSES</string>
     <string name="notif_island_state_paused">DIJEDA</string>
     <string name="notif_island_state_completed">SELESAI</string>
     <string name="notif_island_state_failed">GAGAL</string>
+    <string name="notif_island_state_cancelled">DIBATALKAN</string>
+    <string name="notif_island_action_cancel">Batal</string>
+    <string name="notif_island_action_close">Tutup</string>
+    <string name="notif_island_action_retry">Ulangi</string>
+    <string name="notif_island_action_open">Buka</string>
 </resources>
 

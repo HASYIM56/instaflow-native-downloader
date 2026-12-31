@@ -83,6 +83,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.instaflow.hasyim56.core.notification.DownloadNotificationHelper
 import com.instaflow.hasyim56.core.security.BiometricAuthManager
 import com.instaflow.hasyim56.core.security.BiometricCapability
 import com.instaflow.hasyim56.domain.model.AppTheme
@@ -135,6 +136,9 @@ class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var floatingPopupManager: FloatingPopupManager
+
+    @Inject
+    lateinit var notificationHelper: DownloadNotificationHelper
 
     private var pendingExternalTab by mutableStateOf<String?>(null)
     private var pendingExternalRecordId by mutableStateOf<String?>(null)
@@ -242,6 +246,10 @@ class MainActivity : FragmentActivity() {
                 } else if (!showSplash && !isUnlocked && bioCapability.canAuthenticateAny) {
                     triggerUnlock()
                 }
+            }
+
+            LaunchedEffect(prefs.themeId, prefs.darkMode, prefs.customNotificationBarEnabled) {
+                notificationHelper.refreshActiveNotifications()
             }
 
             InstaFlowTheme(

@@ -23,7 +23,7 @@ Informasi yang dikelola secara terpusat:
 - `buildConfigPath` (`BUILD_CONFIG_PATH` — path relatif file build, mis. `android-app/app/build.gradle.kts`)
 - `workflowDir` (`WORKFLOW_DIR` — path relatif direktori workflow, mis. `.github/workflows`)
 - `currentVersionName` / `currentVersionCode` (otomatis dari `BuildConfig` / `build.gradle.kts`)
-- `allowPrerelease` (`ALLOW_PRERELEASE_UPDATES`, default `false` untuk jalur stabil)
+- `allowPrerelease` (`ALLOW_PRERELEASE_UPDATES`, default `true` sesuai schema HTML agar tag CI `vX.Y.Z-build.<N>` terdeteksi; dapat di-override ke `false` untuk jalur stabil murni)
 
 ## 2. Alur Pemeriksaan Versi & Perbandingan SemVer 2.0.0
 
@@ -36,15 +36,17 @@ Informasi yang dikelola secara terpusat:
    - Menangani HTTP `429` dan `403` dengan `X-RateLimit-Remaining: 0`, menghormati `Retry-After` / `X-RateLimit-Reset` (dibatasi maksimal 1 jam), serta fallback ke cache valid apabila tersedia.
 4. **Strategi Fallback Endpoint**:
    - Utama: `GET /repos/{owner}/{repo}/releases/latest`
-   - Fallback 1: Jika `404` atau rilis latest berupa prerelease (mis. tag CI `v1.0.0-build.N`) sementara channel stabil aktif → memindai `GET /repos/{owner}/{repo}/releases?per_page=20` dan memilih rilis SemVer non-draft tertinggi yang sesuai.
+   - Fallback 1: Jika `404` atau rilis latest tidak memenuhi filter → memindai `GET /repos/{owner}/{repo}/releases?per_page=100` (maks 10 halaman dengan guard `visitedUrls`) dan memilih rilis SemVer non-draft tertinggi yang sesuai. Helper `fetchAllReleases()` juga tersedia untuk kebutuhan riwayat/daftar rilis lengkap.
    - Fallback 2: Jika tidak ada rilis valid → memindai `GET /repos/{owner}/{repo}/tags?per_page=30` dan membangun tautan halaman tag `{repoUrl}/releases/tag/{tag}`.
-5. **Perbandingan SemVer 2.0.0**:
+5. **Perbandingan SemVer 2.0.0 & `build.<N>` vs `versionCode`**:
    - Normalisasi tag (`v1.2.3`, `V1.2.3`, `1.2.3`, `v1.2` → `1.2.0`).
    - Perbandingan angka murni (`1.10.0 > 1.2.0`), bukan alfabet atau tanggal publikasi.
-   - Prerelease (`1.0.0-build.42 < 1.0.0`, `1.0.0-build.10 > 1.0.0-build.2`) ditangani sesuai konfigurasi `allowPrerelease`.
-   - Metadata build (`+sha`) diabaikan sesuai spesifikasi SemVer 2.0.0.
-6. **Penyaringan Aset & Ringkasan**:
-   - Aset disaring berdasarkan platform aplikasi (`.apk` untuk Android, memprioritaskan `debug.apk`).
+   - Ketika `allowPrerelease = true` dan tag remote memakai pola CI `-build.<N>` dengan `major.minor.patch` yang sama sementara versi lokal tidak memuat `-build.<N>`, perbandingan menggunakan `remote.buildNumber` terhadap `currentVersionCode`.
+   - Metadata cache menyimpan `checkedVersionName` dan `checkedVersionCode` agar pembaruan build number pada `versionName` yang sama langsung menginvalidasi cache lama.
+   - Prerelease (`1.0.0-build.42 < 1.0.0`, `1.0.0-build.10 > 1.0.0-build.2`) tetap ditangani sesuai SemVer 2.0.0 saat `allowPrerelease = false`.
+   - Error diklasifikasikan secara presisi melalui `UpdateErrorKind` (`REPO_UNCONFIGURED`, `NO_INTERNET`, `TIMEOUT`, `SSL_ERROR`, `RATE_LIMITED`, `HTTP_ERROR`, `INVALID_RESPONSE`, `PARSE_ERROR`, `PRERELEASE_ONLY`, `UNKNOWN`) tanpa menelan `CancellationException`.
+6. **Penyaringan Aset ABI-Aware & Ringkasan**:
+   - Aset disaring berdasarkan platform aplikasi (`.apk` untuk Android) dengan helper `selectApkForAbis(Build.SUPPORTED_ABIS)` yang memprioritaskan APK sesuai CPU perangkat (`instaflow_arm64_release.apk`, `instaflow_arm32_release.apk`, `instaflow_x86_64_release.apk`) lalu fallback ke `instaflow_universal_release.apk`, `instaflow_release.apk`, `debug.apk`, dan `.apk` pertama.
    - Deskripsi rilis markdown dibersihkan dari badge, heading, komentar HTML, dan hash SHA-256 menjadi ringkasan singkat yang nyaman dibaca.
 
 ## 3. Antarmuka Notifikasi Pembaruan (Banner)
@@ -59,9 +61,9 @@ Informasi yang dikelola secara terpusat:
 
 Pada `.github/workflows/ci.yml`, job `android-app` meneruskan:
 - `-PgithubRepo="${{ github.repository }}"`
-- `-PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}"`
+- `-PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'true' }}"`
 
-ke langkah `testDebugUnitTest lintDebug` serta `assembleDebug assembleRelease` agar identitas repositori selalu tertanam akurat di `BuildConfig` bahkan pada shallow/detached checkout.
+ke langkah `testDebugUnitTest lintDebug` serta `stageReleaseApk` (4 APK ABI-split + universal fallback) agar identitas repositori selalu tertanam akurat di `BuildConfig` bahkan pada shallow/detached checkout.
 
 ## 5. Daftar File yang Ditambahkan / Dimodifikasi
 

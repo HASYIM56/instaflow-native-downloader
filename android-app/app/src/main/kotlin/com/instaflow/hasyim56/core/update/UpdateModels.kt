@@ -57,13 +57,52 @@ data class UpdateReleaseInfo(
 ) {
     /** Formatted concise summary suitable for the update banner. */
     val primaryAsset: UpdateAssetInfo?
-        get() = assets.firstOrNull { it.name.equals("debug.apk", ignoreCase = true) }
+        get() = assets.firstOrNull { it.name.equals("instaflow_universal_release.apk", ignoreCase = true) }
+            ?: assets.firstOrNull { it.name.equals("instaflow_release.apk", ignoreCase = true) }
+            ?: assets.firstOrNull { it.name.equals("debug.apk", ignoreCase = true) }
             ?: assets.firstOrNull()
 
     /** Preferred downloadable APK asset when attached to the GitHub release. */
     val apkAsset: UpdateAssetInfo?
-        get() = assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+        get() = assets.firstOrNull { it.name.equals("instaflow_universal_release.apk", ignoreCase = true) }
+            ?: assets.firstOrNull { it.name.equals("instaflow_release.apk", ignoreCase = true) }
+            ?: assets.firstOrNull { it.name.equals("debug.apk", ignoreCase = true) }
+            ?: assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
             ?: primaryAsset
+
+    /**
+     * Selects the best matching APK asset for the device's ordered CPU ABIs
+     * (e.g. `Build.SUPPORTED_ABIS`), falling back cleanly to universal/legacy APKs.
+     */
+    fun selectApkForAbis(supportedAbis: Collection<String>): UpdateAssetInfo? {
+        for (abi in supportedAbis) {
+            val expectedName = ABI_APK_NAMES[abi.trim().lowercase()] ?: continue
+            assets.firstOrNull { it.name.equals(expectedName, ignoreCase = true) }?.let { return it }
+        }
+        return apkAsset
+    }
+
+    companion object {
+        private val ABI_APK_NAMES = mapOf(
+            "arm64-v8a" to "instaflow_arm64_release.apk",
+            "armeabi-v7a" to "instaflow_arm32_release.apk",
+            "x86_64" to "instaflow_x86_64_release.apk"
+        )
+    }
+}
+
+enum class UpdateErrorKind {
+    NONE,
+    REPO_UNCONFIGURED,
+    NO_INTERNET,
+    TIMEOUT,
+    SSL_ERROR,
+    RATE_LIMITED,
+    HTTP_ERROR,
+    INVALID_RESPONSE,
+    PARSE_ERROR,
+    PRERELEASE_ONLY,
+    UNKNOWN
 }
 
 @Serializable
@@ -75,14 +114,16 @@ data class CachedUpdateSnapshot(
     val release: UpdateReleaseInfo? = null,
     val etagSource: String? = null,
     val allowPrerelease: Boolean? = null,
-    val checkedVersionName: String? = null
+    val checkedVersionName: String? = null,
+    val checkedVersionCode: Int? = null
 )
 
 sealed interface UpdateCheckResult {
     data class UpdateAvailable(
         val release: UpdateReleaseInfo,
         val currentVersion: String,
-        val fromCache: Boolean = false
+        val fromCache: Boolean = false,
+        val allReleases: List<UpdateReleaseInfo> = emptyList()
     ) : UpdateCheckResult
 
     data class UpToDate(
@@ -90,14 +131,16 @@ sealed interface UpdateCheckResult {
         val latestVersion: String?,
         val release: UpdateReleaseInfo? = null,
         val fromCache: Boolean = false,
-        val isLocalNewer: Boolean = false
+        val isLocalNewer: Boolean = false,
+        val allReleases: List<UpdateReleaseInfo> = emptyList()
     ) : UpdateCheckResult
 
     data class Unavailable(
         val reason: String,
         val rateLimited: Boolean = false,
         val retryAfterEpochMs: Long = 0L,
-        val fallbackRelease: UpdateReleaseInfo? = null
+        val fallbackRelease: UpdateReleaseInfo? = null,
+        val errorKind: UpdateErrorKind = if (rateLimited) UpdateErrorKind.RATE_LIMITED else UpdateErrorKind.UNKNOWN
     ) : UpdateCheckResult
 }
 
@@ -114,7 +157,9 @@ data class AppUpdateUiState(
     val isUpToDate: Boolean = false,
     val isLocalNewer: Boolean = false,
     val latestReleaseTag: String? = null,
-    val fromCache: Boolean = false
+    val fromCache: Boolean = false,
+    val errorKind: UpdateErrorKind = UpdateErrorKind.NONE,
+    val allReleases: List<UpdateReleaseInfo> = emptyList()
 ) {
     /** Banner is shown strictly when a newer valid release exists and hasn't been dismissed. */
     val shouldShowBanner: Boolean

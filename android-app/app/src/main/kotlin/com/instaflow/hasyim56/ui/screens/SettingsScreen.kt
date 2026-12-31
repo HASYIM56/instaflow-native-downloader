@@ -1,5 +1,6 @@
 package com.instaflow.hasyim56.ui.screens
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -68,6 +69,7 @@ import com.instaflow.hasyim56.BuildConfig
 import com.instaflow.hasyim56.R
 import com.instaflow.hasyim56.core.update.AppUpdateUiState
 import com.instaflow.hasyim56.core.update.SemanticVersion
+import com.instaflow.hasyim56.core.update.UpdateErrorKind
 import com.instaflow.hasyim56.domain.model.AppTheme
 import com.instaflow.hasyim56.domain.model.UserPreferences
 import com.instaflow.hasyim56.floating.ui.FloatingUiConfig
@@ -75,6 +77,7 @@ import com.instaflow.hasyim56.floating.ui.FloatingUiSettingsSection
 import com.instaflow.hasyim56.subtitle.model.ModelStatusInfo
 import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
 import com.instaflow.hasyim56.subtitle.model.WhisperModelId
+import com.instaflow.hasyim56.ui.components.CustomNotificationPreviewCard
 import com.instaflow.hasyim56.ui.components.ReleaseNotesMarkdown
 import com.instaflow.hasyim56.ui.theme.AppThemeTokens
 import com.instaflow.hasyim56.ui.theme.TactileSurfaceCard
@@ -382,6 +385,9 @@ fun SettingsScreen(
                 switchTestTag = "custom_notification_bar_switch",
                 onCheckedChange = onCustomNotificationBarChanged
             )
+            CustomNotificationPreviewCard(
+                enabled = preferences.customNotificationBarEnabled
+            )
             if (!hasNotificationPermission) {
                 OutlinedButton(
                     onClick = onRequestNotificationPermission,
@@ -643,7 +649,19 @@ fun SettingsScreen(
                     updateState.isChecking -> "CHECKING…" to tokens.textSecondary
                     availableUpdate != null -> "NEW UPDATE AVAILABLE" to tokens.accent
                     updateState.isUpToDate -> "ALREADY UPDATED" to tokens.success
-                    updateState.isRateLimited -> "RATE LIMITED" to tokens.warning
+                    updateState.isRateLimited || updateState.errorKind == UpdateErrorKind.RATE_LIMITED ->
+                        "RATE LIMITED" to tokens.warning
+                    updateState.errorKind == UpdateErrorKind.NO_INTERNET -> "NO INTERNET" to tokens.error
+                    updateState.errorKind == UpdateErrorKind.TIMEOUT -> "TIMEOUT" to tokens.warning
+                    updateState.errorKind == UpdateErrorKind.SSL_ERROR -> "SSL ERROR" to tokens.error
+                    updateState.errorKind == UpdateErrorKind.HTTP_ERROR -> "SERVER ERROR" to tokens.error
+                    updateState.errorKind == UpdateErrorKind.INVALID_RESPONSE ||
+                        updateState.errorKind == UpdateErrorKind.PARSE_ERROR ->
+                        "INVALID RESPONSE" to tokens.error
+                    updateState.errorKind == UpdateErrorKind.REPO_UNCONFIGURED ->
+                        "NOT CONFIGURED" to tokens.warning
+                    updateState.errorKind == UpdateErrorKind.PRERELEASE_ONLY ->
+                        "PRERELEASE ONLY" to tokens.warning
                     else -> "UPDATE ERROR" to tokens.error
                 }
                 val installedDisplay = "v${SemanticVersion.normalizeTag(updateState.currentVersion.ifBlank { BuildConfig.VERSION_NAME })}"
@@ -744,7 +762,7 @@ fun SettingsScreen(
                             availableUpdate.publishedAt?.take(10)?.takeIf { it.isNotBlank() }?.let { date ->
                                 append("Published $date")
                             }
-                            availableUpdate.apkAsset?.let { asset ->
+                            availableUpdate.selectApkForAbis(Build.SUPPORTED_ABIS.toList())?.let { asset ->
                                 if (isNotEmpty()) append(" · ")
                                 append(asset.name)
                                 if (asset.sizeBytes > 0L) {

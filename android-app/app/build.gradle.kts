@@ -123,7 +123,7 @@ android {
         val allowPrerelease = (
             providers.gradleProperty("allowPrereleaseUpdates").orNull
                 ?: System.getenv("ALLOW_PRERELEASE_UPDATES")
-                ?: "false"
+                ?: "true"
         ).trim().equals("true", ignoreCase = true)
 
         buildConfigField("String", "GITHUB_REPO_OWNER", "\"${escapeBuildConfig(repoOwner)}\"")
@@ -279,7 +279,11 @@ android {
                 "/META-INF/LICENSE.txt",
                 "/META-INF/NOTICE",
                 "/META-INF/NOTICE.txt",
-                "/META-INF/INDEX.LIST"
+                "/META-INF/INDEX.LIST",
+                "/META-INF/maven/**",
+                "/META-INF/proguard/**",
+                "/META-INF/com.android.tools/**",
+                "DebugProbesKt.bin"
             )
         }
     }
@@ -374,3 +378,52 @@ dependencies {
     androidTestImplementation(libs.work.testing)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// Non-destructive staging task that copies the built release APK to release-assets/<name>
+// using consistent ABI naming while preserving Gradle's original outputs and output-metadata.json.
+tasks.register("stageReleaseApk") {
+    group = "build"
+    description = "Copies the release APK into android-app/release-assets/ with consistent ABI naming."
+    dependsOn("assembleRelease")
+    doLast {
+        val rawAbis = (
+            providers.gradleProperty("targetAbis").orNull
+                ?: System.getenv("TARGET_ABIS")
+                ?: ""
+        )
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val resolvedName = providers.gradleProperty("apkOutputName").orNull
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: when (rawAbis) {
+                listOf("arm64-v8a") -> "instaflow_arm64_release.apk"
+                listOf("armeabi-v7a") -> "instaflow_arm32_release.apk"
+                listOf("x86_64") -> "instaflow_x86_64_release.apk"
+                else -> "instaflow_universal_release.apk"
+            }
+        val apkDir = layout.buildDirectory.dir("outputs/apk/release").get().asFile
+        val preferredApk = File(apkDir, "app-release.apk")
+        val sourceApk = if (preferredApk.isFile) {
+            preferredApk
+        } else {
+            apkDir.walkTopDown()
+                .maxDepth(2)
+                .firstOrNull { f ->
+                    f.isFile &&
+                        f.extension.equals("apk", ignoreCase = true) &&
+                        !f.name.contains("unsigned", ignoreCase = true) &&
+                        !f.name.contains("androidTest", ignoreCase = true)
+                }
+        } ?: error("No signed release APK found in ${apkDir.absolutePath}")
+
+        val stagingDir = File(rootDir, "release-assets")
+        stagingDir.mkdirs()
+        val targetApk = File(stagingDir, resolvedName)
+        sourceApk.copyTo(targetApk, overwrite = true)
+        logger.lifecycle("Staged release APK (${targetApk.length()} bytes): ${targetApk.absolutePath}")
+    }
+}
+

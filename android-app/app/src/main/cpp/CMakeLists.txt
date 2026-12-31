@@ -85,6 +85,7 @@ function(build_instaflow_whisper target_name enable_fp16)
 
     # Always optimize Whisper/GGML inference kernels (-O3) even in Debug builds so CPU inference does not stall.
     target_compile_options(${target_name} PRIVATE -O3)
+    target_link_options(${target_name} PRIVATE "-Wl,-z,max-page-size=16384")
 
     if(enable_fp16 AND ANDROID_ABI STREQUAL "arm64-v8a")
         target_compile_options(${target_name} PRIVATE -march=armv8.2-a+fp16)

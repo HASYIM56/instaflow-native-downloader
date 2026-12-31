@@ -8,7 +8,9 @@
 -keep class com.instaflow.hasyim56.capacitor.hasyim56.** { *; }
 -keep class com.instaflow.hasyim56.core.worker.** { *; }
 -keep class com.instaflow.hasyim56.subtitle.whisper.** { *; }
+-keep class com.instaflow.hasyim56.subtitle.tinyasr.** { *; }
 -keep class com.instaflow.hasyim56.subtitle.ffmpeg.** { *; }
+-keep class com.instaflow.hasyim56.subtitle.SubtitleWorker { *; }
 -keep interface com.instaflow.hasyim56.subtitle.whisper.WhisperProgressListener { *; }
 -keep class * implements com.instaflow.hasyim56.subtitle.whisper.WhisperProgressListener { *; }
 -keep class com.arthenica.ffmpegkit.** { *; }

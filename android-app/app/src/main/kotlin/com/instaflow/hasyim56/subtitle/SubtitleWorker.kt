@@ -162,6 +162,11 @@ class SubtitleWorker @AssistedInject constructor(
                 }
             )
             notificationHelper.cancelProgressNotification("sub_$jobId")
+            if (isStopped || cancelFlag.get()) {
+                InstaFlowLog.w(TAG, "SubtitleWorker stopped before returning success jobId=$jobId elapsedMs=${System.currentTimeMillis() - startedAtMs}")
+                subtitleJobManager.markJobCancelledIfStillRunning(jobId, rawUri)
+                return Result.failure()
+            }
             InstaFlowLog.i(
                 TAG,
                 "SubtitleWorker success jobId=$jobId outputUri=${result.outputUri} elapsedMs=${System.currentTimeMillis() - startedAtMs}"
@@ -200,10 +205,15 @@ class SubtitleWorker @AssistedInject constructor(
         progress: Int,
         notificationsEnabled: Boolean
     ) {
-        val fgResult = runCatching {
+        var fgFailed = false
+        try {
             setForeground(createForegroundInfo(jobId, title, statusText, progress))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            fgFailed = true
         }
-        if (fgResult.isFailure) {
+        if (fgFailed) {
             notificationHelper.showOrUpdateProgressNotification(
                 jobId = "sub_$jobId",
                 workId = id,

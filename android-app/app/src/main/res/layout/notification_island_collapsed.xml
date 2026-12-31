@@ -4,12 +4,14 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
+    <!-- Full rendered card surface (gradient + ambient glow + layered waves + top sheen + border) -->
     <ImageView
         android:id="@+id/island_card_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="@null"
         android:importantForAccessibility="no"
+        android:scaleType="fitXY"
         android:src="@drawable/notif_island_surface_shape" />
 
     <ImageView
@@ -18,49 +20,84 @@
         android:layout_height="match_parent"
         android:contentDescription="@null"
         android:importantForAccessibility="no"
-        android:src="@drawable/notif_island_surface_stroke" />
+        android:scaleType="fitXY"
+        android:src="@drawable/notif_island_surface_stroke"
+        android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="10dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="8dp">
+        android:orientation="horizontal">
 
-        <!-- Left-top state glyph badge -->
+        <!-- Left abstract-curved sidebar with vertical progress rail & glyph -->
         <FrameLayout
-            android:layout_width="32dp"
-            android:layout_height="32dp">
+            android:layout_width="40dp"
+            android:layout_height="match_parent">
 
             <ImageView
-                android:id="@+id/island_glyph_bg"
+                android:id="@+id/island_sidebar_bg"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:contentDescription="@null"
                 android:importantForAccessibility="no"
-                android:src="@drawable/notif_island_badge_shape" />
+                android:scaleType="fitXY" />
 
-            <ImageView
-                android:id="@+id/island_glyph_icon"
-                android:layout_width="17dp"
-                android:layout_height="17dp"
-                android:layout_gravity="center"
-                android:contentDescription="@null"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_notif_island_download" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center_horizontal|center_vertical"
+                android:orientation="vertical"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp">
+
+                <FrameLayout
+                    android:layout_width="26dp"
+                    android:layout_height="26dp">
+
+                    <ImageView
+                        android:id="@+id/island_glyph_bg"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="@null"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/notif_island_badge_shape" />
+
+                    <ImageView
+                        android:id="@+id/island_glyph_icon"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="@null"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_notif_island_download" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/island_side_pct"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:fontFamily="monospace"
+                    android:fontFeatureSettings="tnum"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textSize="8sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </FrameLayout>
 
+        <!-- Right compact content -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:paddingStart="10dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="11dp"
+            android:paddingBottom="8dp">
 
-            <!-- Header meta: dot + status label + dynamic app name + tabular percent -->
+            <!-- Header row: dot + state + live speed pill + dynamic app name + percent -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -81,11 +118,59 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="5dp"
                     android:ellipsize="end"
-                    android:letterSpacing="0.06"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.08"
                     android:maxLines="1"
                     android:text="@string/notif_island_state_downloading"
-                    android:textSize="9.5sp"
+                    android:textSize="9sp"
                     android:textStyle="bold" />
+
+                <FrameLayout
+                    android:id="@+id/island_live_speed_pill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp">
+
+                    <ImageView
+                        android:id="@+id/island_live_speed_bg"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="@null"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/notif_island_control_shape" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="5dp"
+                        android:paddingTop="1dp"
+                        android:paddingEnd="5dp"
+                        android:paddingBottom="1dp">
+
+                        <TextView
+                            android:id="@+id/island_live_speed_val"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:fontFeatureSettings="tnum"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textSize="8.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/island_live_speed_unit"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:fontFamily="monospace"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textSize="8sp" />
+                    </LinearLayout>
+                </FrameLayout>
 
                 <TextView
                     android:id="@+id/island_app_sep"
@@ -93,9 +178,10 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
                     android:layout_marginEnd="4dp"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="·"
-                    android:textSize="10sp" />
+                    android:textSize="9.5sp" />
 
                 <TextView
                     android:id="@+id/island_app_name"
@@ -103,17 +189,19 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:ellipsize="end"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:textSize="10sp"
+                    android:textSize="9.5sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/island_percent"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
+                    android:layout_marginStart="6dp"
                     android:fontFamily="monospace"
                     android:fontFeatureSettings="tnum"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -124,21 +212,37 @@
                 android:id="@+id/island_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textSize="12.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
-            <!-- Pill progress bar -->
-            <ProgressBar
-                android:id="@+id/island_progress_bar"
-                style="?android:attr/progressBarStyleHorizontal"
+            <!-- Progress capsule (glowing bitmap when determinate, smooth native bar when indeterminate) -->
+            <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="5dp"
-                android:layout_marginTop="4dp"
-                android:max="100"
-                android:progressDrawable="@drawable/notif_island_progress_bar" />
+                android:layout_height="11dp"
+                android:layout_marginTop="3dp">
+
+                <ProgressBar
+                    android:id="@+id/island_progress_bar"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="5dp"
+                    android:layout_gravity="center_vertical"
+                    android:max="100"
+                    android:progressDrawable="@drawable/notif_island_progress_bar" />
+
+                <ImageView
+                    android:id="@+id/island_progress_art"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitXY"
+                    android:visibility="gone" />
+            </FrameLayout>
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

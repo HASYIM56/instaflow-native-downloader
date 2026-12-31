@@ -136,9 +136,9 @@ export interface GitHubUpdateCheckerOptions {
 const DEFAULT_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_RATE_LIMIT_BACKOFF_MS = 15 * 60 * 1000;
 const MAX_RATE_LIMIT_BACKOFF_MS = 60 * 60 * 1000;
-const RELEASES_PAGE_SIZE = 30;
+const RELEASES_PAGE_SIZE = 100;
 const TAGS_PAGE_SIZE = 30;
-const MAX_RELEASE_PAGES = 3;
+const MAX_RELEASE_PAGES = 10;
 const MAX_TRANSIENT_RETRIES = 1;
 const TRANSIENT_HTTP_STATUSES = new Set([502, 503, 504]);
 const NEXT_LINK_RE = /<([^>]+)>;\s*rel="next"/i;
@@ -408,11 +408,14 @@ export function createGitHubUpdateChecker(options?: GitHubUpdateCheckerOptions) 
       return { kind: 'error', reason: 'Tidak dapat terhubung ke GitHub API. Periksa koneksi internet Anda.' };
     }
 
-    // Fallback 1: Scan /releases (up to 3 pages)
+    // Fallback 1: Scan /releases (up to 10 pages, per_page=100)
     let releasesFailure: string | null = null;
     let nextUrl: string | null = `${baseRepo}/releases?per_page=${RELEASES_PAGE_SIZE}`;
+    const visitedUrls = new Set<string>();
     let pages = 0;
     while (nextUrl && pages < MAX_RELEASE_PAGES) {
+      if (visitedUrls.has(nextUrl)) break;
+      visitedUrls.add(nextUrl);
       pages++;
       try {
         const resp = await fetchWithRetry(nextUrl, null);
@@ -453,7 +456,7 @@ export function createGitHubUpdateChecker(options?: GitHubUpdateCheckerOptions) 
         if (best) {
           return { kind: 'ok', release: best.info, etag: null, etagSource: null };
         }
-        nextUrl = list.length >= RELEASES_PAGE_SIZE ? parseNextLinkUrl(resp.headers.get('link')) : null;
+        nextUrl = parseNextLinkUrl(resp.headers.get('link'));
       } catch {
         releasesFailure = 'Koneksi ke daftar rilis GitHub gagal.';
         break;

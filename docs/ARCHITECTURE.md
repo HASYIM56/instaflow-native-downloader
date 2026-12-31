@@ -2,7 +2,7 @@
 
 # System Architecture
 
-Dokumen ini menjelaskan arsitektur teknis aktual **InstaFlow (`HASYIM56/h56-instagram-downloader`)** lintas seluruh lapisan: **Android Native (Kotlin + Jetpack Compose + Chaquopy + JNI/NDK)**, **Hybrid Capacitor Shell**, **Web/Express API Bridge (`server.ts`)**, dan **Go Companion Backend (`backend/`)**.
+Dokumen ini menjelaskan arsitektur teknis aktual **InstaFlow (`HASYIM56/instaflow-native-downloader`)** lintas seluruh lapisan: **Android Native (Kotlin + Jetpack Compose + Chaquopy + JNI/NDK)**, **Hybrid Capacitor Shell**, **Web/Express API Bridge (`server.ts`)**, dan **Go Companion Backend (`backend/`)**.
 
 > **Status:** Current · Menggantikan bagian arsitektur yang sudah usang pada [`AUDIT_AND_ARCHITECTURE.md`](./AUDIT_AND_ARCHITECTURE.md).  
 > **Struktur Direktori Lengkap:** Lihat [`PROJECT_STRUCTURE.md`](./PROJECT_STRUCTURE.md).
@@ -154,7 +154,7 @@ Detail lengkap: [`AI_SUBTITLE_OVERVIEW.md`](./AI_SUBTITLE_OVERVIEW.md), [`SUBTIT
 
 - Android (`update/`) dan Express (`server/githubUpdateChecker.ts`) mendeteksi metadata repositori secara dinamis (`BuildConfig`/config/README fallback) sehingga tidak hardcode jika fork dibuat.
 - Memanggil GitHub Releases API dengan dukungan ETag caching, fallback tag semver, dan penghormatan rate-limit (`retryAfterEpochMs`).
-- Pada rilis `HASYIM56/h56-instagram-downloader`, aset kanonis yang dipublikasikan CI adalah **`debug.apk`**.
+- Pada rilis `HASYIM56/instaflow-native-downloader`, aset kanonis yang dipublikasikan CI adalah **`instaflow_arm64_release.apk`**, **`instaflow_arm32_release.apk`**, **`instaflow_x86_64_release.apk`**, dan **`instaflow_universal_release.apk`**.
 - Detail lengkap: [`GITHUB_AUTO_UPDATE.md`](./GITHUB_AUTO_UPDATE.md).
 
 ---

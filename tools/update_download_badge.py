@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-DEFAULT_REPO = "HASYIM56/h56-instagram-downloader"
+DEFAULT_REPO = "HASYIM56/instaflow-native-downloader"
 DEFAULT_ASSET_NAME = "debug.apk"
 DEFAULT_OUTPUT_PATH = ".github/badges/total-downloads.svg"
 DEFAULT_LABEL = "Total App Downloads"
@@ -185,8 +185,9 @@ def aggregate_release_downloads(
     if not isinstance(releases, list):
         raise BadgeUpdateError("Expected GitHub Releases response payload to be a JSON array.")
 
-    target_name = (asset_name or DEFAULT_ASSET_NAME).strip().lower()
-    if not target_name:
+    raw_filter = (asset_name or DEFAULT_ASSET_NAME).strip()
+    target_names = {part.strip().lower() for part in raw_filter.split(",") if part.strip()}
+    if not target_names:
         raise BadgeUpdateError("Asset name filter must not be empty.")
 
     seen_release_ids: set[int] = set()
@@ -228,7 +229,7 @@ def aggregate_release_downloads(
                 raise BadgeUpdateError("Malformed asset entry in GitHub API response.")
 
             name = str(asset.get("name") or "").strip().lower()
-            if name != target_name:
+            if name not in target_names:
                 continue
 
             asset_id = asset.get("id")

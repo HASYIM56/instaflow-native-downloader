@@ -1,6 +1,7 @@
 package com.instaflow.hasyim56.core.update
 
 import com.instaflow.hasyim56.core.logging.InstaFlowLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -11,7 +12,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 /**
  * Asynchronous GitHub API release checker with:
@@ -45,12 +51,14 @@ class GitHubUpdateChecker(
         withContext(Dispatchers.IO) {
             if (!metadata.isConfigured) {
                 return@withContext UpdateCheckResult.Unavailable(
-                    reason = "Metadata repositori GitHub belum tersedia pada build ini."
+                    reason = "Metadata repositori GitHub belum tersedia pada build ini.",
+                    errorKind = UpdateErrorKind.REPO_UNCONFIGURED
                 )
             }
             val currentSemVer = SemanticVersion.parse(metadata.currentVersionName)
                 ?: return@withContext UpdateCheckResult.Unavailable(
-                    reason = "Versi aplikasi lokal tidak valid: ${metadata.currentVersionName}"
+                    reason = "Versi aplikasi lokal tidak valid: ${metadata.currentVersionName}",
+                    errorKind = UpdateErrorKind.INVALID_RESPONSE
                 )
 
             requestMutex.withLock {
@@ -58,7 +66,8 @@ class GitHubUpdateChecker(
                 val cached = cacheStore.loadSnapshot(metadata.fullName)
                 val cachePolicyMatches = cached != null &&
                     (cached.allowPrerelease == null || cached.allowPrerelease == metadata.allowPrerelease) &&
-                    (cached.checkedVersionName == null || cached.checkedVersionName == metadata.currentVersionName)
+                    (cached.checkedVersionName == null || cached.checkedVersionName == metadata.currentVersionName) &&
+                    (cached.checkedVersionCode == null || cached.checkedVersionCode == metadata.currentVersionCode)
 
                 // Respect active GitHub API rate-limit window; never report UpToDate while blocked.
                 if (cached != null && cached.rateLimitResetEpochMs > now) {
@@ -74,7 +83,8 @@ class GitHubUpdateChecker(
                             reason = "Batas permintaan GitHub API tercapai. Coba lagi nanti.",
                             rateLimited = true,
                             retryAfterEpochMs = cached.rateLimitResetEpochMs,
-                            fallbackRelease = if (cachePolicyMatches) cached.release else null
+                            fallbackRelease = if (cachePolicyMatches) cached.release else null,
+                            errorKind = UpdateErrorKind.RATE_LIMITED
                         )
                     }
                 }
@@ -118,7 +128,8 @@ class GitHubUpdateChecker(
                                 checkedAtEpochMs = now,
                                 rateLimitResetEpochMs = 0L,
                                 allowPrerelease = metadata.allowPrerelease,
-                                checkedVersionName = metadata.currentVersionName
+                                checkedVersionName = metadata.currentVersionName,
+                                checkedVersionCode = metadata.currentVersionCode
                             )
                         )
                         return@withLock cachedEval
@@ -132,7 +143,8 @@ class GitHubUpdateChecker(
                         val evaluated = evaluateRelease(fetchResult.release, currentSemVer, fromCache = false)
                         if (evaluated == null) {
                             UpdateCheckResult.Unavailable(
-                                reason = "Belum ada rilis versi valid yang terverifikasi di repositori GitHub."
+                                reason = "Belum ada rilis versi valid yang terverifikasi di repositori GitHub.",
+                                errorKind = UpdateErrorKind.INVALID_RESPONSE
                             )
                         } else {
                             val saveEtag = if (
@@ -152,7 +164,8 @@ class GitHubUpdateChecker(
                                     release = fetchResult.release,
                                     etagSource = if (saveEtag != null) ETAG_SOURCE_LATEST else null,
                                     allowPrerelease = metadata.allowPrerelease,
-                                    checkedVersionName = metadata.currentVersionName
+                                    checkedVersionName = metadata.currentVersionName,
+                                    checkedVersionCode = metadata.currentVersionCode
                                 )
                             )
                             evaluated
@@ -161,7 +174,8 @@ class GitHubUpdateChecker(
 
                     is FetchOutcome.NotModified -> {
                         UpdateCheckResult.Unavailable(
-                            reason = "Respons GitHub tidak memuat metadata rilis untuk diverifikasi."
+                            reason = "Respons GitHub tidak memuat metadata rilis untuk diverifikasi.",
+                            errorKind = UpdateErrorKind.INVALID_RESPONSE
                         )
                     }
 
@@ -189,13 +203,14 @@ class GitHubUpdateChecker(
                                 reason = "Batas permintaan GitHub API tercapai. Silakan coba beberapa saat lagi.",
                                 rateLimited = true,
                                 retryAfterEpochMs = retryAt,
-                                fallbackRelease = if (cachePolicyMatches) cached?.release else null
+                                fallbackRelease = if (cachePolicyMatches) cached?.release else null,
+                                errorKind = UpdateErrorKind.RATE_LIMITED
                             )
                         }
                     }
 
                     is FetchOutcome.Failure -> {
-                        InstaFlowLog.w(TAG, "Update check failed: ${fetchResult.reason}")
+                        InstaFlowLog.w(TAG, "Update check failed (${fetchResult.errorKind}): ${fetchResult.reason}")
                         val fallbackEval = if (cachePolicyMatches) {
                             evaluateRelease(cached?.release, currentSemVer, fromCache = true)
                         } else {
@@ -205,7 +220,8 @@ class GitHubUpdateChecker(
                             fallbackEval
                         } else {
                             UpdateCheckResult.Unavailable(
-                                reason = fetchResult.reason
+                                reason = fetchResult.reason,
+                                errorKind = fetchResult.errorKind
                             )
                         }
                     }
@@ -225,6 +241,46 @@ class GitHubUpdateChecker(
     fun getCachedSnapshot(): CachedUpdateSnapshot? =
         if (metadata.isConfigured) cacheStore.loadSnapshot(metadata.fullName) else null
 
+    /**
+     * Fetches all non-draft releases from GitHub (`/releases?per_page=100`) matching the HTML schema
+     * selector flow. Returns an empty list on error without affecting the primary update status.
+     */
+    suspend fun fetchAllReleases(maxPages: Int = MAX_RELEASE_PAGES): List<UpdateReleaseInfo> =
+        withContext(Dispatchers.IO) {
+            if (!metadata.isConfigured) return@withContext emptyList()
+            val base = metadata.apiBaseUrl.trimEnd('/')
+            var nextUrl: String? = "$base/repos/${metadata.owner}/${metadata.repoName}/releases?per_page=$RELEASES_PAGE_SIZE"
+            val visited = mutableSetOf<String>()
+            val collected = mutableListOf<UpdateReleaseInfo>()
+            var pages = 0
+            while (nextUrl != null && pages < maxPages) {
+                if (!visited.add(nextUrl)) break
+                pages++
+                try {
+                    executeWithRetry(buildGitHubRequest(nextUrl, null)).use { resp ->
+                        if (isRateLimited(resp.code, resp.header("X-RateLimit-Remaining")) || !resp.isSuccessful) {
+                            return@withContext collected
+                        }
+                        val body = resp.body?.string().orEmpty()
+                        if (body.isBlank()) return@withContext collected
+                        val list = runCatching { json.decodeFromString<List<GitHubReleaseDto>>(body) }.getOrNull()
+                            ?: return@withContext collected
+                        for (dto in list) {
+                            if (dto.draft == true) continue
+                            mapReleaseDto(dto)?.let { collected.add(it) }
+                        }
+                        val linkNext = parseNextLinkUrl(resp.header("Link"), base)
+                        nextUrl = linkNext
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    return@withContext collected
+                }
+            }
+            collected
+        }
+
     private fun evaluateRelease(
         release: UpdateReleaseInfo?,
         currentSemVer: SemanticVersion,
@@ -235,11 +291,33 @@ class GitHubUpdateChecker(
         if ((release.isPrerelease || remoteSemVer.isPreRelease) && !metadata.allowPrerelease) {
             return null
         }
-        val status = SemanticVersion.compareStatus(
-            remoteTag = release.tagName,
-            localVersion = currentSemVer.toCanonicalString(),
-            allowPrerelease = metadata.allowPrerelease
-        )
+
+        // HTML schema alignment: CI releases use `-build.<N>` with the same major.minor.patch
+        // while the installed build's versionName omits `-build.<N>` and carries `<N>` in versionCode.
+        val remoteBuild = remoteSemVer.buildNumber
+        val sameCoreVersion = remoteSemVer.major == currentSemVer.major &&
+            remoteSemVer.minor == currentSemVer.minor &&
+            remoteSemVer.patch == currentSemVer.patch
+        val status = if (
+            metadata.allowPrerelease &&
+            remoteBuild != null &&
+            currentSemVer.buildNumber == null &&
+            !currentSemVer.isPreRelease &&
+            sameCoreVersion &&
+            metadata.currentVersionCode > 0
+        ) {
+            when {
+                remoteBuild > metadata.currentVersionCode -> VersionComparisonStatus.NEW_UPDATE_AVAILABLE
+                remoteBuild < metadata.currentVersionCode -> VersionComparisonStatus.INSTALLED_NEWER
+                else -> VersionComparisonStatus.ALREADY_UPDATED
+            }
+        } else {
+            SemanticVersion.compareStatus(
+                remoteTag = release.tagName,
+                localVersion = currentSemVer.toCanonicalString(),
+                allowPrerelease = metadata.allowPrerelease
+            )
+        }
         return when (status) {
             VersionComparisonStatus.NEW_UPDATE_AVAILABLE -> UpdateCheckResult.UpdateAvailable(
                 release = release,
@@ -268,6 +346,7 @@ class GitHubUpdateChecker(
         val base = metadata.apiBaseUrl.trimEnd('/')
         val latestUrl = "$base/repos/${metadata.owner}/${metadata.repoName}/releases/latest"
         var primaryFailure: String? = null
+        var primaryErrorKind = UpdateErrorKind.UNKNOWN
         var onlyPrereleaseSeen = false
 
         val latestReq = buildGitHubRequest(latestUrl, existingEtag)
@@ -280,15 +359,20 @@ class GitHubUpdateChecker(
                 if (resp.isSuccessful) {
                     val body = resp.body?.string().orEmpty()
                     val dto = if (body.isBlank()) {
+                        primaryFailure = "Respons metadata rilis GitHub kosong."
+                        primaryErrorKind = UpdateErrorKind.INVALID_RESPONSE
                         null
                     } else {
-                        runCatching { json.decodeFromString<GitHubReleaseDto>(body) }.getOrNull()
+                        runCatching { json.decodeFromString<GitHubReleaseDto>(body) }
+                            .onFailure {
+                                primaryFailure = "Respons metadata rilis GitHub tidak dapat diparse."
+                                primaryErrorKind = UpdateErrorKind.PARSE_ERROR
+                            }
+                            .getOrNull()
                     }
                     val etag = resp.header("ETag")
                     when {
-                        dto == null -> {
-                            primaryFailure = "Respons metadata rilis GitHub kosong atau tidak valid."
-                        }
+                        dto == null -> Unit
                         dto.draft == true -> Unit
                         else -> {
                             val candidate = mapReleaseDto(dto)
@@ -300,17 +384,27 @@ class GitHubUpdateChecker(
                                 onlyPrereleaseSeen = true
                             } else {
                                 primaryFailure = "Format tag rilis GitHub tidak valid."
+                                primaryErrorKind = UpdateErrorKind.INVALID_RESPONSE
                             }
                         }
                     }
                 } else if (resp.code != 404) {
-                    return FetchOutcome.Failure("Gagal memeriksa rilis GitHub (HTTP ${resp.code}).")
+                    return FetchOutcome.Failure(
+                        reason = "Gagal memeriksa rilis GitHub (HTTP ${resp.code}).",
+                        errorKind = UpdateErrorKind.HTTP_ERROR
+                    )
                 }
             }
-        } catch (_: IOException) {
-            return FetchOutcome.Failure("Tidak dapat terhubung ke GitHub API. Periksa koneksi internet Anda.")
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (io: IOException) {
+            val (kind, msg) = classifyIoException(io, "Tidak dapat terhubung ke GitHub API.")
+            return FetchOutcome.Failure(msg, errorKind = kind)
         } catch (_: Exception) {
-            return FetchOutcome.Failure("Gagal membaca metadata rilis GitHub.")
+            return FetchOutcome.Failure(
+                reason = "Gagal membaca metadata rilis GitHub.",
+                errorKind = UpdateErrorKind.PARSE_ERROR
+            )
         }
 
         // Fallback 1: Scan releases list (handles 404 on /releases/latest, draft, or prerelease marked latest)
@@ -319,6 +413,7 @@ class GitHubUpdateChecker(
             allowedBasePrefix = base
         )
         var releasesFailure: String? = null
+        var releasesErrorKind: UpdateErrorKind? = null
         when (releasesOutcome) {
             is FetchOutcome.Success -> return releasesOutcome
             is FetchOutcome.RateLimited -> return releasesOutcome
@@ -327,6 +422,7 @@ class GitHubUpdateChecker(
                     onlyPrereleaseSeen = true
                 } else {
                     releasesFailure = releasesOutcome.reason
+                    releasesErrorKind = releasesOutcome.errorKind
                 }
             }
             is FetchOutcome.NotModified -> Unit
@@ -341,15 +437,23 @@ class GitHubUpdateChecker(
             is FetchOutcome.Success -> tagsOutcome
             is FetchOutcome.RateLimited -> tagsOutcome
             is FetchOutcome.Failure -> {
+                val combinedPrerelease = tagsOutcome.prereleaseOnly || onlyPrereleaseSeen
                 val combinedReason = when {
                     releasesFailure != null -> releasesFailure
                     primaryFailure != null -> primaryFailure
                     else -> tagsOutcome.reason
                 }
-                FetchOutcome.Failure(combinedReason, tagsOutcome.prereleaseOnly || onlyPrereleaseSeen)
+                val combinedKind = when {
+                    releasesErrorKind != null -> releasesErrorKind
+                    primaryFailure != null -> primaryErrorKind
+                    combinedPrerelease -> UpdateErrorKind.PRERELEASE_ONLY
+                    else -> tagsOutcome.errorKind
+                }
+                FetchOutcome.Failure(combinedReason, combinedPrerelease, combinedKind)
             }
             is FetchOutcome.NotModified -> FetchOutcome.Failure(
-                primaryFailure ?: releasesFailure ?: "Belum ada rilis versi valid di repositori GitHub."
+                reason = primaryFailure ?: releasesFailure ?: "Belum ada rilis versi valid di repositori GitHub.",
+                errorKind = if (primaryFailure != null) primaryErrorKind else (releasesErrorKind ?: UpdateErrorKind.INVALID_RESPONSE)
             )
         }
     }
@@ -359,10 +463,12 @@ class GitHubUpdateChecker(
         allowedBasePrefix: String
     ): FetchOutcome {
         var nextUrl: String? = initialUrl
+        val visitedUrls = mutableSetOf<String>()
         var pageCount = 0
         var sawPrerelease = false
 
         while (nextUrl != null && pageCount < MAX_RELEASE_PAGES) {
+            if (!visitedUrls.add(nextUrl)) break
             pageCount++
             try {
                 executeWithRetry(buildGitHubRequest(nextUrl, null)).use { resp ->
@@ -370,18 +476,24 @@ class GitHubUpdateChecker(
                         return FetchOutcome.RateLimited(parseRetryAfterEpochMs(resp))
                     }
                     if (!resp.isSuccessful) {
-                        return if (resp.code == 404) {
-                            FetchOutcome.Failure("Rilis tidak tersedia (HTTP 404).")
-                        } else {
-                            FetchOutcome.Failure("Rilis tidak tersedia (HTTP ${resp.code}).")
-                        }
+                        return FetchOutcome.Failure(
+                            reason = "Rilis tidak tersedia (HTTP ${resp.code}).",
+                            errorKind = UpdateErrorKind.HTTP_ERROR
+                        )
                     }
                     val body = resp.body?.string().orEmpty()
                     val list = if (body.isBlank()) {
-                        null
+                        return FetchOutcome.Failure(
+                            reason = "Respons daftar rilis GitHub kosong.",
+                            errorKind = UpdateErrorKind.INVALID_RESPONSE
+                        )
                     } else {
                         runCatching { json.decodeFromString<List<GitHubReleaseDto>>(body) }.getOrNull()
-                    } ?: return FetchOutcome.Failure("Format daftar rilis GitHub tidak valid.")
+                            ?: return FetchOutcome.Failure(
+                                reason = "Format daftar rilis GitHub tidak valid.",
+                                errorKind = UpdateErrorKind.PARSE_ERROR
+                            )
+                    }
 
                     var best: Pair<SemanticVersion, UpdateReleaseInfo>? = null
                     for (dto in list) {
@@ -405,26 +517,31 @@ class GitHubUpdateChecker(
                         return FetchOutcome.Success(best.second, etag = null, etagSource = null)
                     }
 
-                    nextUrl = if (list.size >= RELEASES_PAGE_SIZE) {
-                        parseNextLinkUrl(resp.header("Link"), allowedBasePrefix)
-                    } else {
-                        null
-                    }
+                    // Follow explicit GitHub Link rel="next" header regardless of page size.
+                    nextUrl = parseNextLinkUrl(resp.header("Link"), allowedBasePrefix)
                 }
-            } catch (_: IOException) {
-                return FetchOutcome.Failure("Koneksi ke daftar rilis GitHub gagal.")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (io: IOException) {
+                val (kind, msg) = classifyIoException(io, "Koneksi ke daftar rilis GitHub gagal.")
+                return FetchOutcome.Failure(msg, errorKind = kind)
             } catch (_: Exception) {
-                return FetchOutcome.Failure("Metadata daftar rilis tidak valid.")
+                return FetchOutcome.Failure(
+                    reason = "Metadata daftar rilis tidak valid.",
+                    errorKind = UpdateErrorKind.PARSE_ERROR
+                )
             }
         }
 
+        val preOnly = sawPrerelease && !metadata.allowPrerelease
         return FetchOutcome.Failure(
-            reason = if (sawPrerelease && !metadata.allowPrerelease) {
+            reason = if (preOnly) {
                 "Belum ada rilis stabil di repositori GitHub (hanya build prarilis)."
             } else {
                 "Belum ada rilis versi valid di repositori GitHub."
             },
-            prereleaseOnly = sawPrerelease && !metadata.allowPrerelease
+            prereleaseOnly = preOnly,
+            errorKind = if (preOnly) UpdateErrorKind.PRERELEASE_ONLY else UpdateErrorKind.INVALID_RESPONSE
         )
     }
 
@@ -438,14 +555,24 @@ class GitHubUpdateChecker(
                     return FetchOutcome.RateLimited(parseRetryAfterEpochMs(resp))
                 }
                 if (!resp.isSuccessful) {
-                    return FetchOutcome.Failure("Tag versi tidak tersedia (HTTP ${resp.code}).")
+                    return FetchOutcome.Failure(
+                        reason = "Tag versi tidak tersedia (HTTP ${resp.code}).",
+                        errorKind = UpdateErrorKind.HTTP_ERROR
+                    )
                 }
                 val body = resp.body?.string().orEmpty()
                 val tags = if (body.isBlank()) {
-                    null
+                    return FetchOutcome.Failure(
+                        reason = "Respons daftar tag GitHub kosong.",
+                        errorKind = UpdateErrorKind.INVALID_RESPONSE
+                    )
                 } else {
                     runCatching { json.decodeFromString<List<GitHubTagDto>>(body) }.getOrNull()
-                } ?: return FetchOutcome.Failure("Format daftar tag GitHub tidak valid.")
+                        ?: return FetchOutcome.Failure(
+                            reason = "Format daftar tag GitHub tidak valid.",
+                            errorKind = UpdateErrorKind.PARSE_ERROR
+                        )
+                }
 
                 var sawTagPrerelease = sawPrerelease
                 val bestPair = tags
@@ -461,13 +588,15 @@ class GitHubUpdateChecker(
                     .maxByOrNull { it.first }
 
                 if (bestPair == null) {
+                    val preOnly = sawTagPrerelease && !metadata.allowPrerelease
                     FetchOutcome.Failure(
-                        reason = if (sawTagPrerelease && !metadata.allowPrerelease) {
+                        reason = if (preOnly) {
                             "Belum ada rilis stabil di repositori GitHub (hanya build prarilis)."
                         } else {
                             "Belum ada rilis atau tag versi valid di repositori GitHub."
                         },
-                        prereleaseOnly = sawTagPrerelease && !metadata.allowPrerelease
+                        prereleaseOnly = preOnly,
+                        errorKind = if (preOnly) UpdateErrorKind.PRERELEASE_ONLY else UpdateErrorKind.INVALID_RESPONSE
                     )
                 } else {
                     val (semVer, rawTag) = bestPair
@@ -490,12 +619,30 @@ class GitHubUpdateChecker(
                     )
                 }
             }
-        } catch (_: IOException) {
-            FetchOutcome.Failure("Koneksi ke daftar tag GitHub gagal.")
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (io: IOException) {
+            val (kind, msg) = classifyIoException(io, "Koneksi ke daftar tag GitHub gagal.")
+            FetchOutcome.Failure(msg, errorKind = kind)
         } catch (_: Exception) {
-            FetchOutcome.Failure("Metadata daftar tag tidak valid.")
+            FetchOutcome.Failure(
+                reason = "Metadata daftar tag tidak valid.",
+                errorKind = UpdateErrorKind.PARSE_ERROR
+            )
         }
     }
+
+    private fun classifyIoException(io: IOException, fallbackPrefix: String): Pair<UpdateErrorKind, String> =
+        when (io) {
+            is SocketTimeoutException, is InterruptedIOException ->
+                UpdateErrorKind.TIMEOUT to "Permintaan ke GitHub API melebihi batas waktu. Coba lagi."
+            is SSLException ->
+                UpdateErrorKind.SSL_ERROR to "Koneksi HTTPS ke GitHub gagal diverifikasi."
+            is UnknownHostException, is ConnectException ->
+                UpdateErrorKind.NO_INTERNET to "$fallbackPrefix Periksa koneksi internet Anda."
+            else ->
+                UpdateErrorKind.NO_INTERNET to "$fallbackPrefix Periksa koneksi internet Anda."
+        }
 
     private suspend fun executeWithRetry(
         request: Request,
@@ -618,15 +765,19 @@ class GitHubUpdateChecker(
             val etagSource: String?
         ) : FetchOutcome
         data class RateLimited(val retryAfterEpochMs: Long) : FetchOutcome
-        data class Failure(val reason: String, val prereleaseOnly: Boolean = false) : FetchOutcome
+        data class Failure(
+            val reason: String,
+            val prereleaseOnly: Boolean = false,
+            val errorKind: UpdateErrorKind = if (prereleaseOnly) UpdateErrorKind.PRERELEASE_ONLY else UpdateErrorKind.UNKNOWN
+        ) : FetchOutcome
     }
 
     companion object {
         private const val TAG = "GitHubUpdateChecker"
         private const val ETAG_SOURCE_LATEST = "latest_release"
-        private const val RELEASES_PAGE_SIZE = 30
+        private const val RELEASES_PAGE_SIZE = 100
         private const val TAGS_PAGE_SIZE = 30
-        private const val MAX_RELEASE_PAGES = 3
+        private const val MAX_RELEASE_PAGES = 10
         private const val MAX_TRANSIENT_RETRIES = 1
         private const val DEFAULT_RETRY_DELAY_MS = 250L
         private val TRANSIENT_HTTP_CODES = setOf(502, 503, 504)

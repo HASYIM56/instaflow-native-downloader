@@ -53,10 +53,33 @@ def _make_headers(mapping: Dict[str, str]) -> email.message.Message:
 class TestValidationAndLinks(unittest.TestCase):
     def test_validate_repository_valid(self) -> None:
         self.assertEqual(
-            badge.validate_repository("HASYIM56/h56-instagram-downloader"),
-            "HASYIM56/h56-instagram-downloader",
+            badge.validate_repository("HASYIM56/instaflow-native-downloader"),
+            "HASYIM56/instaflow-native-downloader",
         )
         self.assertEqual(badge.validate_repository("  owner_1/repo.name-2  "), "owner_1/repo.name-2")
+
+    def test_aggregate_multi_asset_split_apks(self) -> None:
+        releases = [
+            {
+                "id": 10,
+                "tag_name": "v1.2.1-build.7",
+                "draft": False,
+                "prerelease": False,
+                "assets": [
+                    {"id": 1, "name": "instaflow_arm64_release.apk", "download_count": 40},
+                    {"id": 2, "name": "instaflow_arm32_release.apk", "download_count": 10},
+                    {"id": 3, "name": "instaflow_universal_release.apk", "download_count": 5},
+                    {"id": 4, "name": "checksums.txt", "download_count": 99},
+                ],
+            }
+        ]
+        agg = badge.aggregate_release_downloads(
+            releases,
+            repository="HASYIM56/instaflow-native-downloader",
+            asset_name="instaflow_arm64_release.apk,instaflow_arm32_release.apk,instaflow_universal_release.apk,debug.apk",
+        )
+        self.assertEqual(agg.total_downloads, 55)
+        self.assertEqual(agg.matched_assets, 3)
 
     def test_validate_repository_rejects_invalid(self) -> None:
         for bad in ("", "no-slash", "a/b/c", "owner/repo;rm -rf /", "https://github.com/a/b", "../evil/repo"):

@@ -31,7 +31,11 @@ function formatBytes(bytes: number): string {
 
 export function UpdateBanner({ release, onDismiss }: UpdateBannerProps) {
   const primaryAsset =
-    release.assets.find((a) => a.name.toLowerCase() === 'debug.apk') ?? release.assets[0];
+    release.assets.find((a) => a.name.toLowerCase() === 'instaflow_universal_release.apk') ??
+    release.assets.find((a) => a.name.toLowerCase() === 'instaflow_release.apk') ??
+    release.assets.find((a) => a.name.toLowerCase() === 'debug.apk') ??
+    release.assets.find((a) => a.name.toLowerCase().endsWith('.apk')) ??
+    release.assets[0];
   const showTitle =
     release.title.trim() &&
     release.title.trim().toLowerCase() !== release.displayTag.toLowerCase() &&

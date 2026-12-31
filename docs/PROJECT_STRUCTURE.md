@@ -2,7 +2,7 @@
 
 # Project Structure & Module Reference
 
-Complete, verified mapping of the **InstaFlow** (`HASYIM56/h56-instagram-downloader`) repository down to subdirectories, source files, responsibilities, entry points, and inter-module dependencies.
+Complete, verified mapping of the **InstaFlow** (`HASYIM56/instaflow-native-downloader`) repository down to subdirectories, source files, responsibilities, entry points, and inter-module dependencies.
 
 > Generated/cache folders (`node_modules/`, `dist/`, `.git/`, `android-app/app/build/`, `android-app/.gradle/`, `android-app/app/src/main/assets/public/`, `.dep-reports/`, `__pycache__/`) are omitted from the tree for readability.
 

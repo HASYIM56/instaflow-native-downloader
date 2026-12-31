@@ -4,6 +4,7 @@ set -Eeuo pipefail
 APK_PATH="${1:-}"
 REQUIRE_SDK_TOOLS="${REQUIRE_SDK_TOOLS:-0}"
 REQUIRE_TINYASR_SO="${REQUIRE_TINYASR_SO:-0}"
+EXPECTED_ABIS="${EXPECTED_ABIS:-arm64-v8a,armeabi-v7a,x86_64}"
 
 if [[ -z "$APK_PATH" || ! -f "$APK_PATH" || ! -s "$APK_PATH" ]]; then
     echo "[ERROR] APK file is missing or empty: ${APK_PATH:-<empty>}"
@@ -154,19 +155,21 @@ else:
     print("[Verify APK] All checked 64-bit .so libraries are 16 KB aligned.")
 PYEOF
 
-# 6. Verify TinyASR native JNI library presence across supported ABIs (when required)
+# 6. Verify TinyASR native JNI library presence across expected ABI(s) (when required)
 if [[ "$REQUIRE_TINYASR_SO" == "1" ]]; then
-    echo "[Verify APK] Checking libinstaflow_tinyasr.so across supported ABIs..."
-    python3 - "$APK_PATH" <<'PYEOF'
+    echo "[Verify APK] Checking libinstaflow_tinyasr.so for expected ABI(s): $EXPECTED_ABIS..."
+    python3 - "$APK_PATH" "$EXPECTED_ABIS" <<'PYEOF'
+import re
 import sys
 import zipfile
 
 apk_path = sys.argv[1]
-required = [
-    "lib/arm64-v8a/libinstaflow_tinyasr.so",
-    "lib/armeabi-v7a/libinstaflow_tinyasr.so",
-    "lib/x86_64/libinstaflow_tinyasr.so",
-]
+raw_abis = sys.argv[2]
+abis = [a.strip() for a in re.split(r"[\s,]+", raw_abis) if a.strip()]
+if not abis:
+    print("[ERROR] EXPECTED_ABIS resolved to an empty list.", file=sys.stderr)
+    sys.exit(1)
+required = [f"lib/{abi}/libinstaflow_tinyasr.so" for abi in abis]
 missing_or_empty = []
 with zipfile.ZipFile(apk_path, "r") as zf:
     infos = {info.filename: info.file_size for info in zf.infolist()}

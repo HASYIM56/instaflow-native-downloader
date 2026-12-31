@@ -202,7 +202,7 @@ jobs:
         working-directory: android-app
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest lintDebug -PrequireTinyAsr=true -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
+          ./gradlew testDebugUnitTest lintDebug -PrequireTinyAsr=true -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'true' }}" --no-daemon --stacktrace
       - name: Configure Release Signing Keystore
         id: signing
         env:
@@ -254,7 +254,7 @@ jobs:
             } >> "$GITHUB_OUTPUT"
             echo "Release signing configured from repository RELEASE_KEYSTORE_* secrets."
           elif [[ "$IS_RELEASE_EVENT" -eq 1 ]]; then
-            echo "::warning::${FALLBACK_REASON}. Automatically generating a temporary PKCS12 release keystore for this CI run so instaflow_release.apk can be signed and verified."
+            echo "::warning::${FALLBACK_REASON}. Automatically generating a temporary PKCS12 release keystore for this CI run so ABI-split release APKs can be signed and verified."
             AUTO_ALIAS="instaflow"
             AUTO_PASS="$(openssl rand -hex 24)"
             echo "::add-mask::${AUTO_PASS}"
@@ -288,36 +288,72 @@ jobs:
               echo "signing_mode=unsigned"
             } >> "$GITHUB_OUTPUT"
           fi
-      - name: Build Release APK
+      - name: Build & Stage Release APKs (ABI Split + Universal Fallback)
         working-directory: android-app
-        run: ./gradlew assembleRelease -PrequireTinyAsr=true -PversionCode=${{ github.run_number }} -PgithubRepo="${{ github.repository }}" -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'false' }}" --no-daemon --stacktrace
+        env:
+          SIGNING_CONFIGURED: ${{ steps.signing.outputs.configured }}
+        run: |
+          rm -rf release-assets
+          mkdir -p release-assets
+          echo "[ABI Split] Skipping 32-bit x86 (instaflow_x86_release.apk): unsupported by Chaquopy 17 and tools/build_tinyasr_android.sh."
+          if [[ "$SIGNING_CONFIGURED" == "true" ]]; then
+            TARGETS=(
+              "arm64-v8a:instaflow_arm64_release.apk"
+              "armeabi-v7a:instaflow_arm32_release.apk"
+              "x86_64:instaflow_x86_64_release.apk"
+              "arm64-v8a,armeabi-v7a,x86_64:instaflow_universal_release.apk"
+            )
+            for entry in "${TARGETS[@]}"; do
+              ABI_LIST="${entry%%:*}"
+              APK_NAME="${entry##*:}"
+              echo "[ABI Split] Building ${APK_NAME} (-PtargetAbis=${ABI_LIST})..."
+              ./gradlew stageReleaseApk \
+                -PrequireTinyAsr=true \
+                -PtargetAbis="${ABI_LIST}" \
+                -PapkOutputName="${APK_NAME}" \
+                -PversionCode="${{ github.run_number }}" \
+                -PgithubRepo="${{ github.repository }}" \
+                -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'true' }}" \
+                --no-daemon --stacktrace
+            done
+          else
+            ./gradlew assembleRelease \
+              -PrequireTinyAsr=true \
+              -PversionCode="${{ github.run_number }}" \
+              -PgithubRepo="${{ github.repository }}" \
+              -PallowPrereleaseUpdates="${{ vars.ALLOW_PRERELEASE_UPDATES || 'true' }}" \
+              --no-daemon --stacktrace
+          fi
       - name: Cleanup Decoded Release Keystore
         if: always()
         run: rm -f "${{ runner.temp }}/instaflow-release.jks"
-      - name: Stage & Verify Consistent instaflow_release.apk Output
+      - name: Verify & Analyze ABI-Split Release APKs
         if: steps.signing.outputs.configured == 'true'
         run: |
-          rm -rf android-app/release-assets
-          mkdir -p android-app/release-assets
-          RELEASE_APK="android-app/app/build/outputs/apk/release/app-release.apk"
-          if [ ! -f "$RELEASE_APK" ]; then
-            RELEASE_APK="$(find android-app/app/build/outputs/apk/release -maxdepth 2 -type f -name '*.apk' ! -name '*unsigned*' ! -name '*androidTest*' | head -n 1)"
-          fi
-          if [ -z "$RELEASE_APK" ] || [ ! -s "$RELEASE_APK" ]; then
-            if find android-app/app/build/outputs/apk/release -maxdepth 2 -type f -name '*unsigned*.apk' | grep -q .; then
-              echo "Error: only an unsigned release APK was produced. Verify RELEASE_KEYSTORE_* secrets and buildTypes.release signingConfig."
+          UNIVERSAL_APK="android-app/release-assets/instaflow_universal_release.apk"
+          VERIFY_TARGETS=(
+            "arm64-v8a:instaflow_arm64_release.apk"
+            "armeabi-v7a:instaflow_arm32_release.apk"
+            "x86_64:instaflow_x86_64_release.apk"
+            "arm64-v8a,armeabi-v7a,x86_64:instaflow_universal_release.apk"
+          )
+          for entry in "${VERIFY_TARGETS[@]}"; do
+            EXPECTED_ABIS="${entry%%:*}"
+            APK_NAME="${entry##*:}"
+            APK_PATH="android-app/release-assets/${APK_NAME}"
+            test -s "$APK_PATH"
+            REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 EXPECTED_ABIS="$EXPECTED_ABIS" bash tools/verify_apk.sh "$APK_PATH"
+            if [[ "$APK_NAME" != "instaflow_universal_release.apk" ]]; then
+              python3 tools/analyze_apk_size.py "$APK_PATH" --compare "$UNIVERSAL_APK"
+              python3 tools/analyze_apk_size.py "$APK_PATH" --compare "$UNIVERSAL_APK" --markdown >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "Error: signed release APK was not produced or is empty."
+              python3 tools/analyze_apk_size.py "$APK_PATH"
+              python3 tools/analyze_apk_size.py "$APK_PATH" --markdown >> "$GITHUB_STEP_SUMMARY"
             fi
-            exit 1
-          fi
-          cp "$RELEASE_APK" android-app/release-assets/instaflow_release.apk
-          REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 bash tools/verify_apk.sh android-app/release-assets/instaflow_release.apk
-          python3 tools/analyze_apk_size.py android-app/release-assets/instaflow_release.apk
-          python3 tools/analyze_apk_size.py android-app/release-assets/instaflow_release.apk --markdown >> "$GITHUB_STEP_SUMMARY"
-          ASSET_COUNT="$(find android-app/release-assets -type f | wc -l | tr -d ' ')"
-          test "$ASSET_COUNT" -eq 1
-          ls -lh android-app/release-assets/instaflow_release.apk
+          done
+          ASSET_COUNT="$(find android-app/release-assets -type f -name '*.apk' | wc -l | tr -d ' ')"
+          test "$ASSET_COUNT" -eq 4
+          ls -lh android-app/release-assets/*.apk
       - name: Prepare Release Metadata & Notes
         if: >-
           (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
@@ -331,17 +367,18 @@ jobs:
           else
             RELEASE_TAG="v${APP_VERSION#v}-build.${{ github.run_number }}"
           fi
-          SHA256="$(sha256sum android-app/release-assets/instaflow_release.apk | awk '{print $1}')"
-          SIZE_HR="$(ls -lh android-app/release-assets/instaflow_release.apk | awk '{print $5}')"
-          DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/latest/download/instaflow_release.apk"
+          BASE_DL_URL="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}"
+          LATEST_UNIVERSAL_URL="https://github.com/${{ github.repository }}/releases/latest/download/instaflow_universal_release.apk"
           RELEASE_URL="https://github.com/${{ github.repository }}/releases/tag/${RELEASE_TAG}"
+          UNIVERSAL_SHA256="$(sha256sum android-app/release-assets/instaflow_universal_release.apk | awk '{print $1}')"
+          UNIVERSAL_SIZE="$(ls -lh android-app/release-assets/instaflow_universal_release.apk | awk '{print $5}')"
 
           {
             echo "tag=${RELEASE_TAG}"
             echo "version=${APP_VERSION}"
-            echo "sha256=${SHA256}"
-            echo "size=${SIZE_HR}"
-            echo "download_url=${DOWNLOAD_URL}"
+            echo "sha256=${UNIVERSAL_SHA256}"
+            echo "size=${UNIVERSAL_SIZE}"
+            echo "download_url=${LATEST_UNIVERSAL_URL}"
             echo "release_url=${RELEASE_URL}"
           } >> "$GITHUB_OUTPUT"
 
@@ -351,18 +388,35 @@ jobs:
             SIGNING_NOTE="Auto-signed with a temporary CI key (no valid persistent keystore secrets configured; updating over a previous auto-signed build may require uninstalling the old APK first)."
           fi
 
-          cat <<EOF > "${{ runner.temp }}/release-notes.md"
-          ## InstaFlow ${RELEASE_TAG}
+          ROWS=""
+          for apk_name in instaflow_arm64_release.apk instaflow_arm32_release.apk instaflow_x86_64_release.apk instaflow_universal_release.apk; do
+            apk_path="android-app/release-assets/${apk_name}"
+            size_hr="$(ls -lh "$apk_path" | awk '{print $5}')"
+            sha="$(sha256sum "$apk_path" | awk '{print $1}')"
+            case "$apk_name" in
+              instaflow_arm64_release.apk) abi_label="arm64-v8a (recommended)" ;;
+              instaflow_arm32_release.apk) abi_label="armeabi-v7a" ;;
+              instaflow_x86_64_release.apk) abi_label="x86_64" ;;
+              *) abi_label="Universal fallback" ;;
+            esac
+            ROWS+="\n| \`${apk_name}\` | ${abi_label} | \`${size_hr}\` | \`${sha}\` | [Download](${BASE_DL_URL}/${apk_name}) |"
+          done
 
-          [![Download instaflow_release.apk](https://img.shields.io/badge/Download-instaflow__release.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10)](${DOWNLOAD_URL})
-
-          - **Asset**: \`instaflow_release.apk\` (\`${SIZE_HR}\`)
-          - **SHA-256**: \`${SHA256}\`
-          - **Signing**: ${SIGNING_NOTE}
-          - **Direct Download**: [instaflow_release.apk](${DOWNLOAD_URL})
-          - **Commit**: \`${{ github.sha }}\`
-          EOF
-      - name: Publish GitHub Release (instaflow_release.apk only)
+          {
+            echo "## InstaFlow ${RELEASE_TAG}"
+            echo ""
+            echo "[![Download Universal APK](https://img.shields.io/badge/Download-instaflow__universal__release.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10)](${LATEST_UNIVERSAL_URL})"
+            echo ""
+            echo "| APK Asset | ABI | Size | SHA-256 | Link |"
+            echo "|---|---|---:|---|---|"
+            printf "%b\n" "$ROWS"
+            echo ""
+            echo "> Note: 32-bit \`x86\` (\`instaflow_x86_release.apk\`) is intentionally excluded because Chaquopy 17 and TinyASR do not support 32-bit \`x86\`."
+            echo ""
+            echo "- **Signing**: ${SIGNING_NOTE}"
+            echo "- **Commit**: \`${{ github.sha }}\`"
+          } > "${{ runner.temp }}/release-notes.md"
+      - name: Publish GitHub Release (ABI-Split + Universal APKs)
         if: >-
           (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
           github.event_name == 'workflow_dispatch'
@@ -371,26 +425,34 @@ jobs:
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           NOTES_FILE="${{ runner.temp }}/release-notes.md"
+          ASSET_SPECS=(
+            "android-app/release-assets/instaflow_arm64_release.apk#instaflow_arm64_release.apk"
+            "android-app/release-assets/instaflow_arm32_release.apk#instaflow_arm32_release.apk"
+            "android-app/release-assets/instaflow_x86_64_release.apk#instaflow_x86_64_release.apk"
+            "android-app/release-assets/instaflow_universal_release.apk#instaflow_universal_release.apk"
+          )
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "android-app/release-assets/instaflow_release.apk#instaflow_release.apk" --clobber
+            gh release upload "$TAG" "${ASSET_SPECS[@]}" --clobber
             gh release edit "$TAG" --title "InstaFlow ${TAG}" --notes-file "$NOTES_FILE" --latest
           else
-            gh release create "$TAG" "android-app/release-assets/instaflow_release.apk#instaflow_release.apk" \
+            gh release create "$TAG" "${ASSET_SPECS[@]}" \
               --title "InstaFlow ${TAG}" \
               --notes-file "$NOTES_FILE" \
               --latest
           fi
-          ASSETS="$(gh release view "$TAG" --json assets -q '.assets[].name')"
+          ASSETS="$(gh release view "$TAG" --json assets -q '.assets[].name' | sort)"
           echo "Published release assets:"
           echo "$ASSETS"
-          test "$ASSETS" = "instaflow_release.apk"
+          for expected in instaflow_arm64_release.apk instaflow_arm32_release.apk instaflow_x86_64_release.apk instaflow_universal_release.apk; do
+            echo "$ASSETS" | grep -qx "$expected"
+          done
           rm -rf android-app/release-assets
       - name: Update GitHub Release Badge SVG
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           LABEL="RELEASE"
-          VALUE="${TAG} · instaflow_release.apk"
+          VALUE="${TAG} · ABI Split APKs"
           python3 - "$LABEL" "$VALUE" <<'PYEOF'
           import sys, html
           label, value = sys.argv[1], sys.argv[2]
@@ -440,12 +502,13 @@ jobs:
             echo "### Release Published: \`${{ steps.meta.outputs.tag }}\`"
             echo ""
             echo "- **Release Page**: ${{ steps.meta.outputs.release_url }}"
-            echo "- **Direct \`instaflow_release.apk\` Download**: ${{ steps.meta.outputs.download_url }}"
-            echo "- **Size**: \`${{ steps.meta.outputs.size }}\`"
-            echo "- **SHA-256**: \`${{ steps.meta.outputs.sha256 }}\`"
+            echo "- **Universal Fallback APK**: ${{ steps.meta.outputs.download_url }} (\`${{ steps.meta.outputs.size }}\`)"
+            echo "- **Universal SHA-256**: \`${{ steps.meta.outputs.sha256 }}\`"
+            echo "- **ABI-Split APKs**: \`instaflow_arm64_release.apk\`, \`instaflow_arm32_release.apk\`, \`instaflow_x86_64_release.apk\`, \`instaflow_universal_release.apk\`"
+            echo "- **Skipped ABI**: \`x86\` (unsupported by Chaquopy 17 & TinyASR)"
             echo "- **Signing Mode**: \`${{ steps.signing.outputs.signing_mode }}\`"
             echo ""
             echo '```markdown'
-            echo "[![Download instaflow_release.apk](https://img.shields.io/badge/Download-instaflow__release.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10)](${{ steps.meta.outputs.download_url }})"
+            echo "[![Download Universal APK](https://img.shields.io/badge/Download-instaflow__universal__release.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10)](${{ steps.meta.outputs.download_url }})"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

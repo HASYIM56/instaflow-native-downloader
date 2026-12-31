@@ -37,12 +37,12 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Aggregate cumulative debug.apk downloads & render SVG
+      - name: Aggregate cumulative APK downloads & render SVG
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REPO: ${{ github.repository }}
           BADGE_OUTPUT: .github/badges/total-downloads.svg
-          TARGET_ASSET: debug.apk
+          TARGET_ASSET: instaflow_arm64_release.apk,instaflow_arm32_release.apk,instaflow_x86_64_release.apk,instaflow_universal_release.apk,instaflow_release.apk,debug.apk
         run: |
           python3 tools/update_download_badge.py \
             --repo "$TARGET_REPO" \

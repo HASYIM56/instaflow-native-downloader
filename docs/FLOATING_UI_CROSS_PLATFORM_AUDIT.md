@@ -4,7 +4,7 @@
 
 > **Status:** Historical (Pra-Perbaikan) · Hasil perbaikan dan verifikasi akhirnya tercatat di [`FLOATING_UI_CROSS_PLATFORM_REPORT.md`](./FLOATING_UI_CROSS_PLATFORM_REPORT.md).
 
-Dokumen ini mendokumentasikan hasil audit menyeluruh sebelum implementasi perbaikan terhadap sistem **Floating Download UI** pada aplikasi **InstaFlow Native Downloader** (`HASYIM56/h56-instagram-downloader`).
+Dokumen ini mendokumentasikan hasil audit menyeluruh sebelum implementasi perbaikan terhadap sistem **Floating Download UI** pada aplikasi **InstaFlow Native Downloader** (`HASYIM56/instaflow-native-downloader`).
 
 ---
 

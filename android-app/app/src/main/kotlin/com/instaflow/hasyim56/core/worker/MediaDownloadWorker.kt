@@ -18,7 +18,11 @@ import com.instaflow.hasyim56.core.datastore.UserPreferencesStore
 import com.instaflow.hasyim56.core.logging.InstaFlowLog
 import com.instaflow.hasyim56.core.media.MediaStoreSaver
 import com.instaflow.hasyim56.core.network.InstaFlowApi
+import com.instaflow.hasyim56.core.notification.CustomNotificationThemeResolver
 import com.instaflow.hasyim56.core.notification.DownloadNotificationHelper
+import com.instaflow.hasyim56.core.notification.NotificationDownloadState
+import com.instaflow.hasyim56.core.notification.NotificationJobMetadata
+import com.instaflow.hasyim56.core.notification.NotificationThumbnailLoader
 import com.instaflow.hasyim56.domain.duplicate.FileSchemeLocalFileInspector
 import com.instaflow.hasyim56.domain.validator.TikTokUrlValidator
 import com.instaflow.hasyim56.domain.validator.YouTubeUrlValidator
@@ -55,6 +59,7 @@ class MediaDownloadWorker @AssistedInject constructor(
         private const val MAX_RETRY_ATTEMPTS = 3
         private const val REMOTE_STALL_TIMEOUT_MS = 180_000L
         private const val REMOTE_MAX_TOTAL_MS = 3_600_000L
+        private const val NOTIF_MIN_INTERVAL_MS = 450L
 
         const val KEY_JOB_ID = "job_id"
         const val KEY_FILE_NAME = "file_name"
@@ -78,11 +83,23 @@ class MediaDownloadWorker @AssistedInject constructor(
         val statusText: String
     )
 
+    @Volatile
+    private var lastNotifPostMs = 0L
+
+    @Volatile
+    private var lastNotifState: NotificationDownloadState? = null
+
     override suspend fun getForegroundInfo(): ForegroundInfo {
         notificationHelper.ensureChannels()
         val jobId = inputData.getString(KEY_JOB_ID) ?: "instaflow"
         val fileName = inputData.getString(KEY_FILE_NAME) ?: "InstaFlow Media"
-        return createForegroundInfo(jobId, fileName, "Initializing download...", 0)
+        return createForegroundInfo(
+            jobId = jobId,
+            fileName = fileName,
+            statusText = "Initializing download...",
+            progress = 0,
+            state = NotificationDownloadState.PREPARING
+        )
     }
 
     override suspend fun doWork(): Result {
@@ -118,22 +135,45 @@ class MediaDownloadWorker @AssistedInject constructor(
             return Result.failure()
         }
 
+        if (isStopped) {
+            InstaFlowLog.i(TAG, "jobId=$jobId stopped after preflight before INITIALIZING")
+            return Result.failure()
+        }
+
+        // Register real metadata from Room & InputData so notifications never use placeholders
+        val thumbScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val registeredThumbUrl = registerJobNotificationMetadata(jobId, fallbackFileName, container)
+        if (registeredThumbUrl != null) {
+            thumbScope.launch {
+                NotificationThumbnailLoader.fetchBlocking(registeredThumbUrl)
+            }
+        }
+
         // Transition immediately out of QUEUED -> INITIALIZING so UI and notifications reflect execution start
-        runCatching {
+        try {
             dao.updateProgress(jobId, "INITIALIZING", 2, 0L, 0L, System.currentTimeMillis())
-        }.onFailure {
-            InstaFlowLog.w(TAG, "Unable to persist INITIALIZING progress for jobId=$jobId", it)
+        } catch (ce: CancellationException) {
+            thumbScope.cancel()
+            throw ce
+        } catch (t: Throwable) {
+            InstaFlowLog.w(TAG, "Unable to persist INITIALIZING progress for jobId=$jobId", t)
         }
         publishProgressNotification(
             jobId = jobId,
             fileName = fallbackFileName,
             statusText = "Initializing download task...",
             progress = 2,
-            notificationsEnabled = notificationsEnabled
+            notificationsEnabled = notificationsEnabled,
+            state = NotificationDownloadState.PREPARING,
+            force = true
         )
 
         if (mode == MODE_LOCAL_CHAQUOPY) {
-            return runLocalChaquopyWork(jobId, fallbackFileName, container, notificationsEnabled)
+            return try {
+                runLocalChaquopyWork(jobId, fallbackFileName, container, notificationsEnabled)
+            } finally {
+                thumbScope.cancel()
+            }
         }
 
         return try {
@@ -205,7 +245,11 @@ class MediaDownloadWorker @AssistedInject constructor(
                         break
                     }
                     "CANCELLED" -> {
-                        notificationHelper.cancelProgressNotification(jobId)
+                        notificationHelper.showCancelledNotification(
+                            jobId = jobId,
+                            title = resolvedFileName,
+                            notificationsEnabled = notificationsEnabled
+                        )
                         dao.markFailedOrCancelled(
                             jobId,
                             "CANCELLED",
@@ -265,7 +309,10 @@ class MediaDownloadWorker @AssistedInject constructor(
                             fileName = resolvedFileName,
                             statusText = "Processing media ($uiProgress%)",
                             progress = uiProgress,
-                            notificationsEnabled = notificationsEnabled
+                            notificationsEnabled = notificationsEnabled,
+                            state = mapStatusToNotificationState(job.status),
+                            bytesDownloaded = job.bytesDownloaded,
+                            totalBytes = job.totalBytes
                         )
                         val elapsedMs = (System.nanoTime() / 1_000_000L) - pollStartMs
                         delay(if (elapsedMs < 30_000L) 450L else 1_000L)
@@ -345,14 +392,20 @@ class MediaDownloadWorker @AssistedInject constructor(
                         System.currentTimeMillis()
                     )
                     setProgress(workDataOf(KEY_PROGRESS to combinedPct))
-                    if (combinedPct - lastNotifPct >= 5 || combinedPct >= 95) {
+                    if (written > 0L || contentLen > 0L) {
+                        notificationHelper.recordDownloadSample(jobId, written, contentLen.coerceAtLeast(written))
+                    }
+                    if (combinedPct - lastNotifPct >= 2 || combinedPct >= 95) {
                         lastNotifPct = combinedPct
                         publishProgressNotification(
                             jobId = jobId,
                             fileName = resolvedFileName,
                             statusText = "Saving to MediaStore ($combinedPct%)",
                             progress = combinedPct,
-                            notificationsEnabled = notificationsEnabled
+                            notificationsEnabled = notificationsEnabled,
+                            state = NotificationDownloadState.DOWNLOADING,
+                            bytesDownloaded = written,
+                            totalBytes = contentLen.coerceAtLeast(written)
                         )
                     }
                 }
@@ -431,6 +484,8 @@ class MediaDownloadWorker @AssistedInject constructor(
                 notifyFailure(jobId, fallbackFileName, msg)
                 Result.failure()
             }
+        } finally {
+            thumbScope.cancel()
         }
     }
 
@@ -465,7 +520,7 @@ class MediaDownloadWorker @AssistedInject constructor(
             var lastNotificationPct = -1
             var lastStage = ""
             for (tick in progressChannel) {
-                runCatching {
+                try {
                     dao.updateProgress(
                         jobId,
                         tick.status,
@@ -475,11 +530,16 @@ class MediaDownloadWorker @AssistedInject constructor(
                         System.currentTimeMillis()
                     )
                     setProgress(workDataOf(KEY_PROGRESS to tick.progress))
-                }.onFailure {
-                    InstaFlowLog.w(TAG, "Progress update failure for jobId=$jobId", it)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    InstaFlowLog.w(TAG, "Progress update failure for jobId=$jobId", t)
+                }
+                if (tick.bytesDownloaded > 0L || tick.totalBytes > 0L) {
+                    notificationHelper.recordDownloadSample(jobId, tick.bytesDownloaded, tick.totalBytes)
                 }
                 val stageChanged = tick.status != lastStage
-                if (stageChanged || tick.progress - lastNotificationPct >= 5 || tick.progress >= 72) {
+                if (stageChanged || tick.progress - lastNotificationPct >= 2 || tick.progress >= 72) {
                     lastNotificationPct = tick.progress
                     lastStage = tick.status
                     publishProgressNotification(
@@ -487,7 +547,11 @@ class MediaDownloadWorker @AssistedInject constructor(
                         fileName = fallbackFileName,
                         statusText = tick.statusText,
                         progress = tick.progress,
-                        notificationsEnabled = notificationsEnabled
+                        notificationsEnabled = notificationsEnabled,
+                        state = mapStatusToNotificationState(tick.status),
+                        bytesDownloaded = tick.bytesDownloaded,
+                        totalBytes = tick.totalBytes,
+                        force = stageChanged
                     )
                 }
             }
@@ -584,7 +648,11 @@ class MediaDownloadWorker @AssistedInject constructor(
                 if (status == "FAILED") {
                     notifyFailure(jobId, fallbackFileName, msg)
                 } else {
-                    notificationHelper.cancelProgressNotification(jobId)
+                    notificationHelper.showCancelledNotification(
+                        jobId = jobId,
+                        title = fallbackFileName,
+                        notificationsEnabled = notificationsEnabled
+                    )
                 }
                 return Result.failure()
             }
@@ -634,7 +702,11 @@ class MediaDownloadWorker @AssistedInject constructor(
                     "Saving to device storage (76%)"
                 },
                 progress = 76,
-                notificationsEnabled = notificationsEnabled
+                notificationsEnabled = notificationsEnabled,
+                state = NotificationDownloadState.PROCESSING,
+                bytesDownloaded = 0L,
+                totalBytes = actualFileSize,
+                force = true
             )
 
             val resolvedSubFolder = inputData.getString(KEY_SUBFOLDER)?.takeIf { it.isNotBlank() }
@@ -657,14 +729,20 @@ class MediaDownloadWorker @AssistedInject constructor(
                     )
                     setProgress(workDataOf(KEY_PROGRESS to combinedPct))
                 }
-                if (combinedPct - lastSaveNotifPct >= 5 || combinedPct >= 98) {
+                if (written > 0L || actualFileSize > 0L) {
+                    notificationHelper.recordDownloadSample(jobId, written, actualFileSize)
+                }
+                if (combinedPct - lastSaveNotifPct >= 3 || combinedPct >= 98) {
                     lastSaveNotifPct = combinedPct
                     publishProgressNotification(
                         jobId = jobId,
                         fileName = finalFileName,
                         statusText = "Saving to device ($combinedPct%)",
                         progress = combinedPct,
-                        notificationsEnabled = notificationsEnabled
+                        notificationsEnabled = notificationsEnabled,
+                        state = NotificationDownloadState.PROCESSING,
+                        bytesDownloaded = written,
+                        totalBytes = actualFileSize
                     )
                 }
             }
@@ -867,20 +945,110 @@ class MediaDownloadWorker @AssistedInject constructor(
         }.getOrNull()
     }
 
+    private suspend fun registerJobNotificationMetadata(
+        jobId: String,
+        fallbackFileName: String,
+        container: String
+    ): String? {
+        val record = runCatching { dao.getById(jobId) }.getOrNull()
+        val sourceUrl = inputData.getString(KEY_URL)?.takeIf { it.isNotBlank() } ?: record?.normalizedUrl
+        val resolvedFile = record?.fileName?.takeIf { it.isNotBlank() } ?: fallbackFileName
+        val resolvedTitle = record?.caption
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.lineSequence()
+            ?.firstOrNull()
+            ?.trim()
+            ?.take(80)
+            ?: resolvedFile
+        val resolvedContainer = record?.container?.takeIf { it.isNotBlank() } ?: container
+        val formatId = record?.formatId ?: inputData.getString(KEY_FORMAT_ID)
+        val platformLabel = CustomNotificationThemeResolver.resolvePlatformLabel(
+            sourceUrl,
+            record?.authorHandle,
+            resolvedFile
+        )
+        val formatBadge = CustomNotificationThemeResolver.resolveFormatBadge(
+            resolvedFile,
+            resolvedContainer
+        )
+        val resolutionBadge = CustomNotificationThemeResolver.parseResolutionBadge(
+            record?.formatLabel,
+            formatId
+        )
+        val codecBadge = CustomNotificationThemeResolver.parseCodecBadge(
+            record?.formatLabel,
+            resolvedContainer
+        )
+        val thumbUrl = record?.thumbnailUrl
+            ?.trim()
+            ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+
+        runCatching {
+            notificationHelper.registerJobMetadata(
+                NotificationJobMetadata(
+                    jobId = jobId,
+                    title = resolvedTitle,
+                    fileName = resolvedFile,
+                    platformLabel = platformLabel,
+                    formatBadge = formatBadge,
+                    resolutionBadge = resolutionBadge.takeIf { it.isNotBlank() },
+                    codecBadge = codecBadge.takeIf { it.isNotBlank() },
+                    thumbnailUrl = thumbUrl,
+                    totalBytes = record?.totalBytes ?: 0L
+                )
+            )
+        }
+        return thumbUrl
+    }
+
+    private fun mapStatusToNotificationState(status: String): NotificationDownloadState {
+        return when (status.trim().uppercase()) {
+            "INITIALIZING", "QUEUED", "VALIDATING", "EXTRACTING" -> NotificationDownloadState.PREPARING
+            "DOWNLOADING" -> NotificationDownloadState.DOWNLOADING
+            "RUNNING", "MERGING", "SAVING", "PROCESSING", "FINISHED_DOWNLOAD" -> NotificationDownloadState.PROCESSING
+            "PAUSED" -> NotificationDownloadState.PAUSED
+            "COMPLETED" -> NotificationDownloadState.COMPLETED
+            "FAILED" -> NotificationDownloadState.FAILED
+            "CANCELLED" -> NotificationDownloadState.CANCELLED
+            else -> NotificationDownloadState.DOWNLOADING
+        }
+    }
+
     private suspend fun publishProgressNotification(
         jobId: String,
         fileName: String,
         statusText: String,
         progress: Int,
-        notificationsEnabled: Boolean
+        notificationsEnabled: Boolean,
+        state: NotificationDownloadState = NotificationDownloadState.DOWNLOADING,
+        bytesDownloaded: Long = 0L,
+        totalBytes: Long = 0L,
+        force: Boolean = false
     ) {
-        val foregroundResult = runCatching {
-            setForeground(createForegroundInfo(jobId, fileName, statusText, progress))
+        if (bytesDownloaded > 0L || totalBytes > 0L) {
+            notificationHelper.recordDownloadSample(jobId, bytesDownloaded, totalBytes)
         }
-        if (foregroundResult.isFailure) {
+        val nowMs = System.nanoTime() / 1_000_000L
+        val stateChanged = state != lastNotifState
+        if (!force && !stateChanged && progress < 98 && (nowMs - lastNotifPostMs) < NOTIF_MIN_INTERVAL_MS) {
+            return
+        }
+        lastNotifPostMs = nowMs
+        lastNotifState = state
+
+        var foregroundError: Throwable? = null
+        try {
+            setForeground(createForegroundInfo(jobId, fileName, statusText, progress, state))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            foregroundError = t
+        }
+        if (foregroundError != null) {
             InstaFlowLog.d(
                 TAG,
-                "setForeground fallback to NotificationManagerCompat for jobId=$jobId: ${foregroundResult.exceptionOrNull()?.message}"
+                "setForeground fallback to NotificationManagerCompat for jobId=$jobId: ${foregroundError.message}"
             )
             notificationHelper.showOrUpdateProgressNotification(
                 jobId = jobId,
@@ -888,7 +1056,8 @@ class MediaDownloadWorker @AssistedInject constructor(
                 title = "InstaFlow · $fileName",
                 statusText = statusText,
                 progress = progress,
-                notificationsEnabled = notificationsEnabled
+                notificationsEnabled = notificationsEnabled,
+                state = state
             )
         }
     }
@@ -924,14 +1093,16 @@ class MediaDownloadWorker @AssistedInject constructor(
         jobId: String,
         fileName: String,
         statusText: String,
-        progress: Int
+        progress: Int,
+        state: NotificationDownloadState = NotificationDownloadState.DOWNLOADING
     ): ForegroundInfo {
         val notification = notificationHelper.buildProgressNotification(
             jobId = jobId,
             workId = id,
             title = "InstaFlow · $fileName",
             statusText = statusText,
-            progress = progress
+            progress = progress,
+            state = state
         )
 
         val notifId = jobId.hashCode()

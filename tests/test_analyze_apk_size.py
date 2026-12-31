@@ -51,6 +51,17 @@ class TestAnalyzeApkSize(unittest.TestCase):
             self.assertIn("| ABI |", md_out)
             self.assertIn("`arm64-v8a`", md_out)
 
+            single_apk = Path(tmp) / "arm64-release.apk"
+            with zipfile.ZipFile(single_apk, "w", compression=zipfile.ZIP_STORED) as zf:
+                zf.writestr("classes.dex", b"d" * 2048)
+                zf.writestr("lib/arm64-v8a/libffmpegkit.so", make_elf64(16384))
+            single_report = analyze_apk_size.analyze_archive(str(single_apk))
+            cmp_text = analyze_apk_size.render_comparison(single_report, report, markdown=False)
+            self.assertIn("Comparison vs", cmp_text)
+            self.assertIn("delta=-", cmp_text)
+            cmp_md = analyze_apk_size.render_comparison(single_report, report, markdown=True)
+            self.assertIn("| File size |", cmp_md)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,7 @@ import com.instaflow.hasyim56.subtitle.model.SubtitleMode
 import com.instaflow.hasyim56.subtitle.model.SubtitleOutputType
 import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
 import com.instaflow.hasyim56.subtitle.model.WhisperModelId
+import com.instaflow.hasyim56.core.notification.NotificationStylePrefs
 import com.instaflow.hasyim56.ui.theme.ThemeSyncPrefs
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +63,7 @@ class UserPreferencesStore @Inject constructor(
         val FLOATING_UI_BLUR_DP = intPreferencesKey("floating_ui_blur_dp")
         val FLOATING_UI_SURFACE_STYLE = stringPreferencesKey("floating_ui_surface_style")
         val DUPLICATE_DETECTION_ENABLED = booleanPreferencesKey("duplicate_detection_enabled")
+        val CUSTOM_NOTIFICATION_BAR_ENABLED = booleanPreferencesKey("custom_notification_bar_enabled")
     }
 
     fun initialThemeSnapshot(): AppTheme = ThemeSyncPrefs.getSavedTheme(context)
@@ -91,6 +93,13 @@ class UserPreferencesStore @Inject constructor(
             surfaceStyle = FloatingUiSurfaceStyle.fromId(prefs[Keys.FLOATING_UI_SURFACE_STYLE])
         ).sanitized()
         FloatingUiSyncPrefs.saveConfig(context, floatingUiConfig, commitSync = false)
+        val customNotificationBarEnabled =
+            prefs[Keys.CUSTOM_NOTIFICATION_BAR_ENABLED] ?: NotificationStylePrefs.DEFAULT_CUSTOM_BAR_ENABLED
+        NotificationStylePrefs.setCustomNotificationBarEnabled(
+            context,
+            customNotificationBarEnabled,
+            commitSync = false
+        )
         UserPreferences(
             darkMode = resolvedTheme.isDark,
             themeId = resolvedTheme.id,
@@ -108,7 +117,8 @@ class UserPreferencesStore @Inject constructor(
             floatingPopupEnabled = prefs[Keys.FLOATING_POPUP_ENABLED] ?: true,
             clipboardDetectionEnabled = prefs[Keys.CLIPBOARD_DETECTION_ENABLED] ?: false,
             floatingUiConfig = floatingUiConfig,
-            duplicateDetectionEnabled = prefs[Keys.DUPLICATE_DETECTION_ENABLED] ?: true
+            duplicateDetectionEnabled = prefs[Keys.DUPLICATE_DETECTION_ENABLED] ?: true,
+            customNotificationBarEnabled = customNotificationBarEnabled
         )
     }
 
@@ -211,5 +221,10 @@ class UserPreferencesStore @Inject constructor(
 
     suspend fun setDuplicateDetectionEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DUPLICATE_DETECTION_ENABLED] = enabled }
+    }
+
+    suspend fun setCustomNotificationBarEnabled(enabled: Boolean) {
+        NotificationStylePrefs.setCustomNotificationBarEnabled(context, enabled, commitSync = true)
+        context.dataStore.edit { it[Keys.CUSTOM_NOTIFICATION_BAR_ENABLED] = enabled }
     }
 }

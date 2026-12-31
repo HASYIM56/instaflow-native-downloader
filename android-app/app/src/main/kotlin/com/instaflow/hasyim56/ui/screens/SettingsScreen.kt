@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,10 +61,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.instaflow.hasyim56.BuildConfig
 import com.instaflow.hasyim56.R
 import com.instaflow.hasyim56.core.update.AppUpdateUiState
+import com.instaflow.hasyim56.core.update.SemanticVersion
 import com.instaflow.hasyim56.domain.model.AppTheme
 import com.instaflow.hasyim56.domain.model.UserPreferences
 import com.instaflow.hasyim56.floating.ui.FloatingUiConfig
@@ -71,9 +75,11 @@ import com.instaflow.hasyim56.floating.ui.FloatingUiSettingsSection
 import com.instaflow.hasyim56.subtitle.model.ModelStatusInfo
 import com.instaflow.hasyim56.subtitle.model.SubtitleSettings
 import com.instaflow.hasyim56.subtitle.model.WhisperModelId
+import com.instaflow.hasyim56.ui.components.ReleaseNotesMarkdown
 import com.instaflow.hasyim56.ui.theme.AppThemeTokens
 import com.instaflow.hasyim56.ui.theme.TactileSurfaceCard
 import com.instaflow.hasyim56.ui.theme.ThemeSelectorSection
+import java.util.Locale
 
 private data class QualityPreset(val id: String, val label: String, val detail: String)
 
@@ -112,6 +118,7 @@ fun SettingsScreen(
     onOutputFormatChanged: (String) -> Unit = {},
     onWifiOnlyChanged: (Boolean) -> Unit = {},
     onNotificationsChanged: (Boolean) -> Unit = {},
+    onCustomNotificationBarChanged: (Boolean) -> Unit = {},
     onVibrateOnCompleteChanged: (Boolean) -> Unit = {},
     onDuplicateDetectionChanged: (Boolean) -> Unit = {},
     onPickStorageFolder: () -> Unit = {},
@@ -366,6 +373,14 @@ fun SettingsScreen(
                 subtitle = "Show live progress and completion alerts",
                 checked = preferences.notificationsEnabled,
                 onCheckedChange = onNotificationsChanged
+            )
+            HorizontalDivider(color = tokens.borderSubtle)
+            SettingToggleRow(
+                title = "Custom Notification Bar",
+                subtitle = "Use theme-adaptive notification island layout; turn off for standard system notification",
+                checked = preferences.customNotificationBarEnabled,
+                switchTestTag = "custom_notification_bar_switch",
+                onCheckedChange = onCustomNotificationBarChanged
             )
             if (!hasNotificationPermission) {
                 OutlinedButton(
@@ -624,40 +639,177 @@ fun SettingsScreen(
 
             val availableUpdate = updateState.availableRelease
             if (!updateState.statusMessage.isNullOrBlank() || availableUpdate != null) {
+                val (badgeText, statusColor) = when {
+                    updateState.isChecking -> "CHECKING…" to tokens.textSecondary
+                    availableUpdate != null -> "NEW UPDATE AVAILABLE" to tokens.accent
+                    updateState.isUpToDate -> "ALREADY UPDATED" to tokens.success
+                    updateState.isRateLimited -> "RATE LIMITED" to tokens.warning
+                    else -> "UPDATE ERROR" to tokens.error
+                }
+                val installedDisplay = "v${SemanticVersion.normalizeTag(updateState.currentVersion.ifBlank { BuildConfig.VERSION_NAME })}"
+                val latestDisplay = availableUpdate?.displayTag ?: updateState.latestReleaseTag?.takeIf { it.isNotBlank() }
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(tokens.bgElevated, RoundedCornerShape(14.dp))
-                        .border(1.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
+                        .border(1.dp, if (availableUpdate != null) tokens.accent.copy(alpha = 0.35f) else tokens.borderSubtle, RoundedCornerShape(14.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (!updateState.statusMessage.isNullOrBlank()) {
-                        val statusColor = when {
-                            availableUpdate != null -> tokens.accent
-                            updateState.isUpToDate -> tokens.success
-                            updateState.isRateLimited -> tokens.warning
-                            updateState.isChecking -> tokens.textSecondary
-                            else -> tokens.error
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(statusColor.copy(alpha = 0.14f))
+                                .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.4.sp
+                                ),
+                                color = statusColor,
+                                maxLines = 1
+                            )
                         }
+                        if (updateState.isLocalNewer && updateState.isUpToDate) {
+                            Text(
+                                text = "Local newer",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                color = tokens.textTertiary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (!updateState.statusMessage.isNullOrBlank()) {
                         Text(
                             text = updateState.statusMessage,
                             style = MaterialTheme.typography.labelMedium,
                             color = statusColor
                         )
                     }
+
+                    if (latestDisplay != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tokens.bgCard)
+                                .border(1.dp, tokens.borderSubtle, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = "Installed",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = tokens.textTertiary
+                                )
+                                Text(
+                                    text = installedDisplay,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = tokens.textPrimary
+                                )
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = "Latest Release",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = tokens.textTertiary
+                                )
+                                Text(
+                                    text = latestDisplay,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (availableUpdate != null) tokens.accent else tokens.textPrimary
+                                )
+                            }
+                        }
+                    }
+
                     if (availableUpdate != null) {
-                        Text(
-                            text = availableUpdate.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.textSecondary
-                        )
+                        val releaseMeta = buildString {
+                            availableUpdate.publishedAt?.take(10)?.takeIf { it.isNotBlank() }?.let { date ->
+                                append("Published $date")
+                            }
+                            availableUpdate.apkAsset?.let { asset ->
+                                if (isNotEmpty()) append(" · ")
+                                append(asset.name)
+                                if (asset.sizeBytes > 0L) {
+                                    append(" (${formatUpdateBytes(asset.sizeBytes)})")
+                                }
+                            }
+                        }
+                        if (releaseMeta.isNotEmpty()) {
+                            Text(
+                                text = releaseMeta,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = tokens.textTertiary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        val notesMarkdown = availableUpdate.releaseNotesMarkdown
+                            ?.takeIf { it.isNotBlank() }
+                            ?: availableUpdate.description
+                        if (notesMarkdown.isNotBlank()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(tokens.bgCard)
+                                    .border(1.dp, tokens.borderSubtle, RoundedCornerShape(10.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val normalizedTitle = availableUpdate.title.trim()
+                                val showTitle = normalizedTitle.isNotEmpty() &&
+                                    !normalizedTitle.equals(availableUpdate.displayTag, ignoreCase = true) &&
+                                    !normalizedTitle.equals("Rilis ${availableUpdate.displayTag}", ignoreCase = true)
+                                Text(
+                                    text = if (showTitle) "Release Notes · $normalizedTitle" else "Release Notes",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = tokens.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                HorizontalDivider(color = tokens.borderSubtle)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 300.dp)
+                                        .verticalScroll(rememberScrollState())
+                                ) {
+                                    ReleaseNotesMarkdown(
+                                        markdown = notesMarkdown,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier
                                 .clip(if (tokens.isVelorisStyle) RoundedCornerShape(10.dp) else CircleShape)
                                 .background(tokens.accent)
                                 .clickable { onOpenUpdateUrl(availableUpdate.htmlUrl) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -952,3 +1104,14 @@ private fun MochiSwitch(
         )
     }
 }
+
+private fun formatUpdateBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1.0) {
+        String.format(Locale.US, "%.1f MB", mb)
+    } else {
+        String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+    }
+}
+

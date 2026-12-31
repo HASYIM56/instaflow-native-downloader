@@ -52,12 +52,18 @@ data class UpdateReleaseInfo(
     val htmlUrl: String,
     val isPrerelease: Boolean = false,
     val assets: List<UpdateAssetInfo> = emptyList(),
-    val source: String = "release"
+    val source: String = "release",
+    val releaseNotesMarkdown: String? = null
 ) {
     /** Formatted concise summary suitable for the update banner. */
     val primaryAsset: UpdateAssetInfo?
         get() = assets.firstOrNull { it.name.equals("debug.apk", ignoreCase = true) }
             ?: assets.firstOrNull()
+
+    /** Preferred downloadable APK asset when attached to the GitHub release. */
+    val apkAsset: UpdateAssetInfo?
+        get() = assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+            ?: primaryAsset
 }
 
 @Serializable
@@ -83,7 +89,8 @@ sealed interface UpdateCheckResult {
         val currentVersion: String,
         val latestVersion: String?,
         val release: UpdateReleaseInfo? = null,
-        val fromCache: Boolean = false
+        val fromCache: Boolean = false,
+        val isLocalNewer: Boolean = false
     ) : UpdateCheckResult
 
     data class Unavailable(
@@ -105,6 +112,8 @@ data class AppUpdateUiState(
     val lastCheckedEpochMs: Long = 0L,
     val isRateLimited: Boolean = false,
     val isUpToDate: Boolean = false,
+    val isLocalNewer: Boolean = false,
+    val latestReleaseTag: String? = null,
     val fromCache: Boolean = false
 ) {
     /** Banner is shown strictly when a newer valid release exists and hasn't been dismissed. */

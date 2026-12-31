@@ -313,6 +313,8 @@ jobs:
           fi
           cp "$RELEASE_APK" android-app/release-assets/instaflow_release.apk
           REQUIRE_SDK_TOOLS=1 REQUIRE_TINYASR_SO=1 bash tools/verify_apk.sh android-app/release-assets/instaflow_release.apk
+          python3 tools/analyze_apk_size.py android-app/release-assets/instaflow_release.apk
+          python3 tools/analyze_apk_size.py android-app/release-assets/instaflow_release.apk --markdown >> "$GITHUB_STEP_SUMMARY"
           ASSET_COUNT="$(find android-app/release-assets -type f | wc -l | tr -d ' ')"
           test "$ASSET_COUNT" -eq 1
           ls -lh android-app/release-assets/instaflow_release.apk

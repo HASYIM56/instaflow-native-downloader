@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
@@ -688,6 +689,44 @@ class InstaFlowUiTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Simulated network error").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreenTogglesCustomNotificationBarSwitchAcrossThemes() {
+        var customEnabled by mutableStateOf(true)
+        val observed = mutableListOf<Boolean>()
+
+        composeRule.setContent {
+            InstaFlowTheme(darkTheme = true, themeId = "veloris") {
+                com.instaflow.hasyim56.ui.screens.SettingsScreen(
+                    preferences = UserPreferences(
+                        themeId = "veloris",
+                        darkMode = true,
+                        customNotificationBarEnabled = customEnabled
+                    ),
+                    biometricAvailable = false,
+                    onDarkModeChanged = {},
+                    onAutoPreviewChanged = {},
+                    onHapticChanged = {},
+                    onBiometricLockChanged = {},
+                    onCustomNotificationBarChanged = { enabled ->
+                        observed.add(enabled)
+                        customEnabled = enabled
+                    }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("custom_notification_bar_switch")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("custom_notification_bar_switch").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(false, true), observed)
     }
 
     private fun sampleInspectMetadata(postId: String): MediaMetadata = MediaMetadata(

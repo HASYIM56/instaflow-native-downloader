@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
@@ -22,6 +23,7 @@ import androidx.core.content.ContextCompat
 import androidx.work.WorkManager
 import com.instaflow.hasyim56.MainActivity
 import com.instaflow.hasyim56.R
+import com.instaflow.hasyim56.ui.theme.ThemeSyncPrefs
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
 import javax.inject.Inject
@@ -76,6 +78,20 @@ class DownloadNotificationHelper @Inject constructor(
             notifiedCompletedJobIds.remove(cleanId)
         }
     }
+
+    internal fun isCustomBarEnabled(overrideValue: Boolean? = null): Boolean {
+        return overrideValue ?: runCatching {
+            NotificationStylePrefs.isCustomNotificationBarEnabled(context)
+        }.getOrDefault(NotificationStylePrefs.DEFAULT_CUSTOM_BAR_ENABLED)
+    }
+
+    internal fun resolveActivePalette(state: NotificationDownloadState): CustomNotificationPalette {
+        val theme = runCatching { ThemeSyncPrefs.getSavedTheme(context) }
+            .getOrDefault(com.instaflow.hasyim56.domain.model.AppTheme.PITCH_BLACK)
+        return CustomNotificationThemeResolver.resolvePalette(theme, state)
+    }
+
+    internal fun resolveAppName(): String = CustomNotificationThemeResolver.resolveAppName(context)
 
     fun ensureChannels() {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -167,12 +183,162 @@ class DownloadNotificationHelper @Inject constructor(
         return channel.importance != NotificationManager.IMPORTANCE_NONE
     }
 
+    private fun stateIconRes(state: NotificationDownloadState): Int = when (state) {
+        NotificationDownloadState.DOWNLOADING -> R.drawable.ic_notif_island_download
+        NotificationDownloadState.PAUSED -> R.drawable.ic_notif_island_pause
+        NotificationDownloadState.COMPLETED -> R.drawable.ic_notif_island_done
+        NotificationDownloadState.FAILED -> R.drawable.ic_notif_island_error
+    }
+
+    private fun stateLabelText(state: NotificationDownloadState): String {
+        val resId = when (state) {
+            NotificationDownloadState.DOWNLOADING -> R.string.notif_island_state_downloading
+            NotificationDownloadState.PAUSED -> R.string.notif_island_state_paused
+            NotificationDownloadState.COMPLETED -> R.string.notif_island_state_completed
+            NotificationDownloadState.FAILED -> R.string.notif_island_state_failed
+        }
+        return runCatching { context.getString(resId) }.getOrDefault(state.statusLabel)
+    }
+
+    private fun applyProgressBarTint(views: RemoteViews, viewId: Int, palette: CustomNotificationPalette) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                views.setColorStateList(
+                    viewId,
+                    "setProgressTintList",
+                    ColorStateList.valueOf(palette.stateAccent)
+                )
+                views.setColorStateList(
+                    viewId,
+                    "setProgressBackgroundTintList",
+                    ColorStateList.valueOf(palette.trackBg)
+                )
+                views.setColorStateList(
+                    viewId,
+                    "setIndeterminateTintList",
+                    ColorStateList.valueOf(palette.stateAccent)
+                )
+            }
+        }
+    }
+
+    private fun bindIslandHeader(
+        views: RemoteViews,
+        palette: CustomNotificationPalette,
+        state: NotificationDownloadState,
+        appName: String,
+        includeStatePill: Boolean
+    ) {
+        views.setInt(R.id.island_card_bg, "setColorFilter", palette.islandBg)
+        views.setInt(R.id.island_card_border, "setColorFilter", palette.borderAccent)
+        views.setInt(R.id.island_glyph_bg, "setColorFilter", palette.stateSoftBg)
+        views.setImageViewResource(R.id.island_glyph_icon, stateIconRes(state))
+        views.setInt(R.id.island_glyph_icon, "setColorFilter", palette.stateAccent)
+        views.setInt(R.id.island_status_dot, "setColorFilter", palette.stateAccent)
+        views.setTextViewText(R.id.island_status_label, stateLabelText(state))
+        views.setTextColor(R.id.island_status_label, palette.stateAccent)
+        views.setTextColor(R.id.island_app_sep, palette.textMuted)
+        views.setTextViewText(R.id.island_app_name, appName)
+        views.setTextColor(R.id.island_app_name, palette.textSecondary)
+
+        if (includeStatePill) {
+            views.setInt(R.id.island_state_pill_bg, "setColorFilter", palette.stateSoftBg)
+            views.setTextViewText(R.id.island_state_pill_text, state.badgeLabel)
+            views.setTextColor(R.id.island_state_pill_text, palette.stateAccent)
+        }
+    }
+
+    private fun buildIslandCollapsedViews(
+        meta: NotificationDisplayMeta,
+        palette: CustomNotificationPalette,
+        state: NotificationDownloadState
+    ): RemoteViews {
+        return RemoteViews(context.packageName, R.layout.notification_island_collapsed).apply {
+            bindIslandHeader(this, palette, state, meta.appName, includeStatePill = false)
+            setTextViewText(R.id.island_title, meta.mediaTitle)
+            setTextColor(R.id.island_title, palette.textPrimary)
+            setTextViewText(R.id.island_percent, meta.percentLabel)
+            setTextColor(R.id.island_percent, palette.stateAccent)
+            setProgressBar(R.id.island_progress_bar, 100, meta.progress, meta.isIndeterminate)
+            applyProgressBarTint(this, R.id.island_progress_bar, palette)
+        }
+    }
+
+    private fun buildIslandExpandedViews(
+        meta: NotificationDisplayMeta,
+        palette: CustomNotificationPalette,
+        state: NotificationDownloadState
+    ): RemoteViews {
+        return RemoteViews(context.packageName, R.layout.notification_island_expanded).apply {
+            bindIslandHeader(this, palette, state, meta.appName, includeStatePill = true)
+
+            setInt(R.id.island_thumb_bg, "setColorFilter", palette.thumbBg)
+            setInt(R.id.island_thumb_play, "setColorFilter", palette.stateAccent)
+
+            setTextViewText(R.id.island_title, meta.mediaTitle)
+            setTextColor(R.id.island_title, palette.textPrimary)
+            setTextViewText(R.id.island_subtitle, meta.detailLine)
+            setTextColor(R.id.island_subtitle, palette.textSecondary)
+
+            setInt(R.id.island_format_badge_bg, "setColorFilter", palette.badgeBg)
+            setTextViewText(R.id.island_format_badge, meta.formatBadge)
+            setTextColor(R.id.island_format_badge, palette.badgeText)
+
+            setInt(R.id.island_platform_badge_bg, "setColorFilter", palette.stateSoftBg)
+            setTextViewText(R.id.island_platform_badge, meta.platformLabel)
+            setTextColor(R.id.island_platform_badge, palette.stateAccent)
+
+            setProgressBar(R.id.island_progress_bar, 100, meta.progress, meta.isIndeterminate)
+            applyProgressBarTint(this, R.id.island_progress_bar, palette)
+            setTextViewText(R.id.island_percent, meta.percentLabel)
+            setTextColor(R.id.island_percent, palette.stateAccent)
+
+            setInt(R.id.island_meta_box_bg, "setColorFilter", palette.elevatedBg)
+            setTextColor(R.id.island_meta_size_label, palette.textMuted)
+            setTextViewText(R.id.island_meta_size_value, meta.sizeLabel)
+            setTextColor(R.id.island_meta_size_value, palette.textPrimary)
+
+            setTextColor(R.id.island_meta_platform_label, palette.textMuted)
+            setTextViewText(R.id.island_meta_platform_value, meta.platformLabel)
+            setTextColor(R.id.island_meta_platform_value, palette.textPrimary)
+
+            setTextColor(R.id.island_meta_speed_label, palette.textMuted)
+            setTextViewText(R.id.island_meta_speed_value, meta.speedLabel)
+            setTextColor(R.id.island_meta_speed_value, palette.textPrimary)
+
+            setTextColor(R.id.island_meta_eta_label, palette.textMuted)
+            setTextViewText(R.id.island_meta_eta_value, meta.etaLabel)
+            setTextColor(R.id.island_meta_eta_value, palette.stateAccent)
+        }
+    }
+
+    private fun buildIslandStatusViews(
+        meta: NotificationDisplayMeta,
+        palette: CustomNotificationPalette,
+        state: NotificationDownloadState
+    ): RemoteViews {
+        return RemoteViews(context.packageName, R.layout.notification_island_status).apply {
+            bindIslandHeader(this, palette, state, meta.appName, includeStatePill = true)
+            setTextViewText(R.id.island_title, meta.mediaTitle)
+            setTextColor(R.id.island_title, palette.textPrimary)
+            setTextViewText(R.id.island_subtitle, meta.detailLine)
+            setTextColor(R.id.island_subtitle, palette.textSecondary)
+        }
+    }
+
     fun buildProgressNotification(
         jobId: String,
         workId: UUID,
         title: String,
         statusText: String,
-        progress: Int
+        progress: Int,
+        customBarEnabled: Boolean? = null,
+        state: NotificationDownloadState = NotificationDownloadState.DOWNLOADING,
+        platformLabel: String? = null,
+        formatBadge: String? = null,
+        sizeLabel: String? = null,
+        speedLabel: String? = null,
+        etaLabel: String? = null
     ): Notification {
         ensureChannels()
         val openAppIntent = PendingIntent.getActivity(
@@ -188,31 +354,31 @@ class DownloadNotificationHelper @Inject constructor(
         val cancelIntent = WorkManager.getInstance(context).createCancelPendingIntent(workId)
 
         val clampedProgress = progress.coerceIn(0, 100)
-        val isIndeterminate = progress <= 0
-        val percentLabel = if (progress > 0) "$clampedProgress%" else "Preparing"
+        val isIndeterminate = state == NotificationDownloadState.DOWNLOADING && progress <= 0
+        val appName = resolveAppName()
+        val meta = CustomNotificationThemeResolver.buildDisplayMeta(
+            appName = appName,
+            rawTitle = title,
+            statusText = statusText,
+            progress = progress,
+            state = state,
+            platformLabel = platformLabel,
+            formatBadge = formatBadge,
+            sizeLabel = sizeLabel,
+            speedLabel = speedLabel,
+            etaLabel = etaLabel
+        )
+        val standardPercentLabel = if (progress > 0) "$clampedProgress%" else "Preparing"
 
-        val compactViews = RemoteViews(context.packageName, R.layout.notification_h56_download).apply {
-            setTextViewText(R.id.h56_notif_title, title)
-            setTextViewText(R.id.h56_notif_status, statusText)
-            setTextViewText(R.id.h56_notif_percent, if (progress > 0) "$clampedProgress%" else "...")
-            setProgressBar(R.id.h56_progress_bar, 100, clampedProgress, isIndeterminate)
-        }
+        val useCustom = CustomNotificationThemeResolver.resolveLayoutMode(
+            customEnabled = isCustomBarEnabled(customBarEnabled)
+        ) == NotificationLayoutMode.CUSTOM_ISLAND
 
-        val expandedViews = RemoteViews(context.packageName, R.layout.notification_h56_download_expanded).apply {
-            setTextViewText(R.id.h56_notif_title, title)
-            setTextViewText(R.id.h56_notif_status, statusText)
-            setTextViewText(R.id.h56_notif_percent, percentLabel)
-            setProgressBar(R.id.h56_progress_bar, 100, clampedProgress, isIndeterminate)
-        }
-
-        return NotificationCompat.Builder(context, CHANNEL_PROGRESS)
-            .setContentTitle(title)
-            .setContentText(statusText)
-            .setSubText(percentLabel)
+        val builder = NotificationCompat.Builder(context, CHANNEL_PROGRESS)
+            .setContentTitle(if (useCustom) meta.mediaTitle else title)
+            .setContentText(meta.detailLine)
+            .setSubText(standardPercentLabel)
             .setSmallIcon(R.drawable.ic_stat_h56_download_anim)
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(compactViews)
-            .setCustomBigContentView(expandedViews)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setProgress(100, clampedProgress, isIndeterminate)
@@ -223,7 +389,25 @@ class DownloadNotificationHelper @Inject constructor(
                 cancelIntent
             )
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .build()
+
+        if (useCustom) {
+            val palette = resolveActivePalette(state)
+            val customViewsApplied = runCatching {
+                val compactViews = buildIslandCollapsedViews(meta, palette, state)
+                val expandedViews = buildIslandExpandedViews(meta, palette, state)
+                builder
+                    .setColor(palette.stateAccent)
+                    .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                    .setCustomContentView(compactViews)
+                    .setCustomBigContentView(expandedViews)
+            }.isSuccess
+            if (!customViewsApplied) {
+                // Safe fallback to standard Android system layout if OEM RemoteViews inflation fails
+                builder.setStyle(null)
+            }
+        }
+
+        return builder.build()
     }
 
     @SuppressLint("MissingPermission")
@@ -233,7 +417,14 @@ class DownloadNotificationHelper @Inject constructor(
         title: String,
         statusText: String,
         progress: Int,
-        notificationsEnabled: Boolean = true
+        notificationsEnabled: Boolean = true,
+        customBarEnabled: Boolean? = null,
+        state: NotificationDownloadState = NotificationDownloadState.DOWNLOADING,
+        platformLabel: String? = null,
+        formatBadge: String? = null,
+        sizeLabel: String? = null,
+        speedLabel: String? = null,
+        etaLabel: String? = null
     ) {
         if (!notificationsEnabled || !canPostNotifications()) return
         val notification = buildProgressNotification(
@@ -241,7 +432,14 @@ class DownloadNotificationHelper @Inject constructor(
             workId = workId,
             title = title,
             statusText = statusText,
-            progress = progress
+            progress = progress,
+            customBarEnabled = customBarEnabled,
+            state = state,
+            platformLabel = platformLabel,
+            formatBadge = formatBadge,
+            sizeLabel = sizeLabel,
+            speedLabel = speedLabel,
+            etaLabel = etaLabel
         )
         runCatching {
             NotificationManagerCompat.from(context).notify(jobId.hashCode(), notification)
@@ -260,7 +458,9 @@ class DownloadNotificationHelper @Inject constructor(
         fileName: String,
         storageLabel: String,
         notificationsEnabled: Boolean,
-        vibrateOnComplete: Boolean
+        vibrateOnComplete: Boolean,
+        customBarEnabled: Boolean? = null,
+        platformLabel: String? = null
     ) {
         cancelProgressNotification(jobId)
         if (!markCompletedOnce(jobId)) {
@@ -306,11 +506,6 @@ class DownloadNotificationHelper @Inject constructor(
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
 
-        val statusViews = RemoteViews(context.packageName, R.layout.notification_h56_status).apply {
-            setTextViewText(R.id.h56_notif_title, titleText)
-            setTextViewText(R.id.h56_notif_status, completionText)
-        }
-
         val builder = NotificationCompat.Builder(context, targetChannel)
             .setContentTitle(titleText)
             .setContentText(completionText)
@@ -321,9 +516,6 @@ class DownloadNotificationHelper @Inject constructor(
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(statusViews)
-            .setCustomBigContentView(statusViews)
             .setAutoCancel(true)
             .setOngoing(false)
             .setOnlyAlertOnce(true)
@@ -334,6 +526,35 @@ class DownloadNotificationHelper @Inject constructor(
                 openAppIntent
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+
+        val useCustom = CustomNotificationThemeResolver.resolveLayoutMode(
+            customEnabled = isCustomBarEnabled(customBarEnabled)
+        ) == NotificationLayoutMode.CUSTOM_ISLAND
+
+        if (useCustom) {
+            val palette = resolveActivePalette(NotificationDownloadState.COMPLETED)
+            val meta = CustomNotificationThemeResolver.buildDisplayMeta(
+                appName = resolveAppName(),
+                rawTitle = fileName,
+                statusText = "Saved to $storageLabel",
+                progress = 100,
+                state = NotificationDownloadState.COMPLETED,
+                platformLabel = platformLabel ?: CustomNotificationThemeResolver.resolvePlatformLabel(fileName, storageLabel)
+            )
+            val customApplied = runCatching {
+                val statusViews = buildIslandStatusViews(meta, palette, NotificationDownloadState.COMPLETED)
+                builder
+                    .setColor(palette.stateAccent)
+                    .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                    .setCustomContentView(statusViews)
+                    .setCustomBigContentView(statusViews)
+            }.isSuccess
+            if (!customApplied) {
+                builder.setStyle(NotificationCompat.BigTextStyle().bigText(completionText))
+            }
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(completionText))
+        }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             var defaults = NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_LIGHTS
@@ -360,7 +581,9 @@ class DownloadNotificationHelper @Inject constructor(
         jobId: String,
         title: String,
         reason: String,
-        notificationsEnabled: Boolean
+        notificationsEnabled: Boolean,
+        customBarEnabled: Boolean? = null,
+        platformLabel: String? = null
     ) {
         cancelProgressNotification(jobId)
         if (!notificationsEnabled || !canPostNotifications()) return
@@ -377,7 +600,7 @@ class DownloadNotificationHelper @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_STATUS)
+        val builder = NotificationCompat.Builder(context, CHANNEL_STATUS)
             .setContentTitle(title)
             .setContentText(reason)
             .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
@@ -390,10 +613,36 @@ class DownloadNotificationHelper @Inject constructor(
             .setOnlyAlertOnce(true)
             .setContentIntent(openAppIntent)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .build()
+
+        val useCustom = CustomNotificationThemeResolver.resolveLayoutMode(
+            customEnabled = isCustomBarEnabled(customBarEnabled)
+        ) == NotificationLayoutMode.CUSTOM_ISLAND
+
+        if (useCustom) {
+            val palette = resolveActivePalette(NotificationDownloadState.FAILED)
+            val meta = CustomNotificationThemeResolver.buildDisplayMeta(
+                appName = resolveAppName(),
+                rawTitle = title,
+                statusText = reason,
+                progress = 0,
+                state = NotificationDownloadState.FAILED,
+                platformLabel = platformLabel ?: CustomNotificationThemeResolver.resolvePlatformLabel(title, reason)
+            )
+            val customApplied = runCatching {
+                val statusViews = buildIslandStatusViews(meta, palette, NotificationDownloadState.FAILED)
+                builder
+                    .setColor(palette.stateAccent)
+                    .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                    .setCustomContentView(statusViews)
+                    .setCustomBigContentView(statusViews)
+            }.isSuccess
+            if (!customApplied) {
+                builder.setStyle(NotificationCompat.BigTextStyle().bigText(reason))
+            }
+        }
 
         runCatching {
-            NotificationManagerCompat.from(context).notify((jobId + "_status").hashCode(), notification)
+            NotificationManagerCompat.from(context).notify((jobId + "_status").hashCode(), builder.build())
         }
     }
 

@@ -231,7 +231,8 @@ data class UserPreferences(
     val floatingPopupEnabled: Boolean = true,
     val clipboardDetectionEnabled: Boolean = false,
     val floatingUiConfig: FloatingUiConfig = FloatingUiConfig(),
-    val duplicateDetectionEnabled: Boolean = true
+    val duplicateDetectionEnabled: Boolean = true,
+    val customNotificationBarEnabled: Boolean = true
 )
 
 sealed interface AppResult<out T> {

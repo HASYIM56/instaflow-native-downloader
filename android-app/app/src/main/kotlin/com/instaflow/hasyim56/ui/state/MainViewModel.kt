@@ -358,6 +358,10 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setDuplicateDetectionEnabled(enabled) }
     }
 
+    fun setCustomNotificationBarEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setCustomNotificationBarEnabled(enabled) }
+    }
+
     fun setCustomStorageTreeUri(uri: Uri?) {
         viewModelScope.launch {
             if (uri != null) {
@@ -509,16 +513,21 @@ class MainViewModel @Inject constructor(
             when (val result = runCatching { updateChecker.checkForUpdate(force = force) }
                 .getOrElse { UpdateCheckResult.Unavailable("Gagal memeriksa pembaruan.") }) {
                 is UpdateCheckResult.UpdateAvailable -> {
+                    val normalizedCurrent = com.instaflow.hasyim56.core.update.SemanticVersion
+                        .normalizeTag(result.currentVersion)
+                        .ifBlank { result.currentVersion }
                     _updateState.update {
                         it.copy(
                             isChecking = false,
                             availableRelease = result.release,
                             isUpToDate = false,
+                            isLocalNewer = false,
+                            latestReleaseTag = result.release.displayTag,
                             isRateLimited = false,
                             fromCache = result.fromCache,
                             dismissedTag = if (force) null else updateChecker.getDismissedTag(),
                             lastCheckedEpochMs = updateChecker.getCachedSnapshot()?.checkedAtEpochMs ?: System.currentTimeMillis(),
-                            statusMessage = "Versi update baru tersedia: ${result.release.displayTag}"
+                            statusMessage = "New Update Available · ${result.release.displayTag} (Installed: v$normalizedCurrent)"
                         )
                     }
                 }
@@ -526,15 +535,22 @@ class MainViewModel @Inject constructor(
                     val normalizedCurrent = com.instaflow.hasyim56.core.update.SemanticVersion
                         .normalizeTag(result.currentVersion)
                         .ifBlank { result.currentVersion }
+                    val message = if (result.isLocalNewer && !result.latestVersion.isNullOrBlank()) {
+                        "Already Updated · Installed v$normalizedCurrent is newer than latest release (${result.latestVersion})."
+                    } else {
+                        "Already Updated · You are using the latest version (v$normalizedCurrent)."
+                    }
                     _updateState.update {
                         it.copy(
                             isChecking = false,
                             availableRelease = null,
                             isUpToDate = true,
+                            isLocalNewer = result.isLocalNewer,
+                            latestReleaseTag = result.latestVersion,
                             isRateLimited = false,
                             fromCache = result.fromCache,
                             lastCheckedEpochMs = updateChecker.getCachedSnapshot()?.checkedAtEpochMs ?: System.currentTimeMillis(),
-                            statusMessage = "Aplikasi sudah versi terbaru (v$normalizedCurrent)."
+                            statusMessage = message
                         )
                     }
                 }
@@ -544,6 +560,7 @@ class MainViewModel @Inject constructor(
                             isChecking = false,
                             availableRelease = null,
                             isUpToDate = false,
+                            isLocalNewer = false,
                             isRateLimited = result.rateLimited,
                             fromCache = false,
                             statusMessage = result.reason

@@ -2,6 +2,7 @@ package com.instaflow.hasyim56.update
 
 import com.instaflow.hasyim56.core.update.AppRepositoryMetadata
 import com.instaflow.hasyim56.core.update.SemanticVersion
+import com.instaflow.hasyim56.core.update.VersionComparisonStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -116,5 +117,71 @@ class SemanticVersionTest {
         )
         assertNull(AppRepositoryMetadata.parseRepositorySpec("https://example.com/octo/app"))
         assertNull(AppRepositoryMetadata.parseRepositorySpec("invalid"))
+    }
+
+    @Test
+    fun `parses single-digit major versions and buildNumber suffix`() {
+        val singleMajor = SemanticVersion.parse("v2")
+        assertNotNull(singleMajor)
+        assertEquals(2, singleMajor?.major)
+        assertEquals(0, singleMajor?.minor)
+        assertEquals(0, singleMajor?.patch)
+        assertEquals("v2.0.0", singleMajor?.toDisplayTag())
+
+        val bareMajor = SemanticVersion.parse("3")
+        assertEquals("3.0.0", bareMajor?.toCanonicalString())
+
+        val vendorBuild = SemanticVersion.parse("1.2.1.h56-build.63")
+        assertNotNull(vendorBuild)
+        assertEquals(63, vendorBuild?.buildNumber)
+        assertEquals("h56", vendorBuild?.buildMetadata)
+        assertEquals(listOf("build", "63"), vendorBuild?.preRelease)
+
+        val nonBuildPre = SemanticVersion.parse("1.2.1-beta.4")
+        assertNull(nonBuildPre?.buildNumber)
+    }
+
+    @Test
+    fun `compareStatus distinguishes newer remote equal local newer and invalid cases`() {
+        assertEquals(
+            VersionComparisonStatus.NEW_UPDATE_AVAILABLE,
+            SemanticVersion.compareStatus("v2", "1.9.9")
+        )
+        assertEquals(
+            VersionComparisonStatus.NEW_UPDATE_AVAILABLE,
+            SemanticVersion.compareStatus("v1.2.1", "1.2.1.h56-build.63")
+        )
+        assertEquals(
+            VersionComparisonStatus.NEW_UPDATE_AVAILABLE,
+            SemanticVersion.compareStatus("v1.2.1.h56-build.64", "1.2.1.h56-build.63", allowPrerelease = true)
+        )
+        assertEquals(
+            VersionComparisonStatus.INVALID_VERSION,
+            SemanticVersion.compareStatus("v1.2.1.h56-build.64", "1.2.1.h56-build.63", allowPrerelease = false)
+        )
+        assertEquals(
+            VersionComparisonStatus.ALREADY_UPDATED,
+            SemanticVersion.compareStatus("v1.2.1", "1.2.1")
+        )
+        assertEquals(
+            VersionComparisonStatus.ALREADY_UPDATED,
+            SemanticVersion.compareStatus("1.2", "v1.2.0")
+        )
+        assertEquals(
+            VersionComparisonStatus.INSTALLED_NEWER,
+            SemanticVersion.compareStatus("v1.2.0", "1.3.0")
+        )
+        assertEquals(
+            VersionComparisonStatus.INSTALLED_NEWER,
+            SemanticVersion.compareStatus("v1.2.0", "1.2.1.h56")
+        )
+        assertEquals(
+            VersionComparisonStatus.INVALID_VERSION,
+            SemanticVersion.compareStatus("release-next", "1.2.1")
+        )
+        assertEquals(
+            VersionComparisonStatus.INVALID_VERSION,
+            SemanticVersion.compareStatus("v1.2.1", "bad-local")
+        )
     }
 }

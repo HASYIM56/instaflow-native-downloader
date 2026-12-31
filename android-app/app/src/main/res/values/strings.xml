@@ -29,5 +29,13 @@
     <string name="update_banner_title">Versi update baru tersedia: %1$s</string>
     <string name="update_banner_view_action">Lihat Pembaruan</string>
     <string name="update_banner_dismiss_cd">Tutup notifikasi pembaruan</string>
+    <string name="notif_island_label_size">UKURAN</string>
+    <string name="notif_island_label_source">PLATFORM</string>
+    <string name="notif_island_label_speed">KECEPATAN</string>
+    <string name="notif_island_label_eta">ETA</string>
+    <string name="notif_island_state_downloading">MENGUNDUH</string>
+    <string name="notif_island_state_paused">DIJEDA</string>
+    <string name="notif_island_state_completed">SELESAI</string>
+    <string name="notif_island_state_failed">GAGAL</string>
 </resources>
 

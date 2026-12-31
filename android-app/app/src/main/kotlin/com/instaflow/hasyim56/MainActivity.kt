@@ -869,6 +869,7 @@ private fun InstaFlowRoot(
                             onOutputFormatChanged = viewModel::setOutputFormat,
                             onWifiOnlyChanged = viewModel::setWifiOnlyDownloads,
                             onNotificationsChanged = viewModel::setNotificationsEnabled,
+                            onCustomNotificationBarChanged = viewModel::setCustomNotificationBarEnabled,
                             onVibrateOnCompleteChanged = viewModel::setVibrateOnComplete,
                             onDuplicateDetectionChanged = viewModel::setDuplicateDetectionEnabled,
                             onPickStorageFolder = { safFolderLauncher.launch(null) },

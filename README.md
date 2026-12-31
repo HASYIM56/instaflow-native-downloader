@@ -6,14 +6,14 @@
 
 <!-- Release & Distribution -->
 <p>
-  <a href="https://github.com/HASYIM56/instalow-native-downloader/releases/latest/download/instaflow_release.apk">
+  <a href="https://github.com/HASYIM56/h56-instagram-downloader/releases/latest/download/instaflow_release.apk">
     <img src=".github/badges/release-debug-apk.svg" alt="Latest Release APK" height="24" />
   </a>
-  <a href="https://github.com/HASYIM56/instaflow-native-downloader/releases">
+  <a href="https://github.com/HASYIM56/h56-instagram-downloader/releases">
     <img src="https://img.shields.io/badge/Download-instaflow__release.apk-a8e6cf?style=flat-square&logo=android&logoColor=0d0d10" alt="Download instaflow_release.apk" height="24" />
   </a>
-  <a href="https://github.com/HASYIM56/instaflow-native-downloader/actions/workflows/ci.yml">
-    <img src="https://github.com/HASYIM56/instaflow-native-downloader/actions/workflows/ci.yml/badge.svg" alt="InstaFlow CI/CD" height="24" />
+  <a href="https://github.com/HASYIM56/h56-instagram-downloader/actions/workflows/ci.yml">
+    <img src="https://github.com/HASYIM56/h56-instagram-downloader/actions/workflows/ci.yml/badge.svg" alt="InstaFlow CI/CD" height="24" />
   </a>
   <a href="#license">
     <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square&logo=gnu&logoColor=white" alt="License GPL-3.0" height="24" />

@@ -469,4 +469,96 @@ class GitHubUpdateCheckerTest {
         val res = checker.checkForUpdate(force = true)
         assertTrue(res is UpdateCheckResult.Unavailable)
     }
+
+    @Test
+    fun `distinguishes equal version from local newer version via isLocalNewer`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"tag_name":"v1.2.0","name":"Same","draft":false,"prerelease":false,"html_url":"https://github.com/example-owner/example-repo/releases/tag/v1.2.0"}""")
+        )
+        val checker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.0"),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = InMemoryUpdateCacheStore()
+        )
+        val equal = checker.checkForUpdate(force = true) as UpdateCheckResult.UpToDate
+        assertFalse(equal.isLocalNewer)
+        assertEquals("v1.2.0", equal.latestVersion)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"tag_name":"v1.1.0","name":"Older","draft":false,"prerelease":false,"html_url":"https://github.com/example-owner/example-repo/releases/tag/v1.1.0"}""")
+        )
+        val localNewer = checker.checkForUpdate(force = true) as UpdateCheckResult.UpToDate
+        assertTrue(localNewer.isLocalNewer)
+        assertEquals("v1.1.0", localNewer.latestVersion)
+    }
+
+    @Test
+    fun `preserves full sanitized releaseNotesMarkdown while keeping summary description and apkAsset`() = runTest {
+        val rawBody = "<!-- comment -->\r\n## Changes\r\n- **Faster** downloads\r\n- Fixed `cacheDir`\r\n\r\n```kotlin\r\nval ok = true\r\n```"
+        val jsonBody = rawBody.replace("\r", "\\r").replace("\n", "\\n")
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "tag_name": "v2",
+                      "name": "Major v2",
+                      "body": "$jsonBody",
+                      "draft": false,
+                      "prerelease": false,
+                      "published_at": "2026-12-30T12:00:00Z",
+                      "html_url": "https://github.com/example-owner/example-repo/releases/tag/v2",
+                      "assets": [
+                        {
+                          "name": "InstaFlow-v2.0.0.apk",
+                          "size": 20971520,
+                          "content_type": "application/vnd.android.package-archive",
+                          "browser_download_url": "https://github.com/example-owner/example-repo/releases/download/v2/InstaFlow-v2.0.0.apk"
+                        }
+                      ]
+                    }
+                    """.trimIndent()
+                )
+        )
+        val checker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.1.h56"),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = InMemoryUpdateCacheStore()
+        )
+        val res = checker.checkForUpdate(force = true) as UpdateCheckResult.UpdateAvailable
+        assertEquals("v2.0.0", res.release.displayTag)
+        assertEquals("Faster downloads · Fixed cacheDir", res.release.description)
+        val md = res.release.releaseNotesMarkdown ?: ""
+        assertFalse(md.contains("<!-- comment -->"))
+        assertFalse(md.contains("\r"))
+        assertTrue(md.contains("## Changes"))
+        assertTrue(md.contains("```kotlin"))
+        assertEquals("InstaFlow-v2.0.0.apk", res.release.apkAsset?.name)
+    }
+
+    @Test
+    fun `returns unavailable when remote release tag is invalid SemVer`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"tag_name":"release-2026","name":"Invalid","draft":false,"prerelease":false}""")
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+
+        val checker = GitHubUpdateChecker(
+            metadata = testMetadata(currentVersion = "1.2.0"),
+            baseHttpClient = OkHttpClient(),
+            cacheStore = InMemoryUpdateCacheStore(),
+            retryDelayMs = 0L
+        )
+        val res = checker.checkForUpdate(force = true)
+        assertTrue(res is UpdateCheckResult.Unavailable)
+    }
 }
+

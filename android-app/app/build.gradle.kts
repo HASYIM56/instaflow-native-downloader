@@ -133,8 +133,30 @@ android {
         buildConfigField("String", "WORKFLOW_DIR", "\"${escapeBuildConfig(relWorkflowDir)}\"")
         buildConfigField("boolean", "ALLOW_PRERELEASE_UPDATES", allowPrerelease.toString())
 
+        val allowedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        val requestedAbis = (
+            providers.gradleProperty("targetAbis").orNull
+                ?: System.getenv("TARGET_ABIS")
+                ?: ""
+        )
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val resolvedAbis = if (requestedAbis.isEmpty()) {
+            allowedAbis
+        } else {
+            val invalidAbis = requestedAbis.filterNot { it in allowedAbis }
+            require(invalidAbis.isEmpty()) {
+                "Unsupported ABI(s) in -PtargetAbis: $invalidAbis. Allowed: $allowedAbis"
+            }
+            requestedAbis
+        }
+
+        // Chaquopy 17 requires ndk.abiFilters instead of Gradle splits.abi.
+        // Default keeps all 3 ABIs; pass -PtargetAbis=arm64-v8a for single-ABI release APKs.
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            abiFilters += resolvedAbis
         }
 
         externalNativeBuild {
@@ -208,6 +230,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            ndk {
+                // Keeps release APKs stripped; embeds symbol tables only in AAB BUNDLE-METADATA
+                // (stripped by Google Play before user download) for native crash symbolication.
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             buildConfigField("String", "API_BASE_URL", "\"https://api.instaflow.example.com/\"")
         }
     }
@@ -226,13 +253,34 @@ android {
             version = "3.22.1"
         }
     }
+    bundle {
+        abi {
+            enableSplit = true
+        }
+        density {
+            enableSplit = true
+        }
+        language {
+            enableSplit = true
+        }
+    }
     packaging {
         jniLibs {
+            // Required uncompressed & 16 KB page-aligned packaging for Android 15+/16 compliance
+            // and direct mmap (avoids extracting duplicate .so bytes onto user storage on install).
             useLegacyPackaging = false
             pickFirsts += listOf("lib/*/libc++_shared.so")
         }
         resources {
-            excludes += listOf("/META-INF/{AL2.0,LGPL2.1}")
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/DEPENDENCIES",
+                "/META-INF/LICENSE",
+                "/META-INF/LICENSE.txt",
+                "/META-INF/NOTICE",
+                "/META-INF/NOTICE.txt",
+                "/META-INF/INDEX.LIST"
+            )
         }
     }
     lint {

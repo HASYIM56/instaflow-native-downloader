@@ -83,7 +83,6 @@ class GitHubUpdateChecker(
                 // Never serve UpToDate from an empty/null or incompatible cached snapshot.
                 if (!force &&
                     cachePolicyMatches &&
-                    cached != null &&
                     cached.release != null &&
                     cached.checkedAtEpochMs <= now &&
                     (now - cached.checkedAtEpochMs) < checkIntervalMs
@@ -131,7 +130,7 @@ class GitHubUpdateChecker(
                 return@withLock when (fetchResult) {
                     is FetchOutcome.Success -> {
                         val evaluated = evaluateRelease(fetchResult.release, currentSemVer, fromCache = false)
-                        if (evaluated == null || fetchResult.release == null) {
+                        if (evaluated == null) {
                             UpdateCheckResult.Unavailable(
                                 reason = "Belum ada rilis versi valid yang terverifikasi di repositori GitHub."
                             )
@@ -236,19 +235,32 @@ class GitHubUpdateChecker(
         if ((release.isPrerelease || remoteSemVer.isPreRelease) && !metadata.allowPrerelease) {
             return null
         }
-        return if (remoteSemVer > currentSemVer) {
-            UpdateCheckResult.UpdateAvailable(
+        val status = SemanticVersion.compareStatus(
+            remoteTag = release.tagName,
+            localVersion = currentSemVer.toCanonicalString(),
+            allowPrerelease = metadata.allowPrerelease
+        )
+        return when (status) {
+            VersionComparisonStatus.NEW_UPDATE_AVAILABLE -> UpdateCheckResult.UpdateAvailable(
                 release = release,
                 currentVersion = metadata.currentVersionName,
                 fromCache = fromCache
             )
-        } else {
-            UpdateCheckResult.UpToDate(
+            VersionComparisonStatus.ALREADY_UPDATED -> UpdateCheckResult.UpToDate(
                 currentVersion = metadata.currentVersionName,
                 latestVersion = release.displayTag,
                 release = release,
-                fromCache = fromCache
+                fromCache = fromCache,
+                isLocalNewer = false
             )
+            VersionComparisonStatus.INSTALLED_NEWER -> UpdateCheckResult.UpToDate(
+                currentVersion = metadata.currentVersionName,
+                latestVersion = release.displayTag,
+                release = release,
+                fromCache = fromCache,
+                isLocalNewer = true
+            )
+            VersionComparisonStatus.INVALID_VERSION -> null
         }
     }
 
@@ -548,6 +560,7 @@ class GitHubUpdateChecker(
 
         val resolvedTitle = dto.name?.trim().takeUnless { it.isNullOrBlank() } ?: "Rilis $displayTag"
         val resolvedSummary = summarizeReleaseBody(dto.body, relevantAssets)
+        val rawMarkdown = sanitizeRawReleaseMarkdown(dto.body)
 
         return UpdateReleaseInfo(
             tagName = rawTag,
@@ -559,7 +572,8 @@ class GitHubUpdateChecker(
             htmlUrl = safeUrl,
             isPrerelease = isPre,
             assets = relevantAssets,
-            source = "release"
+            source = "release",
+            releaseNotesMarkdown = rawMarkdown
         )
     }
 
@@ -668,6 +682,20 @@ class GitHubUpdateChecker(
             } else {
                 "Lihat halaman rilis GitHub untuk detail perubahan terbaru."
             }
+        }
+
+        /**
+         * Preserves full GitHub Release Markdown while stripping HTML comments and normalizing
+         * line endings so the native Compose Markdown renderer can display structured notes safely.
+         */
+        fun sanitizeRawReleaseMarkdown(rawBody: String?): String? {
+            if (rawBody.isNullOrBlank()) return null
+            val cleaned = rawBody
+                .replace("\r\n", "\n")
+                .replace('\r', '\n')
+                .replace(Regex("<!--[\\s\\S]*?-->"), "")
+                .trim()
+            return cleaned.takeIf { it.isNotEmpty() }
         }
     }
 }

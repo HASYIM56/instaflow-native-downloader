@@ -438,4 +438,63 @@ class CustomNotificationBarTest {
         // Ensure 59.x seconds rolls over cleanly instead of rendering "60 dtk"
         assertEquals("1 mnt 00 dtk", CustomNotificationThemeResolver.formatEtaNatural(59.2))
     }
+
+    @Test
+    fun `display metadata handles clamping unknown size zero hundred percent and all state transitions`() {
+        // Negative and >100% progress must clamp cleanly into 0..100
+        val clampedLow = CustomNotificationThemeResolver.buildDisplayMeta(
+            appName = "InstaFlow",
+            rawTitle = "sample.mp4",
+            statusText = "Downloading",
+            progress = -15,
+            state = NotificationDownloadState.DOWNLOADING
+        )
+        assertEquals(0, clampedLow.progress)
+        assertTrue(clampedLow.isIndeterminate)
+        assertEquals("•••", clampedLow.percentLabel)
+
+        val clampedHigh = CustomNotificationThemeResolver.buildDisplayMeta(
+            appName = "InstaFlow",
+            rawTitle = "sample.mp4",
+            statusText = "Downloading",
+            progress = 140,
+            state = NotificationDownloadState.DOWNLOADING
+        )
+        assertEquals(100, clampedHigh.progress)
+        assertFalse(clampedHigh.isIndeterminate)
+        assertEquals("100%", clampedHigh.percentLabel)
+
+        // Unknown totalBytes with real bytesDownloaded must NOT print misleading "X / X"
+        val unknownSize = CustomNotificationThemeResolver.buildDisplayMeta(
+            appName = "InstaFlow",
+            rawTitle = "chunked_stream.mp4",
+            statusText = "Downloading",
+            progress = 25,
+            state = NotificationDownloadState.DOWNLOADING,
+            bytesDownloaded = 2L * 1024L * 1024L,
+            totalBytes = 0L
+        )
+        assertEquals("2.0 MB", unknownSize.sizeLabel)
+        assertFalse(unknownSize.sizeLabel.contains("/"))
+
+        // Paused state preserves progress without indeterminate flag
+        val paused = CustomNotificationThemeResolver.buildDisplayMeta(
+            appName = "InstaFlow",
+            rawTitle = "sample.mp4",
+            statusText = "Paused",
+            progress = 48,
+            state = NotificationDownloadState.PAUSED
+        )
+        assertTrue(NotificationDownloadState.PAUSED.isActive)
+        assertFalse(paused.isIndeterminate)
+        assertEquals("48%", paused.percentLabel)
+
+        // Terminal states report isActive = false
+        assertFalse(NotificationDownloadState.COMPLETED.isActive)
+        assertFalse(NotificationDownloadState.FAILED.isActive)
+        assertFalse(NotificationDownloadState.CANCELLED.isActive)
+        assertTrue(NotificationDownloadState.PREPARING.isActive)
+        assertTrue(NotificationDownloadState.DOWNLOADING.isActive)
+        assertTrue(NotificationDownloadState.PROCESSING.isActive)
+    }
 }

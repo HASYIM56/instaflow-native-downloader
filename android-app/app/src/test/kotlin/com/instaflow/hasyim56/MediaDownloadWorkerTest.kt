@@ -221,4 +221,134 @@ class MediaDownloadWorkerTest {
             notificationHelper.showCompletionNotification(any(), any(), any(), any(), any())
         }
     }
+
+    @Test
+    fun `doWork clears terminal state posts progress from start through saving and completes with notifications enabled`() = runTest {
+        every { preferencesStore.preferences } returns flowOf(UserPreferences(notificationsEnabled = true))
+        val tempFile = File(tempFolder.root, "prog_test.mp4").apply {
+            writeBytes(ByteArray(4096) { 0x1B })
+        }
+        val bridge = object : Hasyim56PythonBridge {
+            override val isStarted: Boolean = true
+            override fun ensureStarted(context: Context): Boolean = true
+            override fun callEngine(methodName: String, vararg args: Any?): String {
+                val cb = args[5] as Hasyim56ProgressCallback
+                // Unknown total size (totalBytes = 0) followed by determinate update
+                cb.onProgress("""{"pluginSignature":"hasyim56","jobId":"${args[0]}","stage":"DOWNLOADING","progress":0,"bytesDownloaded":512,"totalBytes":0}""")
+                cb.onProgress("""{"pluginSignature":"hasyim56","jobId":"${args[0]}","stage":"DOWNLOADING","progress":60,"bytesDownloaded":2048,"totalBytes":4096}""")
+                cb.onProgress("""{"pluginSignature":"hasyim56","jobId":"${args[0]}","stage":"FINISHED_DOWNLOAD","progress":95,"bytesDownloaded":4096,"totalBytes":4096}""")
+                return """{"ok":true,"pluginSignature":"hasyim56","filePath":"${tempFile.absolutePath}","fileName":"instaflow_Test01.mp4","container":"mp4","sizeBytes":4096}"""
+            }
+        }
+        val localEngine = Hasyim56LocalMediaEngine(context, bridge)
+        coEvery { storageManager.saveArtifact(any(), any(), any(), any()) } coAnswers {
+            val cb = arg<suspend (Long, Int) -> Unit>(3)
+            cb(4096L, 100)
+            Hasyim56SavedArtifact(
+                uriString = "content://media/external/video/media/777",
+                storageMode = "scoped_mediastore",
+                fileName = "instaflow_Test01.mp4",
+                sizeBytes = 4096L
+            )
+        }
+
+        val worker = MediaDownloadWorker(
+            appContext = context,
+            workerParams = buildWorkerParams("h56_job_notif_live"),
+            api = api,
+            dao = dao,
+            mediaStoreSaver = mediaStoreSaver,
+            localEngine = localEngine,
+            storageManager = storageManager,
+            preferencesStore = preferencesStore,
+            notificationHelper = notificationHelper
+        )
+
+        val result = worker.doWork()
+        assertEquals(
+            ListenableWorker.Result.success(workDataOf("local_uri" to "content://media/external/video/media/777")),
+            result
+        )
+        coVerify(exactly = 1) { notificationHelper.clearTerminalState("h56_job_notif_live") }
+        coVerify(atLeast = 2) {
+            notificationHelper.showOrUpdateProgressNotification(
+                jobId = "h56_job_notif_live",
+                workId = any(),
+                title = any(),
+                statusText = any(),
+                progress = any(),
+                notificationsEnabled = true,
+                state = any()
+            )
+        }
+        coVerify(exactly = 1) {
+            notificationHelper.showCompletionNotification(
+                jobId = "h56_job_notif_live",
+                fileName = "instaflow_Test01.mp4",
+                storageLabel = any(),
+                notificationsEnabled = true,
+                vibrateOnComplete = any()
+            )
+        }
+    }
+
+    @Test
+    fun `doWork posts cancelled notification on CANCELLED engine error and failure notification on non-retryable error`() = runTest {
+        every { preferencesStore.preferences } returns flowOf(UserPreferences(notificationsEnabled = true))
+
+        val cancelBridge = object : Hasyim56PythonBridge {
+            override val isStarted: Boolean = true
+            override fun ensureStarted(context: Context): Boolean = true
+            override fun callEngine(methodName: String, vararg args: Any?): String {
+                return """{"ok":false,"errorCode":"CANCELLED","message":"Cancelled by user"}"""
+            }
+        }
+        val cancelWorker = MediaDownloadWorker(
+            appContext = context,
+            workerParams = buildWorkerParams("h56_job_cancelled", runAttemptCount = 0),
+            api = api,
+            dao = dao,
+            mediaStoreSaver = mediaStoreSaver,
+            localEngine = Hasyim56LocalMediaEngine(context, cancelBridge),
+            storageManager = storageManager,
+            preferencesStore = preferencesStore,
+            notificationHelper = notificationHelper
+        )
+        assertEquals(ListenableWorker.Result.failure(), cancelWorker.doWork())
+        coVerify(exactly = 1) {
+            notificationHelper.showCancelledNotification(
+                jobId = "h56_job_cancelled",
+                title = any(),
+                notificationsEnabled = true
+            )
+        }
+
+        val failBridge = object : Hasyim56PythonBridge {
+            override val isStarted: Boolean = true
+            override fun ensureStarted(context: Context): Boolean = true
+            override fun callEngine(methodName: String, vararg args: Any?): String {
+                return """{"ok":false,"errorCode":"MEDIA_UNAVAILABLE","message":"Video unavailable"}"""
+            }
+        }
+        val failWorker = MediaDownloadWorker(
+            appContext = context,
+            workerParams = buildWorkerParams("h56_job_failed", runAttemptCount = 0),
+            api = api,
+            dao = dao,
+            mediaStoreSaver = mediaStoreSaver,
+            localEngine = Hasyim56LocalMediaEngine(context, failBridge),
+            storageManager = storageManager,
+            preferencesStore = preferencesStore,
+            notificationHelper = notificationHelper
+        )
+        assertEquals(ListenableWorker.Result.failure(), failWorker.doWork())
+        coVerify(exactly = 1) {
+            notificationHelper.showFailureNotification(
+                jobId = "h56_job_failed",
+                title = any(),
+                reason = "Video unavailable",
+                notificationsEnabled = true
+            )
+        }
+    }
 }

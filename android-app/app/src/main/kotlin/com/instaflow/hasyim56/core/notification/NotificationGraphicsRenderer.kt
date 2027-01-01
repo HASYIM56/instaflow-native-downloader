@@ -23,6 +23,14 @@ import kotlin.math.min
  */
 object NotificationGraphicsRenderer {
 
+    private const val MAX_BG_CACHE_ENTRIES = 8
+    private val bgCacheLock = Any()
+    private val bgCache = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean {
+            return size > MAX_BG_CACHE_ENTRIES
+        }
+    }
+
     /**
      * Renders the rounded island card background with:
      * - Smooth vertical surface gradient
@@ -30,6 +38,9 @@ object NotificationGraphicsRenderer {
      * - Three translucent organic bottom wave curves (.dl-waves)
      * - Top specular highlight hairline (--highlight-top)
      * - Crisp outer hairline border
+     *
+     * Cached by theme/state/dimensions so rapid progress ticks never re-allocate
+     * or redraw identical background bitmaps.
      */
     fun renderCardBackground(
         widthPx: Int,
@@ -40,6 +51,13 @@ object NotificationGraphicsRenderer {
     ): Bitmap {
         val w = max(8, widthPx)
         val h = max(8, heightPx)
+        val cacheKey = "${palette.theme.id}|${palette.state.name}|$w|$h|${cornerRadiusPx.toBits()}|${strokeWidthPx.toBits()}"
+        synchronized(bgCacheLock) {
+            val cached = bgCache[cacheKey]
+            if (cached != null && !cached.isRecycled) {
+                return cached
+            }
+        }
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
@@ -164,6 +182,9 @@ object NotificationGraphicsRenderer {
             color = palette.borderAccent
         }
         canvas.drawRoundRect(borderRect, radius - halfStroke, radius - halfStroke, borderPaint)
+        synchronized(bgCacheLock) {
+            bgCache[cacheKey] = bmp
+        }
         return bmp
     }
 

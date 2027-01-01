@@ -123,9 +123,10 @@ class DownloadProgressTracker(
             }
             val elapsedSec = ((nowMs - stats.startedAtMs).coerceAtLeast(0L) / 1000L)
 
+            val reportedTotal = if (stats.totalBytes > 0L) max(stats.totalBytes, safeBytes) else 0L
             val updated = stats.metadata.copy(
                 bytesDownloaded = safeBytes,
-                totalBytes = effectiveTotal,
+                totalBytes = reportedTotal,
                 speedBytesPerSec = speedLong,
                 speedHistory = stats.history.toList(),
                 etaSeconds = etaSec,

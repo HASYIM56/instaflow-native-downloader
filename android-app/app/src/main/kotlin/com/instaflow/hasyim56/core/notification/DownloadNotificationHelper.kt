@@ -25,9 +25,12 @@ import androidx.core.content.ContextCompat
 import androidx.work.WorkManager
 import com.instaflow.hasyim56.MainActivity
 import com.instaflow.hasyim56.R
+import com.instaflow.hasyim56.core.logging.InstaFlowLog
 import com.instaflow.hasyim56.ui.theme.ThemeSyncPrefs
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
+import kotlin.math.max
+import kotlin.math.roundToInt
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,12 +39,19 @@ class DownloadNotificationHelper @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     companion object {
+        private const val TAG = "DownloadNotifHelper"
         const val CHANNEL_PROGRESS = "instaflow_downloads"
         const val CHANNEL_STATUS = "instaflow_download_status"
         const val CHANNEL_COMPLETION = "instaflow_download_complete_v2"
         const val CHANNEL_COMPLETION_NO_VIBRATE = "instaflow_download_complete_no_vib_v2"
         const val MAX_DEDUP_ENTRIES = 256
         private const val MAX_ACTIVE_SNAPSHOTS = 16
+        private const val MAX_EXPANDED_CARD_SCALE = 0.5f
+        private const val MAX_COMPACT_CARD_SCALE = 0.75f
+        private const val MAX_STATUS_CARD_SCALE = 0.65f
+        private const val MAX_DETAIL_BITMAP_SCALE = 0.75f
+        private const val FALLBACK_PROGRESS_NOTIF_ID = 1001
+        private const val FALLBACK_STATUS_NOTIF_ID = 1002
         val COMPLETION_VIBRATION_PATTERN = longArrayOf(0L, 60L, 70L, 90L)
 
         fun completionChannelId(vibrateOnComplete: Boolean): String {
@@ -50,6 +60,34 @@ class DownloadNotificationHelper @Inject constructor(
 
         fun stableRequestCode(jobId: String, suffix: String): Int {
             return ("$jobId::$suffix").hashCode() and 0x7FFFFFFF
+        }
+
+        /**
+         * Returns a stable, strictly positive notification ID for active download progress.
+         * Never returns 0 so dismiss/cancel receivers always match cleanly.
+         */
+        fun progressNotificationId(jobId: String): Int {
+            val raw = jobId.hashCode() and 0x7FFFFFFF
+            return if (raw == 0) FALLBACK_PROGRESS_NOTIF_ID else raw
+        }
+
+        /**
+         * Returns a stable, strictly positive notification ID for terminal status notifications
+         * (completed/failed/cancelled), guaranteed distinct from [progressNotificationId].
+         */
+        fun statusNotificationId(jobId: String): Int {
+            val progressId = progressNotificationId(jobId)
+            val raw = ("${jobId}_status").hashCode() and 0x7FFFFFFF
+            val candidate = when {
+                raw == 0 -> progressId + 1
+                raw == progressId -> (progressId xor 0x5A5A) and 0x7FFFFFFF
+                else -> raw
+            }
+            return if (candidate == 0 || candidate == progressId) {
+                if (progressId == FALLBACK_STATUS_NOTIF_ID) FALLBACK_STATUS_NOTIF_ID + 1 else FALLBACK_STATUS_NOTIF_ID
+            } else {
+                candidate
+            }
         }
     }
 
@@ -70,6 +108,7 @@ class DownloadNotificationHelper @Inject constructor(
 
     private val notifiedCompletedLock = Any()
     private val notifiedCompletedJobIds = LinkedHashSet<String>()
+    private val terminalJobIds = LinkedHashSet<String>()
 
     private val activeLock = Any()
     private val activeSnapshots = LinkedHashMap<String, ActiveNotificationSnapshot>(8, 0.75f, true)
@@ -94,14 +133,61 @@ class DownloadNotificationHelper @Inject constructor(
     }
 
     /**
+     * Records the latest active download notification snapshot even when updates are delivered
+     * through WorkManager's `setForeground(...)` path, ensuring live theme/toggle refreshes work.
+     */
+    fun recordActiveSnapshot(
+        jobId: String,
+        workId: UUID,
+        title: String,
+        statusText: String,
+        progress: Int,
+        state: NotificationDownloadState,
+        platformLabel: String? = null,
+        formatBadge: String? = null,
+        sizeLabel: String? = null,
+        speedLabel: String? = null,
+        etaLabel: String? = null,
+        notificationsEnabled: Boolean = true
+    ) {
+        val cleanId = jobId.trim()
+        if (cleanId.isEmpty() || !state.isActive || isTerminal(cleanId)) return
+        synchronized(activeLock) {
+            val previous = activeSnapshots[cleanId]
+            activeSnapshots[cleanId] = ActiveNotificationSnapshot(
+                jobId = jobId,
+                workId = workId,
+                title = title,
+                statusText = statusText,
+                progress = progress,
+                state = state,
+                platformLabel = platformLabel ?: previous?.platformLabel,
+                formatBadge = formatBadge ?: previous?.formatBadge,
+                sizeLabel = sizeLabel ?: previous?.sizeLabel,
+                speedLabel = speedLabel ?: previous?.speedLabel,
+                etaLabel = etaLabel ?: previous?.etaLabel,
+                notificationsEnabled = notificationsEnabled
+            )
+            while (activeSnapshots.size > MAX_ACTIVE_SNAPSHOTS) {
+                val oldest = activeSnapshots.iterator()
+                if (oldest.hasNext()) {
+                    oldest.next()
+                    oldest.remove()
+                }
+            }
+        }
+    }
+
+    /**
      * Re-renders all currently active download progress notifications using the latest
      * theme palette and Custom Notification Bar toggle preference.
+     * Skips any job that has already reached a terminal state.
      */
     fun refreshActiveNotifications() {
         if (!canPostNotifications()) return
         val snapshots = synchronized(activeLock) { activeSnapshots.values.toList() }
         snapshots.forEach { snap ->
-            if (snap.notificationsEnabled) {
+            if (snap.notificationsEnabled && snap.state.isActive && !isTerminal(snap.jobId)) {
                 showOrUpdateProgressNotification(
                     jobId = snap.jobId,
                     workId = snap.workId,
@@ -134,7 +220,38 @@ class DownloadNotificationHelper @Inject constructor(
                     oldest.remove()
                 }
             }
+            markTerminalLocked(cleanId)
             return true
+        }
+    }
+
+    internal fun markTerminal(jobId: String): Boolean {
+        val cleanId = jobId.trim()
+        if (cleanId.isEmpty()) return true
+        synchronized(notifiedCompletedLock) {
+            return markTerminalLocked(cleanId)
+        }
+    }
+
+    private fun markTerminalLocked(cleanId: String): Boolean {
+        if (!terminalJobIds.add(cleanId)) {
+            return false
+        }
+        while (terminalJobIds.size > MAX_DEDUP_ENTRIES) {
+            val oldest = terminalJobIds.iterator()
+            if (oldest.hasNext()) {
+                oldest.next()
+                oldest.remove()
+            }
+        }
+        return true
+    }
+
+    internal fun isTerminal(jobId: String): Boolean {
+        val cleanId = jobId.trim()
+        if (cleanId.isEmpty()) return false
+        synchronized(notifiedCompletedLock) {
+            return terminalJobIds.contains(cleanId) || notifiedCompletedJobIds.contains(cleanId)
         }
     }
 
@@ -143,7 +260,12 @@ class DownloadNotificationHelper @Inject constructor(
         if (cleanId.isEmpty()) return
         synchronized(notifiedCompletedLock) {
             notifiedCompletedJobIds.remove(cleanId)
+            terminalJobIds.remove(cleanId)
         }
+    }
+
+    fun clearTerminalState(jobId: String) {
+        clearCompletionGuard(jobId)
     }
 
     internal fun isCustomBarEnabled(overrideValue: Boolean? = null): Boolean {
@@ -297,6 +419,18 @@ class DownloadNotificationHelper @Inject constructor(
 
     private fun dp(value: Float): Int = CustomNotificationThemeResolver.dpToPx(context, value)
 
+    /**
+     * Computes density-capped bitmap pixel dimensions so RemoteViews payloads stay well under
+     * Android's Binder / SystemForegroundService / SystemUI IPC limits on xxhdpi/xxxhdpi devices.
+     */
+    private fun bitmapPx(valueDp: Float, maxScale: Float): Int {
+        val rawDensity = context.resources?.displayMetrics?.density ?: 1.5f
+        val safeMax = max(0.25f, maxScale)
+        val safeMin = kotlin.math.min(0.75f, safeMax)
+        val safeScale = rawDensity.coerceIn(safeMin, safeMax)
+        return max(1, (valueDp * safeScale).roundToInt())
+    }
+
     private fun bindIslandChrome(
         views: RemoteViews,
         palette: CustomNotificationPalette,
@@ -304,13 +438,20 @@ class DownloadNotificationHelper @Inject constructor(
         meta: NotificationDisplayMeta,
         cardHeightDp: Float,
         sidebarWidthDp: Float,
-        includeStatePill: Boolean
+        includeStatePill: Boolean,
+        cardMaxScale: Float = MAX_DETAIL_BITMAP_SCALE
     ) {
-        val radiusPx = dp(18f).toFloat()
-        val strokePx = dp(1f).toFloat()
-        val cardW = dp(360f)
-        val cardH = dp(cardHeightDp)
-        val sideW = dp(sidebarWidthDp)
+        val rawDensity = context.resources?.displayMetrics?.density ?: 1.5f
+        val safeCardMax = max(0.25f, cardMaxScale)
+        val cardScale = rawDensity.coerceIn(kotlin.math.min(0.75f, safeCardMax), safeCardMax)
+        val radiusPx = 18f * cardScale
+        val strokePx = max(1f, 1f * cardScale)
+        val cardW = bitmapPx(360f, safeCardMax)
+        val cardH = bitmapPx(cardHeightDp, safeCardMax)
+
+        val sideScale = rawDensity.coerceIn(kotlin.math.min(0.75f, MAX_DETAIL_BITMAP_SCALE), MAX_DETAIL_BITMAP_SCALE)
+        val sideW = bitmapPx(sidebarWidthDp, MAX_DETAIL_BITMAP_SCALE)
+        val sideH = bitmapPx(cardHeightDp, MAX_DETAIL_BITMAP_SCALE)
 
         val cardBmp = NotificationGraphicsRenderer.renderCardBackground(
             widthPx = cardW,
@@ -324,11 +465,11 @@ class DownloadNotificationHelper @Inject constructor(
 
         val sidebarBmp = NotificationGraphicsRenderer.renderSidebarArtwork(
             widthPx = sideW,
-            heightPx = cardH,
-            cornerRadiusPx = radiusPx,
+            heightPx = sideH,
+            cornerRadiusPx = 18f * sideScale,
             palette = palette,
             progress = meta.progress,
-            railWidthPx = dp(2.5f).toFloat()
+            railWidthPx = max(1.5f, 2.5f * sideScale)
         )
         views.setImageViewBitmap(R.id.island_sidebar_bg, sidebarBmp)
 
@@ -355,32 +496,19 @@ class DownloadNotificationHelper @Inject constructor(
     private fun bindProgressVisual(
         views: RemoteViews,
         meta: NotificationDisplayMeta,
-        palette: CustomNotificationPalette,
-        state: NotificationDownloadState,
-        barWidthDp: Float,
-        barHeightDp: Float
+        palette: CustomNotificationPalette
     ) {
-        if (meta.isIndeterminate) {
-            views.setViewVisibility(R.id.island_progress_bar, View.VISIBLE)
-            views.setViewVisibility(R.id.island_progress_art, View.GONE)
-            views.setProgressBar(R.id.island_progress_bar, 100, meta.progress, true)
-            applyProgressBarTint(views, R.id.island_progress_bar, palette)
-        } else {
-            views.setViewVisibility(R.id.island_progress_bar, View.GONE)
-            views.setViewVisibility(R.id.island_progress_art, View.VISIBLE)
-            // Shift diagonal liquid stripes subtly based on progress tick for crisp live flow feel
-            val stripePhase = (meta.progress * 2.4f)
-            val progressBmp = NotificationGraphicsRenderer.renderProgressBarArtwork(
-                widthPx = dp(barWidthDp),
-                heightPx = dp(barHeightDp),
-                progress = meta.progress,
-                palette = palette,
-                showStripes = state == NotificationDownloadState.DOWNLOADING,
-                showGlowHead = state == NotificationDownloadState.DOWNLOADING || state == NotificationDownloadState.PAUSED,
-                stripePhasePx = stripePhase
-            )
-            views.setImageViewBitmap(R.id.island_progress_art, progressBmp)
-        }
+        // Always use native RemoteViews ProgressBar for both determinate and indeterminate progress.
+        // Avoids per-tick bitmap allocations and keeps progress IPC payloads well under Binder limits.
+        views.setViewVisibility(R.id.island_progress_bar, View.VISIBLE)
+        views.setViewVisibility(R.id.island_progress_art, View.GONE)
+        views.setProgressBar(
+            R.id.island_progress_bar,
+            100,
+            meta.progress.coerceIn(0, 100),
+            meta.isIndeterminate
+        )
+        applyProgressBarTint(views, R.id.island_progress_bar, palette)
     }
 
     private fun buildDismissPendingIntent(notifId: Int, jobId: String): PendingIntent {
@@ -424,7 +552,8 @@ class DownloadNotificationHelper @Inject constructor(
                 meta = meta,
                 cardHeightDp = 68f,
                 sidebarWidthDp = 40f,
-                includeStatePill = false
+                includeStatePill = false,
+                cardMaxScale = MAX_COMPACT_CARD_SCALE
             )
 
             val showSpeed = state == NotificationDownloadState.DOWNLOADING && meta.liveSpeedValue != "0"
@@ -445,10 +574,7 @@ class DownloadNotificationHelper @Inject constructor(
             bindProgressVisual(
                 views = this,
                 meta = meta,
-                palette = palette,
-                state = state,
-                barWidthDp = 288f,
-                barHeightDp = 11f
+                palette = palette
             )
         }
     }
@@ -469,7 +595,8 @@ class DownloadNotificationHelper @Inject constructor(
                 meta = meta,
                 cardHeightDp = 224f,
                 sidebarWidthDp = 42f,
-                includeStatePill = true
+                includeStatePill = true,
+                cardMaxScale = MAX_EXPANDED_CARD_SCALE
             )
 
             setInt(R.id.island_header_divider, "setColorFilter", palette.dividerColor)
@@ -487,10 +614,11 @@ class DownloadNotificationHelper @Inject constructor(
 
             // Real cached thumbnail or prototype geometric gradient card
             val rawThumb = NotificationThumbnailLoader.getCached(thumbnailUrl)
+            val thumbScale = (context.resources?.displayMetrics?.density ?: 2f).coerceIn(0.75f, MAX_DETAIL_BITMAP_SCALE)
             val thumbBmp = NotificationGraphicsRenderer.renderThumbnailCard(
-                widthPx = dp(86f),
-                heightPx = dp(49f),
-                cornerRadiusPx = dp(10f).toFloat(),
+                widthPx = bitmapPx(86f, MAX_DETAIL_BITMAP_SCALE),
+                heightPx = bitmapPx(49f, MAX_DETAIL_BITMAP_SCALE),
+                cornerRadiusPx = 10f * thumbScale,
                 palette = palette,
                 source = rawThumb
             )
@@ -547,22 +675,19 @@ class DownloadNotificationHelper @Inject constructor(
             setTextViewText(R.id.island_platform_badge, meta.platformLabel)
             setTextColor(R.id.island_platform_badge, palette.stateAccent)
 
-            // Capsule progress bar + percent
+            // Native horizontal progress bar + percent
             bindProgressVisual(
                 views = this,
                 meta = meta,
-                palette = palette,
-                state = state,
-                barWidthDp = 248f,
-                barHeightDp = 14f
+                palette = palette
             )
             setTextViewText(R.id.island_percent, meta.percentLabel)
             setTextColor(R.id.island_percent, palette.stateAccent)
 
             // Live sparkline + inline telemetry row
             val sparkBmp = NotificationGraphicsRenderer.renderSparkline(
-                widthPx = dp(54f),
-                heightPx = dp(12f),
+                widthPx = bitmapPx(54f, MAX_DETAIL_BITMAP_SCALE),
+                heightPx = bitmapPx(12f, MAX_DETAIL_BITMAP_SCALE),
                 samples = meta.speedHistory,
                 palette = palette
             )
@@ -645,15 +770,17 @@ class DownloadNotificationHelper @Inject constructor(
                 meta = meta,
                 cardHeightDp = 96f,
                 sidebarWidthDp = 40f,
-                includeStatePill = true
+                includeStatePill = true,
+                cardMaxScale = MAX_STATUS_CARD_SCALE
             )
 
             val cachedThumb = NotificationThumbnailLoader.getCached(thumbnailUrl)
             if (cachedThumb != null) {
+                val thumbScale = (context.resources?.displayMetrics?.density ?: 2f).coerceIn(0.75f, MAX_DETAIL_BITMAP_SCALE)
                 val thumbBmp = NotificationGraphicsRenderer.renderThumbnailCard(
-                    widthPx = dp(56f),
-                    heightPx = dp(32f),
-                    cornerRadiusPx = dp(7f).toFloat(),
+                    widthPx = bitmapPx(56f, MAX_DETAIL_BITMAP_SCALE),
+                    heightPx = bitmapPx(32f, MAX_DETAIL_BITMAP_SCALE),
+                    cornerRadiusPx = 7f * thumbScale,
                     palette = palette,
                     source = cachedThumb
                 )
@@ -726,7 +853,9 @@ class DownloadNotificationHelper @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val cancelIntent = WorkManager.getInstance(context).createCancelPendingIntent(workId)
+        val cancelIntent = runCatching {
+            WorkManager.getInstance(context).createCancelPendingIntent(workId)
+        }.getOrNull()
         val tracked = progressTracker.snapshot(jobId)
 
         val clampedProgress = progress.coerceIn(0, 100)
@@ -737,7 +866,7 @@ class DownloadNotificationHelper @Inject constructor(
             appName = appName,
             rawTitle = resolvedTitle,
             statusText = statusText,
-            progress = progress,
+            progress = clampedProgress,
             state = state,
             platformLabel = platformLabel ?: tracked?.platformLabel,
             formatBadge = formatBadge ?: tracked?.formatBadge,
@@ -755,7 +884,12 @@ class DownloadNotificationHelper @Inject constructor(
             etaSeconds = tracked?.etaSeconds ?: -1L,
             elapsedSeconds = tracked?.elapsedSeconds ?: 0L
         )
-        val standardPercentLabel = if (progress > 0) "$clampedProgress%" else "Preparing"
+        val standardPercentLabel = when {
+            state == NotificationDownloadState.PREPARING && clampedProgress <= 0 -> "Preparing"
+            meta.isIndeterminate && clampedProgress <= 0 -> "Preparing"
+            clampedProgress > 0 -> "$clampedProgress%"
+            else -> "Preparing"
+        }
 
         val useCustom = CustomNotificationThemeResolver.resolveLayoutMode(
             customEnabled = isCustomBarEnabled(customBarEnabled)
@@ -765,12 +899,14 @@ class DownloadNotificationHelper @Inject constructor(
             .setContentTitle(if (useCustom) meta.mediaTitle else title)
             .setContentText(meta.detailLine)
             .setSubText(standardPercentLabel)
-            .setSmallIcon(R.drawable.ic_stat_h56_download_anim)
-            .setOngoing(true)
+            .setSmallIcon(R.drawable.ic_stat_h56_dl_00)
+            .setOngoing(state.isActive)
             .setOnlyAlertOnce(true)
             .setProgress(100, clampedProgress, meta.isIndeterminate)
             .setContentIntent(openAppIntent)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
         if (useCustom) {
             val palette = resolveActivePalette(state)
@@ -785,20 +921,24 @@ class DownloadNotificationHelper @Inject constructor(
                     secondaryActionIntent = customCancelIntent,
                     primaryActionIntent = null
                 )
+                // Omit setCustomHeadsUpContentView on IMPORTANCE_LOW progress notifications
+                // to avoid duplicating collapsed RemoteViews & bitmaps in the Binder parcel.
                 builder
                     .setColor(palette.stateAccent)
                     .setStyle(NotificationCompat.DecoratedCustomViewStyle())
                     .setCustomContentView(compactViews)
                     .setCustomBigContentView(expandedViews)
-                    .setCustomHeadsUpContentView(compactViews)
+            }.onFailure { err ->
+                InstaFlowLog.w(TAG, "Custom progress RemoteViews failed for jobId=$jobId state=$state; falling back to system template", err)
             }.isSuccess
             if (!customViewsApplied) {
                 // Safe fallback to standard Android system layout if OEM RemoteViews inflation fails
-                builder
-                    .setStyle(null)
-                    .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelIntent)
+                builder.setStyle(null)
+                if (cancelIntent != null) {
+                    builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelIntent)
+                }
             }
-        } else {
+        } else if (cancelIntent != null) {
             builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelIntent)
         }
 
@@ -821,30 +961,27 @@ class DownloadNotificationHelper @Inject constructor(
         speedLabel: String? = null,
         etaLabel: String? = null
     ) {
-        synchronized(activeLock) {
-            activeSnapshots[jobId.trim()] = ActiveNotificationSnapshot(
-                jobId = jobId,
-                workId = workId,
-                title = title,
-                statusText = statusText,
-                progress = progress,
-                state = state,
-                platformLabel = platformLabel,
-                formatBadge = formatBadge,
-                sizeLabel = sizeLabel,
-                speedLabel = speedLabel,
-                etaLabel = etaLabel,
-                notificationsEnabled = notificationsEnabled
-            )
-            while (activeSnapshots.size > MAX_ACTIVE_SNAPSHOTS) {
-                val oldest = activeSnapshots.iterator()
-                if (oldest.hasNext()) {
-                    oldest.next()
-                    oldest.remove()
-                }
-            }
-        }
+        if (!state.isActive || isTerminal(jobId)) return
+        recordActiveSnapshot(
+            jobId = jobId,
+            workId = workId,
+            title = title,
+            statusText = statusText,
+            progress = progress,
+            state = state,
+            platformLabel = platformLabel,
+            formatBadge = formatBadge,
+            sizeLabel = sizeLabel,
+            speedLabel = speedLabel,
+            etaLabel = etaLabel,
+            notificationsEnabled = notificationsEnabled
+        )
         if (!notificationsEnabled || !canPostNotifications()) return
+        ensureChannels()
+        if (!isChannelEnabled(CHANNEL_PROGRESS)) {
+            InstaFlowLog.w(TAG, "Progress notification channel disabled by user for jobId=$jobId")
+            return
+        }
         val notification = buildProgressNotification(
             jobId = jobId,
             workId = workId,
@@ -860,7 +997,9 @@ class DownloadNotificationHelper @Inject constructor(
             etaLabel = etaLabel
         )
         runCatching {
-            NotificationManagerCompat.from(context).notify(jobId.hashCode(), notification)
+            NotificationManagerCompat.from(context).notify(progressNotificationId(jobId), notification)
+        }.onFailure { err ->
+            InstaFlowLog.w(TAG, "Failed to post progress notification for jobId=$jobId", err)
         }
     }
 
@@ -869,7 +1008,7 @@ class DownloadNotificationHelper @Inject constructor(
             activeSnapshots.remove(jobId.trim())
         }
         runCatching {
-            NotificationManagerCompat.from(context).cancel(jobId.hashCode())
+            NotificationManagerCompat.from(context).cancel(progressNotificationId(jobId))
         }
     }
 
@@ -886,6 +1025,9 @@ class DownloadNotificationHelper @Inject constructor(
         val tracked = progressTracker.snapshot(jobId)
         cancelProgressNotification(jobId)
         progressTracker.remove(jobId)
+        if (isTerminal(jobId)) {
+            return
+        }
         if (!markCompletedOnce(jobId)) {
             return
         }
@@ -904,7 +1046,7 @@ class DownloadNotificationHelper @Inject constructor(
         if (!canPost || !channelActive) return
 
         val timestampMs = System.currentTimeMillis()
-        val statusNotifId = (jobId + "_status").hashCode()
+        val statusNotifId = statusNotificationId(jobId)
         val openAppIntent = PendingIntent.getActivity(
             context,
             stableRequestCode(jobId, "done"),
@@ -989,6 +1131,8 @@ class DownloadNotificationHelper @Inject constructor(
                     .setCustomContentView(statusViews)
                     .setCustomBigContentView(statusViews)
                     .setCustomHeadsUpContentView(statusViews)
+            }.onFailure { err ->
+                InstaFlowLog.w(TAG, "Custom completion RemoteViews failed for jobId=$jobId; falling back to BigTextStyle", err)
             }.isSuccess
             if (!customApplied) {
                 builder
@@ -1018,6 +1162,8 @@ class DownloadNotificationHelper @Inject constructor(
                 statusNotifId,
                 builder.build()
             )
+        }.onFailure { err ->
+            InstaFlowLog.w(TAG, "Failed to post completion notification for jobId=$jobId", err)
         }
     }
 
@@ -1033,10 +1179,12 @@ class DownloadNotificationHelper @Inject constructor(
         val tracked = progressTracker.snapshot(jobId)
         cancelProgressNotification(jobId)
         progressTracker.remove(jobId)
+        if (!markTerminal(jobId)) return
         if (!notificationsEnabled || !canPostNotifications()) return
 
         ensureChannels()
-        val statusNotifId = (jobId + "_status").hashCode()
+        if (!isChannelEnabled(CHANNEL_STATUS)) return
+        val statusNotifId = statusNotificationId(jobId)
         val openAppIntent = PendingIntent.getActivity(
             context,
             stableRequestCode(jobId, "fail"),
@@ -1097,7 +1245,8 @@ class DownloadNotificationHelper @Inject constructor(
                     .setStyle(NotificationCompat.DecoratedCustomViewStyle())
                     .setCustomContentView(statusViews)
                     .setCustomBigContentView(statusViews)
-                    .setCustomHeadsUpContentView(statusViews)
+            }.onFailure { err ->
+                InstaFlowLog.w(TAG, "Custom failure RemoteViews failed for jobId=$jobId; falling back to BigTextStyle", err)
             }.isSuccess
             if (!customApplied) {
                 builder.setStyle(NotificationCompat.BigTextStyle().bigText(reason))
@@ -1108,6 +1257,8 @@ class DownloadNotificationHelper @Inject constructor(
 
         runCatching {
             NotificationManagerCompat.from(context).notify(statusNotifId, builder.build())
+        }.onFailure { err ->
+            InstaFlowLog.w(TAG, "Failed to post failure notification for jobId=$jobId", err)
         }
     }
 
@@ -1122,10 +1273,12 @@ class DownloadNotificationHelper @Inject constructor(
         val tracked = progressTracker.snapshot(jobId)
         cancelProgressNotification(jobId)
         progressTracker.remove(jobId)
+        if (!markTerminal(jobId)) return
         if (!notificationsEnabled || !canPostNotifications()) return
 
         ensureChannels()
-        val statusNotifId = (jobId + "_status").hashCode()
+        if (!isChannelEnabled(CHANNEL_STATUS)) return
+        val statusNotifId = statusNotificationId(jobId)
         val openAppIntent = PendingIntent.getActivity(
             context,
             stableRequestCode(jobId, "cancelled"),
@@ -1182,11 +1335,15 @@ class DownloadNotificationHelper @Inject constructor(
                     .setStyle(NotificationCompat.DecoratedCustomViewStyle())
                     .setCustomContentView(statusViews)
                     .setCustomBigContentView(statusViews)
+            }.onFailure { err ->
+                InstaFlowLog.w(TAG, "Custom cancelled RemoteViews failed for jobId=$jobId", err)
             }
         }
 
         runCatching {
             NotificationManagerCompat.from(context).notify(statusNotifId, builder.build())
+        }.onFailure { err ->
+            InstaFlowLog.w(TAG, "Failed to post cancelled notification for jobId=$jobId", err)
         }
     }
 

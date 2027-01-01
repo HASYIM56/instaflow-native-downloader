@@ -361,7 +361,7 @@ jobs:
         id: meta
         run: |
           APP_VERSION="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android-app/app/build.gradle.kts | head -n 1)"
-          APP_VERSION="${APP_VERSION:-1.2.1.h56}"
+          APP_VERSION="${APP_VERSION:-1.2.2.h56}"
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             RELEASE_TAG="${{ github.ref_name }}"
           else

@@ -1,0 +1,326 @@
+name: Supply-Chain Security & Malware Audit
+
+on:
+  schedule:
+    - cron: '30 4 * * 1'
+  push:
+    branches:
+      - main
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'backend/go.mod'
+      - 'backend/go.sum'
+      - 'android-app/gradle/libs.versions.toml'
+      - 'android-app/app/build.gradle.kts'
+      - '.github/dependabot.yml'
+      - '.github/workflows/security-audit.yml'
+      - 'SECURITY.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instaflow-security-audit
+  cancel-in-progress: false
+
+jobs:
+  malware-and-vulnerability-audit:
+    name: OSV Malware (MAL-*) & CVE Audit + SECURITY.md Update
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Run OSV.dev Malware & Vulnerability Audit
+        id: osv_audit
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import sys
+          import urllib.error
+          import urllib.request
+
+          repo_root = pathlib.Path(".")
+          out_dir = pathlib.Path(os.environ.get("RUNNER_TEMP_DIR", "/tmp")) / "security-audit"
+          out_dir.mkdir(parents=True, exist_ok=True)
+
+          queries = []
+
+          # 1. npm dependencies from package-lock.json (v2/v3)
+          lock_path = repo_root / "package-lock.json"
+          if lock_path.is_file():
+              lock_data = json.loads(lock_path.read_text(encoding="utf-8"))
+              packages = lock_data.get("packages") or {}
+              seen_npm = set()
+              for pkg_path, meta in packages.items():
+                  if not pkg_path or not isinstance(meta, dict) or meta.get("link"):
+                      continue
+                  version = str(meta.get("version") or "").strip()
+                  if not version:
+                      continue
+                  name = str(meta.get("name") or "").strip()
+                  if not name:
+                      parts = pkg_path.split("node_modules/")
+                      name = parts[-1] if len(parts) > 1 else ""
+                  if not name or (name, version) in seen_npm:
+                      continue
+                  seen_npm.add((name, version))
+                  queries.append({"ecosystem": "npm", "name": name, "version": version})
+
+          # 2. Go module dependencies from backend/go.mod
+          gomod_path = repo_root / "backend" / "go.mod"
+          if gomod_path.is_file():
+              in_block = False
+              seen_go = set()
+              for raw_line in gomod_path.read_text(encoding="utf-8").splitlines():
+                  line = raw_line.split("//", 1)[0].strip()
+                  if not line:
+                      continue
+                  if line.startswith("require ("):
+                      in_block = True
+                      continue
+                  if in_block and line == ")":
+                      in_block = False
+                      continue
+                  entry = None
+                  if in_block:
+                      entry = line
+                  elif line.startswith("require "):
+                      entry = line[len("require "):].strip()
+                  if entry:
+                      cols = entry.split()
+                      if len(cols) >= 2 and cols[1].startswith("v"):
+                          key = (cols[0], cols[1])
+                          if key not in seen_go:
+                              seen_go.add(key)
+                              queries.append({"ecosystem": "Go", "name": cols[0], "version": cols[1]})
+
+          # 3. Chaquopy pinned Python dependencies from android-app/app/build.gradle.kts
+          gradle_path = repo_root / "android-app" / "app" / "build.gradle.kts"
+          if gradle_path.is_file():
+              gradle_text = gradle_path.read_text(encoding="utf-8")
+              seen_py = set()
+              for match in re.finditer(r'install\(\s*"([A-Za-z0-9_.\-]+)==([A-Za-z0-9_.\-+]+)"\s*\)', gradle_text):
+                  name, version = match.group(1), match.group(2)
+                  if (name, version) not in seen_py:
+                      seen_py.add((name, version))
+                      queries.append({"ecosystem": "PyPI", "name": name, "version": version})
+
+          def query_osv(items):
+              findings = []
+              api_errors = []
+              batch_size = 500
+              for start in range(0, len(items), batch_size):
+                  chunk = items[start:start + batch_size]
+                  payload = {
+                      "queries": [
+                          {"package": {"ecosystem": q["ecosystem"], "name": q["name"]}, "version": q["version"]}
+                          for q in chunk
+                      ]
+                  }
+                  req = urllib.request.Request(
+                      "https://api.osv.dev/v1/querybatch",
+                      data=json.dumps(payload).encode("utf-8"),
+                      headers={"Content-Type": "application/json", "User-Agent": "instaflow-security-audit/1.0"},
+                      method="POST",
+                  )
+                  try:
+                      with urllib.request.urlopen(req, timeout=30) as resp:
+                          body = json.loads(resp.read().decode("utf-8"))
+                  except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+                      api_errors.append(f"batch {start // batch_size + 1}: {exc}")
+                      continue
+                  results = body.get("results") or []
+                  for q, res in zip(chunk, results):
+                      vulns = res.get("vulns") or []
+                      for v in vulns:
+                          vid = str(v.get("id") or "UNKNOWN")
+                          findings.append({
+                              "ecosystem": q["ecosystem"],
+                              "package": q["name"],
+                              "version": q["version"],
+                              "id": vid,
+                              "is_malware": vid.startswith("MAL-"),
+                          })
+              return findings, api_errors
+
+          osv_findings, osv_errors = query_osv(queries)
+          malware_findings = [f for f in osv_findings if f["is_malware"]]
+          vuln_findings = [f for f in osv_findings if not f["is_malware"]]
+
+          npm_audit_status = "skipped (no package-lock.json)"
+          npm_audit_high = 0
+          if lock_path.is_file():
+              proc = subprocess.run(
+                  ["npm", "audit", "--omit=dev", "--audit-level=high", "--json"],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              if proc.stdout.strip():
+                  try:
+                      audit_json = json.loads(proc.stdout)
+                      meta_v = (audit_json.get("metadata") or {}).get("vulnerabilities") or {}
+                      high_count = int(meta_v.get("high") or 0)
+                      crit_count = int(meta_v.get("critical") or 0)
+                      npm_audit_high = high_count + crit_count
+                      npm_audit_status = f"checked (high={high_count}, critical={crit_count})"
+                  except json.JSONDecodeError:
+                      npm_audit_status = f"warning (unparseable JSON, exit={proc.returncode})"
+              else:
+                  npm_audit_status = f"warning (empty output, exit={proc.returncode})"
+
+          audit_date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+          if osv_errors:
+              overall_status = "Incomplete (OSV API error)"
+          elif malware_findings:
+              overall_status = "Alert: Malware Advisory Detected"
+          elif vuln_findings or npm_audit_high > 0:
+              overall_status = "Action Recommended (Vulnerabilities Found)"
+          else:
+              overall_status = "Clean (No Known Advisories)"
+
+          report = {
+              "audit_date_utc": audit_date,
+              "status": overall_status,
+              "packages_checked": len(queries),
+              "malware_count": len(malware_findings),
+              "vulnerability_count": len(vuln_findings),
+              "npm_audit_status": npm_audit_status,
+              "osv_errors": osv_errors,
+              "malware_findings": malware_findings,
+              "vulnerability_findings": vuln_findings,
+          }
+          (out_dir / "security-audit.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+          lines = [
+              f"- **Last Audit Date (UTC):** `{audit_date}`",
+              f"- **Overall Status:** {overall_status}",
+              f"- **Packages Scanned (OSV.dev):** {len(queries)} (`npm`, `Go`, Chaquopy `PyPI`)",
+              f"- **Malware Advisories (`MAL-*`):** {len(malware_findings)}",
+              f"- **Vulnerability Advisories (OSV):** {len(vuln_findings)}",
+              f"- **npm Production Audit (high/critical):** {npm_audit_status}",
+          ]
+          if osv_errors:
+              lines.append(f"- **OSV Query Errors:** {len(osv_errors)} batch failure(s) — see workflow artifact.")
+          if malware_findings:
+              lines.append("")
+              lines.append("| Type | Ecosystem | Package | Version | Advisory ID |")
+              lines.append("| --- | --- | --- | --- | --- |")
+              for item in malware_findings[:25]:
+                  lines.append(
+                      f"| Malware | `{item['ecosystem']}` | `{item['package']}` | `{item['version']}` | `{item['id']}` |"
+                  )
+          elif vuln_findings:
+              lines.append("")
+              lines.append("| Type | Ecosystem | Package | Version | Advisory ID |")
+              lines.append("| --- | --- | --- | --- | --- |")
+              for item in vuln_findings[:25]:
+                  lines.append(
+                      f"| Advisory | `{item['ecosystem']}` | `{item['package']}` | `{item['version']}` | `{item['id']}` |"
+                  )
+
+          block_content = "\n".join(lines)
+          (out_dir / "security-summary.md").write_text(block_content + "\n", encoding="utf-8")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("### Supply-Chain Security & Malware Audit\n\n" + block_content + "\n")
+
+          sec_path = repo_root / "SECURITY.md"
+          if sec_path.is_file():
+              start_marker = "<!-- SECURITY-AUDIT:START -->"
+              end_marker = "<!-- SECURITY-AUDIT:END -->"
+              sec_text = sec_path.read_text(encoding="utf-8")
+              if start_marker in sec_text and end_marker in sec_text:
+                  pattern = re.escape(start_marker) + r".*?" + re.escape(end_marker)
+                  replacement = f"{start_marker}\n{block_content}\n{end_marker}"
+                  updated = re.sub(pattern, lambda _: replacement, sec_text, count=1, flags=re.S)
+                  if updated != sec_text:
+                      sec_path.write_text(updated, encoding="utf-8")
+                      print("SECURITY.md updated.")
+                  else:
+                      print("SECURITY.md already up to date.")
+              else:
+                  print("Warning: SECURITY.md marker block not found.", file=sys.stderr)
+          else:
+              print("Warning: SECURITY.md not found.", file=sys.stderr)
+
+          gh_out = os.environ.get("GITHUB_OUTPUT")
+          if gh_out:
+              with open(gh_out, "a", encoding="utf-8") as fh:
+                  fh.write(f"malware_count={len(malware_findings)}\n")
+                  fh.write(f"osv_error_count={len(osv_errors)}\n")
+          PY
+
+      - name: Upload Security Audit Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: instaflow-security-audit-report
+          path: ${{ runner.temp }}/security-audit/*
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Detect SECURITY.md Updates
+        id: sec_diff
+        run: |
+          if git diff --quiet SECURITY.md; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open Pull Request to Update SECURITY.md
+        if: steps.sec_diff.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          token: ${{ secrets.DEPS_PR_TOKEN || secrets.GITHUB_TOKEN }}
+          branch: chore/security-md-audit
+          delete-branch: true
+          commit-message: "chore(security): update SECURITY.md automated audit status"
+          title: "chore(security): update SECURITY.md automated audit status"
+          body-path: ${{ runner.temp }}/security-audit/security-summary.md
+          labels: |
+            security
+            automated
+
+      - name: Log PR Permission Remediation Hint (On Failure)
+        if: failure() && steps.sec_diff.outputs.changed == 'true'
+        run: |
+          SETTINGS_URL="https://github.com/${{ github.repository }}/settings/actions"
+          COMPARE_URL="https://github.com/${{ github.repository }}/compare/main...chore/security-md-audit?expand=1"
+          echo "::error::PR creation failed. Enable Settings -> Actions -> General -> Workflow permissions -> 'Allow GitHub Actions to create and approve pull requests' at ${SETTINGS_URL} (or configure secret DEPS_PR_TOKEN)."
+          {
+            echo "### Action Required: Pull Request Permission Blocked"
+            echo ""
+            echo "Enable **Allow GitHub Actions to create and approve pull requests** at ${SETTINGS_URL} or configure \`DEPS_PR_TOKEN\` with \`contents: write\` and \`pull-requests: write\`."
+            echo "Manual PR link (if branch was pushed): ${COMPARE_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail Job on Confirmed Malware Advisory
+        if: steps.osv_audit.outputs.malware_count != '0' && steps.osv_audit.outputs.malware_count != ''
+        run: |
+          echo "::error::Detected ${{ steps.osv_audit.outputs.malware_count }} OSV.dev MAL-* malware advisory(ies). Review SECURITY.md and the uploaded audit artifact immediately."
+          exit 1

@@ -33,5 +33,20 @@ Because Dependabot's official `dependabot.yml` v2 schema does not include `permi
 ## Automated Dependency Security Status
 
 <!-- SECURITY-AUDIT:START -->
-_Initial policy created. Automated OSV.dev malware (`MAL-*`) and vulnerability audit results will be maintained here by `.github/workflows/security-audit.yml`._
+- **Last Audit Date (UTC):** `2027-01-01`
+- **Overall Status:** Action Recommended (Vulnerabilities Found)
+- **Packages Scanned (OSV.dev):** 319 (`npm`, `Go`, Chaquopy `PyPI`)
+- **Malware Advisories (`MAL-*`):** 0
+- **Vulnerability Advisories (OSV):** 7
+- **npm Production Audit (high/critical):** checked (high=0, critical=0)
+
+| Type | Ecosystem | Package | Version | Advisory ID |
+| --- | --- | --- | --- | --- |
+| Advisory | `npm` | `tar` | `8.2.1` | `GHSA-h4px-73qx-fmc4` |
+| Advisory | `PyPI` | `brotli` | `1.0.7` | `GHSA-2qfp-q593-8484` |
+| Advisory | `PyPI` | `brotli` | `1.0.7` | `GHSA-5v8v-66v8-mwm7` |
+| Advisory | `PyPI` | `brotli` | `1.0.7` | `GHSA-9v8h-qqgm-4m35` |
+| Advisory | `PyPI` | `brotli` | `1.0.7` | `PYSEC-2020-29` |
+| Advisory | `PyPI` | `brotli` | `1.0.7` | `PYSEC-2026-2401` |
+| Advisory | `PyPI` | `brotli` | `1.0.7` | `PYSEC-2026-4322` |
 <!-- SECURITY-AUDIT:END -->
